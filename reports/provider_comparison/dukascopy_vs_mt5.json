@@ -1,0 +1,22 @@
+{
+  "symbol": "XAUUSD",
+  "comparison_timestamp_utc": "2026-11-14T23:01:35.913035+00:00",
+  "overlapping_observations": 100,
+  "price_difference_usd": {
+    "mean": 383.037,
+    "std": 9.472,
+    "min": 370.09,
+    "max": 405.452,
+    "mae": 383.037
+  },
+  "spread_comparison_usd": {
+    "dukascopy_median_spread": 0.356,
+    "mt5_median_spread": 0.25,
+    "mean_spread_difference": -0.104
+  },
+  "methodology_notes": [
+    "Dukascopy feed represents interbank spot metal quotes with M1 bar-close spread proxies.",
+    "MT5 feed represents broker-specific CFD/spot execution quotes with broker markups.",
+    "Execution backtests must prioritize MT5 broker data over Dukascopy to prevent underestimating friction."
+  ]
+}
