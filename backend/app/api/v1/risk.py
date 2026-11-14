@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import get_current_active_user, get_db
 from backend.app.core.config import settings
+from backend.app.core.instruments import get_instrument_spec
 from backend.app.models.user import User
 from backend.app.schemas.risk import (
     RiskSizingRequest,
@@ -23,69 +24,92 @@ async def calculate_position_sizing(
     current_user: User = Depends(get_current_active_user)
 ):
     """
-    Calculate institutional lot size dynamically based on distance to stop loss,
-    account equity, risk budget (default 1%), pip value ($10/lot for EUR/USD),
-    and exchange margin requirements.
+    Calculate institutional lot size dynamically for XAU/USD Gold and other supported instruments.
+    Based on canonical USD price distance per troy ounce, account equity, risk budget (default 1%),
+    contract size (100 oz/lot), spread, commission, and regulatory margin requirements (5% for spot gold).
     """
+    spec = get_instrument_spec(req.symbol)
     equity = req.account_equity or current_user.default_balance
     risk_pct = req.risk_pct or current_user.default_risk_pct
 
-    # Pip calculation for EUR/USD (1 pip = 0.0001)
-    pip_size = 0.0001 if "JPY" not in req.symbol.upper() else 0.01
-    pip_value_standard_lot = 10.0  # $10 per pip for 1.0 standard lot in USD quote
+    # Canonical distance in quote currency (USD per ounce for Gold)
+    stop_dist_usd = round(abs(req.entry_price - req.sl_price), spec.price_precision)
+    stop_dist_pips = round(stop_dist_usd / spec.pip_size, 1)
 
-    stop_distance_raw = abs(req.entry_price - req.sl_price)
-    stop_distance_pips = round(stop_distance_raw / pip_size, 2)
-
-    if stop_distance_pips < 3.0:
+    # Minimum stop loss distance guard
+    if stop_dist_usd < spec.min_stop_distance_usd:
         return RiskSizingResponse(
-            symbol=req.symbol,
+            symbol=spec.symbol,
             risk_budget_usd=0.0,
-            stop_distance_pips=stop_distance_pips,
+            stop_distance_usd=stop_dist_usd,
+            stop_distance_pips=stop_dist_pips,
+            monetary_risk_per_ounce_usd=0.0,
             monetary_risk_per_lot_usd=0.0,
+            position_ounces=0.0,
             recommended_lots=0.0,
             rounded_lots=0.0,
             estimated_monetary_loss_at_sl=0.0,
             required_margin_usd=0.0,
             is_valid=False,
-            rejection_reason="STOP_LOSS_TOO_CLOSE_TO_ENTRY (Minimum 3.0 pips required to cover spread)"
+            rejection_reason=(
+                f"STOP_LOSS_TOO_CLOSE_TO_ENTRY (Minimum ${spec.min_stop_distance_usd:.2f} USD/oz "
+                f"required to clear gold spread and market noise)"
+            )
         )
 
     risk_budget_usd = round(equity * risk_pct, 2)
-    # Realistic costs per lot: commission ($5.00/lot round turn) + slippage buffer (0.2 pips = $2.00)
-    commission_per_lot = 5.0
-    slippage_buffer_per_lot = 2.0
-    monetary_risk_per_lot = (stop_distance_pips * pip_value_standard_lot) + commission_per_lot + slippage_buffer_per_lot
 
-    raw_lots = risk_budget_usd / monetary_risk_per_lot
-    # Round down to nearest 0.01 micro lot increment
-    rounded_lots = math.floor(raw_lots * 100) / 100
+    # Monetary risk per ounce including friction:
+    # 1. Spread (typical $0.25/oz)
+    # 2. Slippage reserve (conservative $0.10/oz for gold)
+    # 3. Commission ($5.00/lot = $0.05/oz)
+    spread_reserve_usd = spec.typical_spread_usd
+    slippage_reserve_usd = 0.10 if spec.product_type == "SPOT_METAL" else 0.00002
+    commission_per_unit_usd = spec.commission_per_lot_usd / spec.contract_size
 
-    if rounded_lots < 0.01:
+    loss_per_unit = stop_dist_usd + spread_reserve_usd + slippage_reserve_usd + commission_per_unit_usd
+    loss_per_lot = loss_per_unit * spec.contract_size
+
+    # Ounces budgeted based on risk
+    position_units = risk_budget_usd / loss_per_unit
+    raw_lots = position_units / spec.contract_size
+
+    # Round down to valid lot increments (e.g. 0.01 micro-lots = 1 troy ounce)
+    step = spec.volume_step
+    rounded_lots = round(math.floor(raw_lots / step) * step, 2)
+
+    if rounded_lots < spec.min_volume:
         return RiskSizingResponse(
-            symbol=req.symbol,
+            symbol=spec.symbol,
             risk_budget_usd=risk_budget_usd,
-            stop_distance_pips=stop_distance_pips,
-            monetary_risk_per_lot_usd=round(monetary_risk_per_lot, 2),
+            stop_distance_usd=stop_dist_usd,
+            stop_distance_pips=stop_dist_pips,
+            monetary_risk_per_ounce_usd=round(loss_per_unit, 2),
+            monetary_risk_per_lot_usd=round(loss_per_lot, 2),
+            position_ounces=round(position_units, 2),
             recommended_lots=round(raw_lots, 4),
             rounded_lots=0.0,
             estimated_monetary_loss_at_sl=0.0,
             required_margin_usd=0.0,
             is_valid=False,
-            rejection_reason="INSUFFICIENT_EQUITY_FOR_MINIMUM_LOT (Requires size >= 0.01 micro lots)"
+            rejection_reason=f"INSUFFICIENT_EQUITY_FOR_MINIMUM_LOT (Requires min {spec.min_volume} lots)"
         )
 
-    estimated_loss = round(rounded_lots * monetary_risk_per_lot, 2)
-    # 1:30 leverage margin requirement standard for major FX
-    leverage = 30.0
-    contract_size = 100000.0
-    required_margin = round((rounded_lots * contract_size * req.entry_price) / leverage, 2)
+    # Actual realized monetary loss if stop is reached
+    effective_ounces = rounded_lots * spec.contract_size
+    estimated_loss = round(effective_ounces * loss_per_unit, 2)
+
+    # Regulatory margin calculation (e.g., 5% margin / 1:20 leverage for spot gold)
+    required_margin = round(effective_ounces * req.entry_price * spec.margin_ratio, 2)
 
     return RiskSizingResponse(
-        symbol=req.symbol,
+        symbol=spec.symbol,
         risk_budget_usd=risk_budget_usd,
-        stop_distance_pips=stop_distance_pips,
-        monetary_risk_per_lot_usd=round(monetary_risk_per_lot, 2),
+        stop_distance_usd=stop_dist_usd,
+        stop_distance_pips=stop_dist_pips,
+        monetary_risk_per_ounce_usd=round(loss_per_unit, 2),
+        monetary_risk_per_lot_usd=round(loss_per_lot, 2),
+        position_ounces=round(effective_ounces, 2),
         recommended_lots=round(raw_lots, 4),
         rounded_lots=rounded_lots,
         estimated_monetary_loss_at_sl=estimated_loss,

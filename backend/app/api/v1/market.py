@@ -5,30 +5,41 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import get_db
 from backend.app.core.config import settings
+from backend.app.core.instruments import get_instrument_spec
 from backend.app.models.candle import Candle
 from backend.app.schemas.market import CandleResponse, QuoteResponse
 
 router = APIRouter(prefix="/market", tags=["Market Data"])
 
 
-def determine_market_session(dt: datetime) -> str:
-    """Classify current UTC hour into global Forex trading sessions."""
+def determine_market_session(dt: datetime, symbol: str = "XAUUSD") -> str:
+    """Classify current UTC hour into global market sessions including Gold daily maintenance breaks."""
     hour = dt.hour
+    weekday = dt.weekday()  # 0=Monday, 6=Sunday
+
+    # Gold market closure on weekends: Friday 22:00 UTC to Sunday 23:00 UTC
+    if weekday == 5 or (weekday == 4 and hour >= 22) or (weekday == 6 and hour < 23):
+        return "Weekend Market Closure"
+
+    # Daily Gold rollover & maintenance break (22:00 to 23:00 UTC)
+    if hour == 22:
+        return "Daily Maintenance Break (22:00-23:00 UTC)"
+
     if 0 <= hour < 7:
-        return "Asian (Tokyo / Sydney)"
+        return "Asian Session (Tokyo / Hong Kong / Shanghai Physical)"
     elif 7 <= hour < 12:
-        return "London (European Core)"
+        return "London Session (European Core & LBMA Fixing 10:30 UTC)"
     elif 12 <= hour < 16:
-        return "London / New York Overlap"
+        return "London / New York Overlap (Peak Liquidity & LBMA Fixing 15:00 UTC)"
     elif 16 <= hour < 21:
-        return "New York (US Afternoon)"
+        return "New York Session (US Afternoon & COMEX Settlement)"
     else:
-        return "Pacific Consolidation"
+        return "Pre-Rollover Consolidation"
 
 
 @router.get("/candles", response_model=List[CandleResponse])
 async def get_candles(
-    symbol: str = Query(default=settings.PRIMARY_SYMBOL, description="Asset symbol"),
+    symbol: str = Query(default=settings.PRIMARY_SYMBOL, description="Asset symbol (e.g. XAUUSD)"),
     timeframe: str = Query(default=settings.DEFAULT_TIMEFRAME, description="Candle timeframe e.g. M5, H1"),
     limit: int = Query(default=100, le=1000, description="Max observations to return"),
     start_time: Optional[datetime] = None,
@@ -58,10 +69,11 @@ async def get_latest_quote(
     symbol: str = Query(default=settings.PRIMARY_SYMBOL),
     db: AsyncSession = Depends(get_db)
 ):
-    """Fetch the latest available bid/ask quote, spread, and market session."""
+    """Fetch the latest available bid/ask quote, spread, and market session for Gold or supported assets."""
+    spec = get_instrument_spec(symbol)
     stmt = (
         select(Candle)
-        .where(Candle.symbol == symbol.upper())
+        .where(Candle.symbol == spec.symbol)
         .order_by(desc(Candle.timestamp))
         .limit(1)
     )
@@ -69,24 +81,24 @@ async def get_latest_quote(
     latest_candle = result.scalar_one_or_none()
 
     now_utc = datetime.now(timezone.utc)
-    session = determine_market_session(now_utc)
+    session = determine_market_session(now_utc, spec.symbol)
 
     if latest_candle and latest_candle.bid and latest_candle.ask:
         bid = latest_candle.bid
         ask = latest_candle.ask
-        spread = latest_candle.spread or round(ask - bid, 5)
+        spread = latest_candle.spread or round(ask - bid, spec.price_precision)
         last_price = latest_candle.close
         timestamp = latest_candle.timestamp
     else:
-        # Default fallback baseline quote if DB is empty
-        last_price = 1.08500
-        spread = 0.00010  # 1.0 pip
-        bid = round(last_price - spread / 2, 5)
-        ask = round(last_price + spread / 2, 5)
+        # Default fallback baseline quote matching instrument specifications
+        last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
+        spread = spec.typical_spread_usd
+        bid = round(last_price - spread / 2, spec.price_precision)
+        ask = round(last_price + spread / 2, spec.price_precision)
         timestamp = now_utc
 
     return QuoteResponse(
-        symbol=symbol.upper(),
+        symbol=spec.symbol,
         timestamp=timestamp,
         bid=bid,
         ask=ask,

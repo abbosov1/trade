@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     """
     Institutional Quantitative Platform Core Configuration.
     Enforces zero-budget restrictions, security invariants, and database settings.
+    Primary Trading Instrument: XAU/USD Gold against US Dollar.
     """
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -18,7 +19,7 @@ class Settings(BaseSettings):
     )
 
     # Application & Environment
-    APP_NAME: str = "Institutional AI Quant Platform"
+    APP_NAME: str = "Institutional AI Quant Platform (XAU/USD Gold)"
     APP_ENV: Literal["development", "testing", "staging", "production"] = "development"
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
@@ -54,12 +55,13 @@ class Settings(BaseSettings):
 
     # Local Storage Hierarchy
     DATA_STORAGE_ROOT: str = "./data"
-    PARQUET_STORAGE_PATH: str = "./data/parquet"
-    RAW_STORAGE_PATH: str = "./data/raw"
-    MODEL_STORAGE_PATH: str = "./data/models"
+    PARQUET_STORAGE_PATH: str = "./data/parquet/XAUUSD"
+    RAW_STORAGE_PATH: str = "./data/raw/dukascopy/XAUUSD"
+    MODEL_STORAGE_PATH: str = "./data/models/XAUUSD"
+    REPORTS_STORAGE_PATH: str = "./data/reports"
 
-    # Target Market Scope
-    PRIMARY_SYMBOL: str = "EURUSD"
+    # Target Market Scope: Primary Gold Instrument
+    PRIMARY_SYMBOL: str = "XAUUSD"
     DEFAULT_TIMEFRAME: str = "M5"
     SUPPORTED_TIMEFRAMES: str = "M1,M5,M15,H1,H4,D1"
 
@@ -90,13 +92,20 @@ class Settings(BaseSettings):
         return False
 
     def ensure_storage_directories(self) -> None:
-        """Create local data directories if they do not exist."""
-        for path_str in [
+        """Create local data directories adhering to the gold project layout."""
+        directories = [
             self.DATA_STORAGE_ROOT,
-            self.PARQUET_STORAGE_PATH,
-            self.RAW_STORAGE_PATH,
+            f"{self.DATA_STORAGE_ROOT}/raw/dukascopy/XAUUSD/tick",
+            f"{self.DATA_STORAGE_ROOT}/raw/dukascopy/XAUUSD/M1",
+            f"{self.DATA_STORAGE_ROOT}/parquet/XAUUSD",
+            f"{self.DATA_STORAGE_ROOT}/features/XAUUSD",
+            f"{self.DATA_STORAGE_ROOT}/labels/XAUUSD",
+            f"{self.DATA_STORAGE_ROOT}/manifests",
+            f"{self.DATA_STORAGE_ROOT}/backtests",
+            f"{self.DATA_STORAGE_ROOT}/reports",
             self.MODEL_STORAGE_PATH
-        ]:
+        ]
+        for path_str in directories:
             Path(path_str).mkdir(parents=True, exist_ok=True)
 
 

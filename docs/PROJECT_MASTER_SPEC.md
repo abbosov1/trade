@@ -1,24 +1,25 @@
 # Institutional-Grade AI Quantitative Trading Platform: System Architecture & Assessment
+## Primary Target Market: XAU/USD Gold (Spot Metal vs US Dollar)
 
 ## Executive Architectural Assessment & Critique
 
-This document provides the foundational engineering, mathematical, and architectural assessment of the Institutional AI Quantitative Trading, Prediction & Charting Platform.
+This document provides the foundational engineering, mathematical, and architectural assessment of the Institutional AI Quantitative Trading, Prediction & Charting Platform tailored for **XAU/USD Gold**.
 
 ---
 
 ### Critical Critique of Specification & Mathematical Adjustments
 
-#### 1. Microstructure Friction vs. Fixed ATR Barriers ($2.2 \times \text{ATR}$ vs. $1.2 \times \text{ATR}$)
-- **The Issue**: On M5 EUR/USD, $ATR(14)$ frequently contracts to 3.5–5.0 pips during Asian and European pre-market sessions. A $1.2 \times ATR$ stop is roughly 4.2–6.0 pips. In retail and prime broker execution, EUR/USD spread varies between 0.8 and 1.5 pips, with slippage of 0.2–0.5 pips during volatility spikes.
+#### 1. Microstructure Friction vs. Fixed ATR Barriers on Gold ($2.2 \times \text{ATR}$ vs. $1.2 \times \text{ATR}$)
+- **The Issue**: On M5 XAU/USD, $ATR(14)$ typically ranges between $2.50 and $6.00 USD per troy ounce during normal market conditions, expanding to $15.00+ during London/NY overlaps and FOMC releases. A $1.2 \times ATR$ stop corresponds to $3.00–$7.20 USD. Typical spot gold spreads range from 0.20 to 0.40 USD (20 to 40 cents), with slippage during volatility spikes reaching 0.20–0.50 USD.
 - **Microstructure Impact**: For a long position:
   $$\text{Realized SL Distance} = \text{Mid SL} - \text{Spread} - \text{Slippage}$$
   $$\text{Realized TP Distance} = \text{Mid TP} + \text{Spread} + \text{Slippage}$$
-  If $ATR = 4.0$ pips, gross TP = 8.8 pips and gross SL = 4.8 pips ($1.83:1$ nominal ratio). With 1.2 pips round-turn spread + slippage, the effective payoff collapses:
-  $$\text{Effective Payoff Ratio} = \frac{8.8 - 1.2}{4.8 + 1.2} = \frac{7.6}{6.0} = 1.27:1$$
+  All price measurements are strictly canonical in USD per troy ounce.
 - **Institutional Remedy**:
   1. Dynamic Spread Gating: Invalidate any trade candidate where $\frac{\text{Spread}}{ATR_{M5}} > 0.15$.
-  2. Absolute Stop Floor: $SL = \max(1.2 \times ATR, 3.5 \times \text{Spread})$.
-  3. Session Volatility Filter: Asian consolidation hours with sub-threshold volatility automatically yield `WAIT (LOW_VOLATILITY_COMPRESSION)`.
+  2. Absolute Stop Floor: $SL = \max(1.2 \times ATR, 3.5 \times \text{Spread})$, with a hard floor of at least $1.50 USD/oz.
+  3. Session Volatility Filter: Asian consolidation hours or periods of abnormal spread widenings automatically yield `WAIT (UNFAVORABLE_GOLD_REGIME)`.
+  4. Daily Rollover Exclusion: Strict no-trade blackout during the daily 22:00-23:00 UTC maintenance roll break.
 
 #### 2. Intrabar Barrier Collision & Pessimistic Execution
 - **The Issue**: In historical M5 OHLC data, if both High touches TP and Low touches SL inside the same 5-minute candle, OHLC lacks tick sequence. Assuming TP was touched first leads to catastrophic lookahead bias.
