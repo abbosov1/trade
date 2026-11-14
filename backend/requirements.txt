@@ -1,0 +1,35 @@
+# Backend Core Dependencies
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+
+# Database & Migrations
+sqlalchemy>=2.0.36
+asyncpg>=0.30.0
+aiosqlite>=0.20.0
+alembic>=1.14.0
+
+# Security & Authentication
+pyjwt>=2.10.0
+bcrypt>=4.2.0
+
+# Quantitative, Statistics & Machine Learning
+numpy>=2.1.0
+pandas>=2.2.0
+pyarrow>=18.0.0
+scipy>=1.14.0
+scikit-learn>=1.5.0
+lightgbm>=4.5.0
+xgboost>=2.1.0
+
+# Real-time WebSockets & HTTP client
+websockets>=13.0
+httpx>=0.28.0
+
+# Testing & Quality Assurance
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+email-validator>=2.2.0
+python-multipart>=0.0.18

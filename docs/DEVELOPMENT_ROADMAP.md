@@ -1,0 +1,128 @@
+# Quantitative Trading Platform: Development Roadmap & Milestones
+
+## Engineering Philosophy & Zero-Budget Constraints
+1. **Local-First & Free-First**: Zero reliance on paid cloud databases, paid market data APIs, or paid serverless tiers during research & development.
+2. **Reproducibility**: Every model, feature, and backtest run must be deterministically reproducible from raw immutable data to final out-of-sample metrics.
+3. **Pessimistic Backtesting**: Always assume adverse execution costs (spread, slippage, commission, conservative intrabar stop sequencing).
+
+---
+
+## Roadmap Phases
+
+### Phase 0: Architecture, Quantitative Foundations & Database Design [COMPLETED]
+- [x] Complete architectural assessment and critique of mathematical specifications.
+- [x] Design microservices and modular library boundaries.
+- [x] Document Entity Relationship models and relational constraints.
+- [x] Establish API and WebSocket communication specifications.
+- [x] Create comprehensive architectural and quantitative methodology documents.
+
+---
+
+### Phase 1: Backend Foundation, Authentication & Relational Storage [IN PROGRESS]
+- [ ] FastAPI application structure with lifespan management and dependency injection.
+- [ ] Pydantic v2 configuration with strict validation and zero-budget defaults (`APP_ENV`, `TRADING_MODE=paper`, `ALLOW_PAID_DATA=false`).
+- [ ] Async SQLAlchemy 2.0 database engine with connection pooling and PostgreSQL/SQLite dual-mode compatibility for rapid local testing.
+- [ ] Complete database models: `users`, `candles`, `signals`, `trades`, `model_registry`, `model_metrics`, `risk_events`, `market_events`, `user_drawings`, `accounts`, `audit_logs`.
+- [ ] Alembic migration environment configured and initial migration generated.
+- [ ] JWT authentication, password hashing with Argon2/bcrypt, role-based access control (Admin, Trader, ReadOnly).
+- [ ] Healthcheck endpoints (`/health/live`, `/health/ready`).
+- [ ] Test suite covering configuration, database transactions, auth, and schema validation.
+
+**Acceptance Criteria**:
+- FastAPI launches locally without errors.
+- Unit and integration tests pass with 100% success.
+- Protected endpoints reject unauthenticated or unauthorized requests.
+
+---
+
+### Phase 0.5 & Phase 2: Historical Market Data Acquisition & Ingestion Pipeline
+- [ ] HistData free Forex M1 downloader and Parquet converter for EUR/USD.
+- [ ] Dukascopy tick and bid/ask quote downloader adapter for spread analysis.
+- [ ] Ingestion validator:
+  - Timestamp continuity checks (UTC strictly).
+  - Outlier and corrupt tick filter.
+  - Bid-ask spread sanity verification ($Ask > Bid$).
+  - Resampling engine from M1 base to M5, M15, H1, H4.
+- [ ] FRED API economic indicator client with point-in-time vintage tracking.
+- [ ] Storage manager: Immutable raw archives in `data/raw`, normalized Parquet files in `data/parquet`.
+
+**Acceptance Criteria**:
+- Successfully ingest 1+ years of historical EUR/USD M1 data at zero cost.
+- Resampled M5, M15, H1, H4 bars match institutional OHLC conventions.
+- Zero lookahead in candle close timestamps.
+
+---
+
+### Phase 3: Quantitative Engine & Feature Store
+- [ ] Technical indicators: EMAs, SMAs, MACD, RSI, ATR, Normalized ATR, Bollinger Bands.
+- [ ] Volatility modeling: Parkinson, Garman-Klass, Historical Volatility, GARCH(1,1).
+- [ ] Market regime classifier: ADX, Choppiness Index, Trend Persistence, Volatility Regime.
+- [ ] Strict Point-in-Time Multi-Timeframe Alignment module (no future bar leakage).
+- [ ] Triple-Barrier Labeling engine ($TP = 2.2 \times ATR$, $SL = 1.2 \times ATR$, $H = 16$ bars) with Pessimistic intrabar collision resolution.
+- [ ] Sample weighting based on label overlap and uniqueness.
+
+**Acceptance Criteria**:
+- Deterministic feature generation on historical data.
+- Unit tests verify absolute absence of future data leakage across timeframes.
+- Verified triple-barrier label outputs with explicit conservative collision handling.
+
+---
+
+### Phase 4: Machine Learning Modeling & Purged Walk-Forward Validation
+- [ ] Baseline models: Logistic Regression, Random Forest.
+- [ ] Production candidate: LightGBM Multi-Class Classifier ($P(\text{BUY}), P(\text{WAIT}), P(\text{SELL})$).
+- [ ] Purged Walk-Forward Cross-Validation engine with 16-bar embargo.
+- [ ] Probability calibration: Out-of-fold Platt Scaling and Isotonic Regression.
+- [ ] Institutional Backtester with realistic execution:
+  - Dynamic bid/ask spread deduction.
+  - Realistic slippage and commissions.
+  - Expected Value ($EV$) threshold gating.
+- [ ] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score.
+
+**Acceptance Criteria**:
+- Net profit factor $\ge 1.35$ out-of-sample on holdout periods after realistic friction.
+- Max drawdown $< 12\%$.
+- Model passes all validation quality gates before promotion to `champion`.
+
+---
+
+### Phase 5: Intelligent Signal & Risk Management Engine
+- [ ] Real-time decision synthesizer: ML probability + Regime + Multi-TF alignment + EV.
+- [ ] Dynamic execution planner (executable entry, precise SL, precise TP in pips and quote price).
+- [ ] Institutional position sizing:
+  - 1% account risk budget.
+  - Exact pip value and currency conversion for EUR/USD.
+  - Broker lot size increment rounding (0.01 micro-lots).
+- [ ] Portfolio risk rules:
+  - Daily loss circuit breaker.
+  - Consecutive-loss cooldown.
+  - News blackout enforcement ($\pm 30$ minutes of high-impact events).
+  - Emergency global kill switch.
+
+**Acceptance Criteria**:
+- All signal generations produce auditable metadata and execution plans.
+- Risk engine strictly blocks trades exceeding exposure or margin thresholds.
+
+---
+
+### Phase 6: Frontend TradingView Terminal & HUD
+- [ ] Next.js 15 App Router with Tailwind CSS and dark/light institutional UI.
+- [ ] TradingView Lightweight Charts integration with real-time candlestick rendering.
+- [ ] Multi-timeframe matrix display.
+- [ ] AI Signal HUD with probability breakdowns, net EV, and execution parameters.
+- [ ] Interactive Risk Calculator linked directly to the active chart price.
+- [ ] Persistent user drawings stored via backend API.
+
+---
+
+### Phase 7: Monitoring, Lifecycle Tracking & Admin Panel
+- [ ] Signal lifecycle monitor (PENDING $\to$ ACTIVE $\to$ HIT_TP / HIT_SL / EXPIRED).
+- [ ] Admin panel for model health, kill switch activation, and risk threshold adjustments.
+- [ ] Real-time WebSocket broadcasting of prices, signal events, and execution updates.
+
+---
+
+### Phase 8: Paper Trading & Live Verification
+- [ ] Local simulated broker adapter executing against real-time price feeds.
+- [ ] Alpaca Paper adapter for equity/crypto validation.
+- [ ] Forward paper trading tracking and slippage reconciliation.
