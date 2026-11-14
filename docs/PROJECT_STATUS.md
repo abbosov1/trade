@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 3 Completed -> Advancing to Phase 4 (ML Model Training, Calibration & Backtesting)
-**Last Updated**: 2026-11-15T04:25:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 1 Completed: Multi-Year Historical Data Expansion)
+**Last Updated**: 2026-11-15T04:53:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,44 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **PENDING (NEXT)** | LightGBM/XGBoost training, Platt calibration, purged CV with embargo, gold backtester |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 1 Done)** | Step 1 Complete: 1,713,493 M1 bars (2022-01 to 2026-11 UTC) + 6,548,513 ticks across 5 regimes validated & consolidated. Step 2 (Feature/Label Rebuild) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 1 Verification & Acceptance Audit
+
+### 1. Multi-Year Historical Expansion (2022-01-01 to 2026-11-01 UTC)
+- **Requested Range**: 2022-01-01 00:00:00 UTC to 2026-11-01 00:00:00 UTC (58 monthly batches).
+- **Actual Coverage**: `2022-01-02 23:00:00+00:00` to `2026-10-30 20:59:00+00:00` UTC.
+- **Monthly Batches**: 58 attempted, 58 successful (100% success rate).
+- **Total Validated M1 Bars**: **1,713,493 bars** (Mid-OHLC with authentic Bid, Ask, and spread proxy).
+- **Total Genuine Ticks Analyzed**: **6,548,513 ticks** across 5 distinct regime sample weeks (2022 geopolitical spike, 2023 regional banking crisis, 2024 ATH breakout, 2025 structural trend, 2026 modern liquidity).
+- **Resampled Consolidated Parquet Files** (`data/parquet/XAUUSD/`):
+  - `XAUUSD_M1.parquet`: 1,713,493 bars (46.05 MB)
+  - `XAUUSD_M5.parquet`: 342,799 bars (11.66 MB)
+  - `XAUUSD_M15.parquet`: 114,273 bars (5.21 MB)
+  - `XAUUSD_H1.parquet`: 28,585 bars (1.35 MB)
+  - `XAUUSD_H4.parquet`: 7,729 bars (0.38 MB)
+  - `XAUUSD_D1.parquet`: 1,503 bars (0.08 MB)
+- **Total Parquet Archive Footprint**: ~65 MB (< 0.7% of available 10 GB disk).
+- **Q2 2024 Archive Preserved**: Saved to `data/archive/q2_2024/parquet/`.
+
+### 2. Empirical Spread Distribution Findings
+- **M1 Bar-Close Proxy Spread**: Median = **$0.408/oz**, Mean = $0.477/oz, 75th % = $0.570/oz, 95th % = $0.807/oz.
+- **Genuine Intrabar Tick Spread**: Median = **$0.418/oz**, Mean = $0.479/oz, 75th % = $0.597/oz, 95th % = $0.767/oz.
+- **Basis Validation**: Median spread discrepancy between M1 proxy and continuous tick feeds is under **1 cent per ounce** ($0.408 vs $0.418), confirming empirical accuracy of spread models.
+
+### 3. Deliverables & Documentation
+- Report: `reports/data_quality/XAUUSD_HISTORICAL_EXPANSION_REPORT.md`
+- Coverage: `reports/data_quality/XAUUSD_MONTHLY_COVERAGE.csv`
+- Spread Audit: `reports/data_quality/XAUUSD_SPREAD_DISTRIBUTION.md`
+- Manifest: `reports/data_quality/XAUUSD_DATA_MANIFEST.json`
+- Tests: `backend/tests/test_historical_expansion.py` (50/50 tests passing).
 
 ---
 

@@ -1,0 +1,99 @@
+{
+  "instrument": "XAUUSD",
+  "asset_class": "SPOT_PRECIOUS_METAL",
+  "provider": "Dukascopy",
+  "requested_range": "2022-01-01 to 2026-11-01 UTC",
+  "actual_range": {
+    "start": "2022-01-02 23:00:00+00:00",
+    "end": "2026-10-30 20:59:00+00:00"
+  },
+  "total_m1_bars": 1713493,
+  "total_tick_samples": 6548513,
+  "monthly_batches_attempted": 58,
+  "monthly_batches_successful": 58,
+  "monthly_batches_failed": 0,
+  "parquet_files": {
+    "M1": {
+      "rows": 1713493,
+      "size_bytes": 48286771
+    },
+    "M5": {
+      "rows": 342799,
+      "size_bytes": 12222629
+    },
+    "M15": {
+      "rows": 114273,
+      "size_bytes": 5462657
+    },
+    "H1": {
+      "rows": 28585,
+      "size_bytes": 1420558
+    },
+    "H4": {
+      "rows": 7729,
+      "size_bytes": 394754
+    },
+    "D1": {
+      "rows": 1503,
+      "size_bytes": 82902
+    }
+  },
+  "tick_samples": {
+    "2022_geopolitical_volatility_spike": {
+      "file": "data/raw/dukascopy/XAUUSD/TICKS/xauusd-tick-2022-03-07-2022-03-12.csv",
+      "total_ticks": 1623559,
+      "min_spread": 0.1,
+      "median_spread": 0.404,
+      "mean_spread": 0.40036792872941485,
+      "max_spread": 1.89,
+      "p95_spread": 0.534,
+      "p99_spread": 0.596,
+      "sha256": "00393a80c880b1d310a79c71877a2c1c76f607b84454168051fd2dcde9fdb3cf"
+    },
+    "2023_regional_banking_crisis": {
+      "file": "data/raw/dukascopy/XAUUSD/TICKS/xauusd-tick-2023-03-13-2023-03-18.csv",
+      "total_ticks": 1321557,
+      "min_spread": 0.001,
+      "median_spread": 0.34,
+      "mean_spread": 0.34301520252247913,
+      "max_spread": 2.704,
+      "p95_spread": 0.4,
+      "p99_spread": 0.472,
+      "sha256": "e1c9f6a25bf9fa8611797be62f80791bb8f59ddc853ec1904cdc24acb0308ff7"
+    },
+    "2024_all_time_high_breakout": {
+      "file": "data/raw/dukascopy/XAUUSD/TICKS/xauusd-tick-2024-05-13-2024-05-18.csv",
+      "total_ticks": 1096113,
+      "min_spread": 0.001,
+      "median_spread": 0.377,
+      "mean_spread": 0.3759921677783222,
+      "max_spread": 3.062,
+      "p95_spread": 0.437,
+      "p99_spread": 0.46,
+      "sha256": "12e387b29e5ce29e3a40b7e23be66a6f2619e6c2b44db37c999858c8cc7ea9c5"
+    },
+    "2025_sustained_macro_trend": {
+      "file": "data/raw/dukascopy/XAUUSD/TICKS/xauusd-tick-2025-04-14-2025-04-19.csv",
+      "total_ticks": 899402,
+      "min_spread": 0.001,
+      "median_spread": 0.64,
+      "mean_spread": 0.6397652773731879,
+      "max_spread": 3.91,
+      "p95_spread": 0.85,
+      "p99_spread": 1.02,
+      "sha256": "ae0f4bb82fba31f9d4d1835859b35245479bc4292cd0814d64043a17beecb098"
+    },
+    "2026_modern_liquidity_regime": {
+      "file": "data/raw/dukascopy/XAUUSD/TICKS/xauusd-tick-2026-09-14-2026-09-19.csv",
+      "total_ticks": 1607882,
+      "min_spread": 0.001,
+      "median_spread": 0.64,
+      "mean_spread": 0.6486480407144306,
+      "max_spread": 11.8,
+      "p95_spread": 0.854,
+      "p99_spread": 1.19,
+      "sha256": "ef978342ca7c1848db208acc2f088e32a5505635415c7dc95c551deba5498db4"
+    }
+  },
+  "generated_at": "2026-11-14T23:51:50.845581+00:00"
+}
