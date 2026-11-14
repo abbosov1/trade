@@ -30,6 +30,7 @@ backend/data/models_cache/*
 *.db
 
 # Node / Frontend
+node_modules/
 frontend/node_modules/
 frontend/.next/
 frontend/out/

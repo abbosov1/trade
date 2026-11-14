@@ -1,8 +1,9 @@
 # Institutional Quantitative Methodology & Mathematical Formulations
+## Primary Instrument: XAU/USD Gold against US Dollar
 
-## 1. Triple-Barrier Method Formulation
+## 1. Triple-Barrier Method Formulation for Spot Gold
 
-For any decision timestamp $t_0$, let $S_{t_0}$ denote the reference price (executable Ask for BUY, executable Bid for SELL). Let $ATR_{t_0}$ denote the 14-period Average True Range calculated on the base decision timeframe (e.g., M5).
+For any decision timestamp $t_0$, let $S_{t_0}$ denote the reference price in USD per troy ounce (executable Ask for BUY, executable Bid for SELL). Let $ATR_{t_0}$ denote the 14-period Average True Range calculated in USD/oz on the base decision timeframe (e.g., M5).
 
 The three barriers are defined as follows:
 
@@ -13,6 +14,8 @@ $$TP_{short} = S_{t_0} - k_{TP} \cdot ATR_{t_0}$$
 ### 1.2 Stop-Loss Barrier (Lower Barrier for Long, Upper for Short)
 $$SL_{long} = S_{t_0} - k_{SL} \cdot ATR_{t_0}, \quad k_{SL} = 1.2$$
 $$SL_{short} = S_{t_0} + k_{SL} \cdot ATR_{t_0}$$
+with a minimum stop distance floor:
+$$|S_{t_0} - SL| \ge \max(1.2 \cdot ATR_{t_0}, 3.5 \cdot \text{Spread}, \$1.50/\text{oz})$$
 
 ### 1.3 Vertical Time Horizon Barrier
 $$T_{horizon} = t_0 + H \cdot \Delta t, \quad H = 16 \text{ bars (80 minutes on M5)}$$

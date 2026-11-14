@@ -39,4 +39,4 @@ async def test_readiness_probe(client: AsyncClient):
     data = res.json()
     assert data["status"] == "ready"
     assert data["database"]["status"] == "healthy"
-    assert data["primary_symbol"] == "EURUSD"
+    assert data["primary_symbol"] == "XAUUSD"

@@ -4,14 +4,15 @@ from backend.app.core.config import Settings
 
 
 def test_settings_zero_budget_defaults():
-    """Verify that zero-budget defaults are enforced out of the box."""
+    """Verify that zero-budget defaults and XAUUSD primary market are enforced."""
     cfg = Settings()
     assert cfg.ALLOW_PAID_DATA is False
     assert cfg.ALLOW_PAID_APIS is False
     assert cfg.ALLOW_PAID_CLOUD_SERVICES is False
     assert cfg.TRADING_MODE == "paper"
     assert cfg.LIVE_TRADING_ENABLED is False
-    assert cfg.PRIMARY_SYMBOL == "EURUSD"
+    assert cfg.PRIMARY_SYMBOL == "XAUUSD"
+    assert "XAUUSD" in cfg.PARQUET_STORAGE_PATH
     assert "M5" in cfg.supported_timeframes_list
 
 

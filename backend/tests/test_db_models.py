@@ -34,38 +34,38 @@ async def test_create_and_query_user(db_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_create_and_query_candle(db_session: AsyncSession):
-    """Verify candle persistence and point-in-time constraints."""
+    """Verify XAU/USD gold candle persistence and point-in-time constraints."""
     now_utc = datetime.now(timezone.utc)
     candle = Candle(
-        symbol="EURUSD",
+        symbol="XAUUSD",
         timeframe="M5",
         timestamp=now_utc,
-        open=1.0850,
-        high=1.0865,
-        low=1.0845,
-        close=1.0860,
-        volume=1250.0,
-        bid=1.08595,
-        ask=1.08605,
-        spread=0.00010,
-        data_source="histdata"
+        open=2650.10,
+        high=2655.40,
+        low=2648.80,
+        close=2653.20,
+        volume=340.0,
+        bid=2653.05,
+        ask=2653.35,
+        spread=0.30,
+        data_source="dukascopy"
     )
     db_session.add(candle)
     await db_session.flush()
 
-    stmt = select(Candle).where(Candle.symbol == "EURUSD", Candle.timeframe == "M5")
+    stmt = select(Candle).where(Candle.symbol == "XAUUSD", Candle.timeframe == "M5")
     res = await db_session.execute(stmt)
     saved = res.scalar_one()
-    assert saved.close == 1.0860
-    assert saved.spread == 0.00010
+    assert saved.close == 2653.20
+    assert saved.spread == 0.30
 
 
 @pytest.mark.asyncio
 async def test_create_and_query_signal(db_session: AsyncSession):
-    """Verify AI signal model and calibrated probability storage."""
+    """Verify AI signal model and calibrated probability storage for Gold."""
     now_utc = datetime.now(timezone.utc)
     signal = Signal(
-        symbol="EURUSD",
+        symbol="XAUUSD",
         timeframe="M5",
         timestamp=now_utc,
         signal_type="BUY",
@@ -74,14 +74,14 @@ async def test_create_and_query_signal(db_session: AsyncSession):
         p_sell=0.1250,
         p_wait=0.1500,
         confidence=0.7250,
-        entry_price=1.0860,
-        sl_price=1.0845,
-        tp_price=1.0893,
-        sl_pips=15.0,
-        tp_pips=33.0,
+        entry_price=2650.00,
+        sl_price=2644.00,
+        tp_price=2663.20,
+        sl_pips=60.0,
+        tp_pips=132.0,
         rr_ratio=2.2,
-        estimated_costs=1.2,
-        expected_value=12.5,
+        estimated_costs=0.40,
+        expected_value=8.5,
         market_regime="STRONG_TREND_UP",
         model_version="lgbm_champion_v1",
         status="ACTIVE"
@@ -89,7 +89,7 @@ async def test_create_and_query_signal(db_session: AsyncSession):
     db_session.add(signal)
     await db_session.flush()
 
-    stmt = select(Signal).where(Signal.symbol == "EURUSD")
+    stmt = select(Signal).where(Signal.symbol == "XAUUSD")
     res = await db_session.execute(stmt)
     saved = res.scalar_one()
     assert saved.p_buy == 0.7250
@@ -102,12 +102,12 @@ async def test_create_and_query_trade(db_session: AsyncSession, test_trader: Use
     now_utc = datetime.now(timezone.utc)
     trade = Trade(
         user_id=test_trader.id,
-        symbol="EURUSD",
+        symbol="XAUUSD",
         side="BUY",
-        quantity_lots=0.50,
-        entry_price=1.0850,
-        sl_price=1.0835,
-        tp_price=1.0883,
+        quantity_lots=0.20,
+        entry_price=2650.00,
+        sl_price=2645.00,
+        tp_price=2661.00,
         execution_status="OPEN",
         execution_mode="SIMULATED",
         opened_at=now_utc
@@ -118,5 +118,5 @@ async def test_create_and_query_trade(db_session: AsyncSession, test_trader: Use
     stmt = select(Trade).where(Trade.user_id == test_trader.id)
     res = await db_session.execute(stmt)
     saved = res.scalar_one()
-    assert saved.quantity_lots == 0.50
+    assert saved.quantity_lots == 0.20
     assert saved.execution_status == "OPEN"

@@ -35,21 +35,25 @@
 
 ---
 
-### Phase 0.5 & Phase 2: Historical Market Data Acquisition & Ingestion Pipeline
-- [ ] HistData free Forex M1 downloader and Parquet converter for EUR/USD.
-- [ ] Dukascopy tick and bid/ask quote downloader adapter for spread analysis.
+### Phase 0.5 & Phase 2: Historical Gold Market Data Acquisition & Ingestion Pipeline
+- [ ] Dukascopy free historical XAU/USD M1 and tick downloader.
+- [ ] Bid/Ask spread analyzer capturing historical point-in-time spreads ($Spread = Ask - Bid$).
 - [ ] Ingestion validator:
   - Timestamp continuity checks (UTC strictly).
   - Outlier and corrupt tick filter.
   - Bid-ask spread sanity verification ($Ask > Bid$).
-  - Resampling engine from M1 base to M5, M15, H1, H4.
-- [ ] FRED API economic indicator client with point-in-time vintage tracking.
-- [ ] Storage manager: Immutable raw archives in `data/raw`, normalized Parquet files in `data/parquet`.
+  - Resampling engine from M1 base to M5, M15, H1, H4, D1.
+- [ ] FRED API economic indicator client for real yields, 10Y Treasury, and DXY macro context.
+- [ ] Storage manager:
+  - Raw CSV in `data/raw/dukascopy/XAUUSD/M1/`.
+  - Processed normalized Parquet files in `data/parquet/XAUUSD/`.
+  - Data quality audit report in `data/reports/`.
 
 **Acceptance Criteria**:
-- Successfully ingest 1+ years of historical EUR/USD M1 data at zero cost.
+- Successfully ingest genuine historical XAU/USD M1 data at zero cost.
 - Resampled M5, M15, H1, H4 bars match institutional OHLC conventions.
 - Zero lookahead in candle close timestamps.
+- Comprehensive data quality report generated.
 
 ---
 

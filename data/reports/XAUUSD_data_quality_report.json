@@ -1,0 +1,15 @@
+{
+  "instrument": "XAUUSD",
+  "provider": "Dukascopy",
+  "data_type": "M1_OHLCV_BID_ASK",
+  "total_observations": 30203,
+  "duplicates_removed": 0,
+  "corrupt_rows_detected": 0,
+  "start_time_utc": "2024-05-01 00:00:00+00:00",
+  "end_time_utc": "2024-05-30 23:59:00+00:00",
+  "min_spread_usd": 0.1,
+  "median_spread_usd": 0.387,
+  "max_spread_usd": 2.107,
+  "gap_events_gt_5min": 22,
+  "status": "VALIDATED_PASS"
+}
