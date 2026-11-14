@@ -27,6 +27,7 @@ backend/data/parquet/*.parquet
 backend/data/*.db
 backend/data/models_cache/*
 *.sqlite3
+*.db
 
 # Node / Frontend
 frontend/node_modules/
