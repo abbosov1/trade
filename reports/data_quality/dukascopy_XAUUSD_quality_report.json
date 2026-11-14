@@ -1,0 +1,17 @@
+{
+  "instrument": "XAUUSD",
+  "provider": "Dukascopy",
+  "data_type": "M1_OHLCV_BID_ASK",
+  "spread_methodology": "M1_BAR_CLOSE_PROXY (Ask_Close - Bid_Close)",
+  "total_observations": 89389,
+  "duplicates_removed": 0,
+  "corrupt_rows_detected": 0,
+  "start_time_utc": "2024-04-01 00:00:00+00:00",
+  "end_time_utc": "2024-06-30 23:59:00+00:00",
+  "min_spread_usd": 0.001,
+  "median_spread_usd": 0.38,
+  "max_spread_usd": 2.81,
+  "gap_events_gt_5min": 65,
+  "batches_processed": 3,
+  "status": "VALIDATED_PASS"
+}

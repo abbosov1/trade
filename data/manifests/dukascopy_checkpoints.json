@@ -1,0 +1,35 @@
+{
+  "M1_2024-04-01_2024-04-30": {
+    "symbol": "XAUUSD",
+    "timeframe": "M1",
+    "date_from": "2024-04-01",
+    "date_to": "2024-04-30",
+    "completed_at": "2026-11-14T23:00:48.317072+00:00",
+    "files": {
+      "bid": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-bid-2024-04-01-2024-04-30.csv",
+      "ask": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-ask-2024-04-01-2024-04-30.csv"
+    }
+  },
+  "M1_2024-05-01_2024-05-31": {
+    "symbol": "XAUUSD",
+    "timeframe": "M1",
+    "date_from": "2024-05-01",
+    "date_to": "2024-05-31",
+    "completed_at": "2026-11-14T23:00:59.244511+00:00",
+    "files": {
+      "bid": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-bid-2024-05-01-2024-05-31.csv",
+      "ask": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-ask-2024-05-01-2024-05-31.csv"
+    }
+  },
+  "M1_2024-06-01_2024-06-30": {
+    "symbol": "XAUUSD",
+    "timeframe": "M1",
+    "date_from": "2024-06-01",
+    "date_to": "2024-06-30",
+    "completed_at": "2026-11-14T23:01:07.993602+00:00",
+    "files": {
+      "bid": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-bid-2024-06-01-2024-06-30.csv",
+      "ask": "data/raw/dukascopy/XAUUSD/M1/xauusd-m1-ask-2024-06-01-2024-06-30.csv"
+    }
+  }
+}
