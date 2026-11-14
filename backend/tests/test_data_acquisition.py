@@ -49,9 +49,9 @@ def test_process_and_validate_quotes():
         test_csv.unlink()
 
 
-def test_resampling_zero_lookahead():
+def test_resampling_zero_lookahead(tmp_path):
     """Verify that M5 resampling timestamps use right-closed convention."""
-    adapter = DukascopyGoldAdapter(storage_root="./data")
+    adapter = DukascopyGoldAdapter(storage_root=str(tmp_path))
     
     # 5 minutes of M1 bars covering 14:00 to 14:04
     timestamps = pd.date_range("2024-05-01 14:00:00", periods=5, freq="1min", tz="UTC")
