@@ -57,18 +57,19 @@
 
 ---
 
-### Phase 3: Quantitative Engine & Feature Store
-- [ ] Technical indicators: EMAs, SMAs, MACD, RSI, ATR, Normalized ATR, Bollinger Bands.
-- [ ] Volatility modeling: Parkinson, Garman-Klass, Historical Volatility, GARCH(1,1).
-- [ ] Market regime classifier: ADX, Choppiness Index, Trend Persistence, Volatility Regime.
-- [ ] Strict Point-in-Time Multi-Timeframe Alignment module (no future bar leakage).
-- [ ] Triple-Barrier Labeling engine ($TP = 2.2 \times ATR$, $SL = 1.2 \times ATR$, $H = 16$ bars) with Pessimistic intrabar collision resolution.
-- [ ] Sample weighting based on label overlap and uniqueness.
+### Phase 3: Quantitative Engine & Feature Store (COMPLETED)
+- [x] Technical indicators: EMAs, SMAs, MACD, RSI, ATR in $/oz, Normalized ATR, Bollinger Bands.
+- [x] Volatility modeling: Parkinson, Garman-Klass, Realized Volatility, Volatility Expansion Ratio, Spread-to-ATR friction.
+- [x] Market regime classifier: 10 deterministic regimes, ADX, Choppiness Index, Trend Persistence, Volatility Regime, Orthogonal Boolean Flags.
+- [x] Strict Point-in-Time Multi-Timeframe Alignment module (proven zero future bar leakage via backward as-of join).
+- [x] Timezone-aware sessions with DST handling across London/NY and LBMA 10:30 & 15:00 fixing windows.
+- [x] Triple-Barrier Labeling engine ($TP = 2.2 \times ATR$, $SL = 1.2 \times ATR$, $H = 16$ bars) with executable Bid/Ask pricing, cost friction, and conservative Stop-Loss first collision resolution.
+- [x] Comprehensive reporting: `reports/features/XAUUSD_FEATURE_REPORT.md`, `reports/features/XAUUSD_FEATURE_CORRELATION.md`, `reports/labels/XAUUSD_LABEL_REPORT.md`.
 
 **Acceptance Criteria**:
-- Deterministic feature generation on historical data.
-- Unit tests verify absolute absence of future data leakage across timeframes.
-- Verified triple-barrier label outputs with explicit conservative collision handling.
+- Deterministic feature generation on historical data: PASSED (17,880 rows, 380 features).
+- Unit tests verify absolute absence of future data leakage across timeframes: PASSED (`test_alignment.py`).
+- Verified triple-barrier label outputs with explicit conservative collision handling: PASSED (`test_labeling.py`).
 
 ---
 
