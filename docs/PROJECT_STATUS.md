@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 4.3.2 Completed: Final Convergence & Metric Reconciliation)
-**Last Updated**: 2026-11-15T19:25:00+05:00
+**Current Phase**: Phase 4 Completed (Phase 5 Pending: Intelligent Signal & Risk Management Engine)
+**Last Updated**: 2026-11-15T19:43:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,34 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4.3.2 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2, 4, 4.1, 4.2, 4.3 & 4.3.2 Complete: Model development, forward-chaining calibration, categorical isolation verified, convergence reporting hardened with `ConvergenceStatus` enum, safe manifest default in splitter, explicit raw/calibrated probability evaluator, authoritative ECE reconciliation (Fold 1 `0.010423`, Calibrated Mean `0.016801`, Raw Weighted Mean `0.023524`), per-class One-vs-Rest calibration diagnostics (SELL, WAIT, BUY), and LightGBM effective config documented (subsample_freq=0). 113 automated tests passing (100% pass rate). Step 5 (Institutional Realistic Backtester) Next. |
-| **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
+| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. 121 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md`. Phase 5 Next. |
+| **Phase 5** | Signal & Risk Engine | **NEXT (Ready to Start)** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 5: Institutional Realistic Backtester & Strategy Evaluation (PHASE 4 COMPLETE)
+
+### 1. Realistic Execution Engine & Spread Accounting
+- **Executable Quote Simulation**: In all backtests, Long entries occur at Ask, Long exits at Bid; Short entries at Bid, Short exits at Ask. The bid-ask spread is natively reflected in price differences and is strictly **not double-subtracted**.
+- **Friction Models**: Implemented `ExecutionCostModel` supporting versioned scenarios (`zero_cost_spread_only`, `baseline_ecn`, `conservative_spot_gold`, `stress_test_extreme`).
+- **Net EV Gating**: Trade entry requires $EV_{net} = P_{win}(2.2 \times ATR - c) - (1 - P_{win})(1.2 \times ATR + c) \ge \$0.50$/oz and probability confidence $\ge 0.45$.
+- **Position Locking**: Implemented sequential single-position execution mode, ensuring realistic risk exposure without artificial overlap.
+
+### 2. Strategy Performance Findings (2024–2025 Walk-Forward Out-of-Fold)
+- **LightGBM Multi-Class Candidate**: 610 trades executed; 49.18% win rate; Profit Factor 0.85 under full conservative friction ($0.05 comm + $0.10 slippage), 0.88 under zero-overhead spread only. Max Drawdown reached only 0.45%.
+- **Multinomial Logistic Regression**: 1,044 trades; 48.56% win rate; Profit Factor 1.05; Net Profit +$202.05; Sharpe 0.46; Max DD 0.61%.
+- **Prior Dummy Baseline**: 0 trades executed (properly generated WAIT across all bars).
+- **Cost Friction Sensitivity**: Net PnL drops monotonically as friction increases from $0.00 ($-261.92, PF 0.88) to $0.085 ($-313.87, PF 0.86) to $0.15 ($-355.47, PF 0.85) to $0.32/oz ($-464.41, PF 0.80).
+
+### 3. Phase 4 Closeout Deliverables
+- **Strategy Backtest Report**: Published at `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT.md` and `reports/backtest/phase4_strategy_evaluation.json`.
+- **Final Closeout Report**: Comprehensive 12-section closeout report published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md`.
+- **Holdout Status**: 2026 sealed holdout remains 100% unaccessed and preserved.
+- **Test Suite Status**: 121 automated regression tests passing with 100% pass rate.
 
 ---
 
