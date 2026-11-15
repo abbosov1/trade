@@ -29,6 +29,7 @@ from sklearn.metrics import (
 )
 
 from backend.app.quant.ml.schemas import (
+    CALIBRATED_PROBABILITY_COLUMNS,
     CLASS_NAMES,
     CLASS_ORDER_RAW,
     PROBABILITY_COLUMNS,
@@ -57,6 +58,44 @@ class ClassMetrics:
 
 
 @dataclass
+class ReliabilityBin:
+    """Statistics for an individual calibration reliability bin."""
+    bin_index: int
+    bin_lower: float
+    bin_upper: float
+    sample_count: int
+    mean_predicted_prob: float
+    empirical_frequency: float
+    calibration_error: float
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class ClassCalibrationDiagnostics:
+    """One-vs-Rest (OvR) calibration diagnostics for a single directional class."""
+    class_name: str
+    class_label: int
+    support: int
+    base_rate: float
+    binary_brier_score: float
+    ovr_ece: float
+    bins: List[ReliabilityBin]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "class_name": self.class_name,
+            "class_label": self.class_label,
+            "support": self.support,
+            "base_rate": self.base_rate,
+            "binary_brier_score": self.binary_brier_score,
+            "ovr_ece": self.ovr_ece,
+            "bins": [b.to_dict() for b in self.bins],
+        }
+
+
+@dataclass
 class EvaluationMetrics:
     """Comprehensive evaluation metrics for a validation fold or pooled dataset."""
     evaluation_id: str
@@ -73,9 +112,101 @@ class EvaluationMetrics:
     confusion_matrix_labels: List[str]
     predicted_distribution: Dict[str, int]
     mean_predicted_probabilities: Dict[str, float]
+    probability_source: str = "raw"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+def calculate_binary_brier_score(
+    y_true_binary: np.ndarray,
+    probs_binary: np.ndarray,
+) -> float:
+    """
+    Calculate standard binary Brier score for a single class vs. rest:
+    Brier = (1/N) * sum_{i=1}^N (p_i - y_i)^2
+
+    Bounded in [0, 1]. Lower is strictly better.
+    """
+    N = len(y_true_binary)
+    if N == 0:
+        return 0.0
+    brier = float(np.mean((probs_binary - y_true_binary) ** 2))
+    return round(brier, 6)
+
+
+def calculate_ovr_calibration_diagnostics(
+    y_true_raw: np.ndarray,
+    probs: np.ndarray,
+    n_bins: int = 10,
+) -> Dict[str, ClassCalibrationDiagnostics]:
+    """
+    Compute One-vs-Rest (OvR) calibration diagnostics across all canonical classes:
+    SELL (-1), WAIT (0), BUY (+1).
+
+    Uses 10 uniform probability bins:
+    Bin 0: [0.0, 0.1]
+    Bin m (m > 0): (m/10, (m+1)/10]
+    """
+    N = len(y_true_raw)
+    if N == 0:
+        raise ValueError("Cannot calculate calibration diagnostics on empty array.")
+
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    diagnostics: Dict[str, ClassCalibrationDiagnostics] = {}
+
+    for class_idx, (class_name, class_label) in enumerate(zip(CLASS_NAMES, CLASS_ORDER_RAW)):
+        p_c = probs[:, class_idx]
+        y_c = (y_true_raw == class_label).astype(float)
+        support = int(np.sum(y_c))
+        base_rate = round(float(support / N), 6)
+
+        # Binary Brier Score for class c vs Rest
+        bin_brier = calculate_binary_brier_score(y_c, p_c)
+
+        # Bins & OvR ECE
+        rel_bins: List[ReliabilityBin] = []
+        ovr_ece = 0.0
+
+        for m in range(n_bins):
+            b_low = round(float(bins[m]), 4)
+            b_high = round(float(bins[m + 1]), 4)
+            mask = (p_c > b_low) & (p_c <= b_high) if m > 0 else (p_c >= b_low) & (p_c <= b_high)
+            cnt = int(np.sum(mask))
+
+            if cnt > 0:
+                mean_p = float(np.mean(p_c[mask]))
+                emp_f = float(np.mean(y_c[mask]))
+                cal_err = float(abs(emp_f - mean_p))
+                ovr_ece += (cnt / N) * cal_err
+            else:
+                mean_p = float((b_low + b_high) / 2.0)
+                emp_f = 0.0
+                cal_err = 0.0
+
+            rel_bins.append(
+                ReliabilityBin(
+                    bin_index=m,
+                    bin_lower=b_low,
+                    bin_upper=b_high,
+                    sample_count=cnt,
+                    mean_predicted_prob=round(mean_p, 6),
+                    empirical_frequency=round(emp_f, 6),
+                    calibration_error=round(cal_err, 6),
+                )
+            )
+
+        diagnostics[class_name] = ClassCalibrationDiagnostics(
+            class_name=class_name,
+            class_label=class_label,
+            support=support,
+            base_rate=base_rate,
+            binary_brier_score=bin_brier,
+            ovr_ece=round(float(ovr_ece), 6),
+            bins=rel_bins,
+        )
+
+    return diagnostics
 
 
 def calculate_multiclass_brier_score(
@@ -119,23 +250,56 @@ class WalkForwardEvaluator:
         evaluation_id: str,
         fold_id: str = "pooled_oof",
         model_id: str = "unknown",
+        probability_source: str = "raw",
     ) -> EvaluationMetrics:
         """
         Compute institutional classification and probability metrics from a standardized predictions DataFrame.
+
+        Args:
+            preds_df: DataFrame containing actual_label and probability columns.
+            evaluation_id: Unique identifier for this evaluation run.
+            fold_id: Fold identifier or 'pooled_oof'.
+            model_id: Model identifier.
+            probability_source: 'raw' (uses prob_sell, prob_wait, prob_buy) or
+                                'calibrated' (uses cal_prob_sell, cal_prob_wait, cal_prob_buy).
         """
         N = len(preds_df)
         if N == 0:
             raise ValueError("Cannot evaluate empty predictions DataFrame.")
 
+        if probability_source == "raw":
+            prob_cols = list(PROBABILITY_COLUMNS)
+            missing = [c for c in prob_cols if c not in preds_df.columns]
+            if missing:
+                raise KeyError(
+                    f"Raw probability evaluation requested, but missing column(s): {missing}. "
+                    f"Available columns: {list(preds_df.columns)}"
+                )
+        elif probability_source == "calibrated":
+            prob_cols = list(CALIBRATED_PROBABILITY_COLUMNS)
+            missing = [c for c in prob_cols if c not in preds_df.columns]
+            if missing:
+                raise KeyError(
+                    f"Calibrated probability evaluation requested, but missing column(s): {missing}. "
+                    f"Available columns: {list(preds_df.columns)}"
+                )
+        else:
+            raise ValueError(
+                f"Unsupported probability_source: '{probability_source}'. Must be 'raw' or 'calibrated'."
+            )
+
         y_true = preds_df["actual_label"].to_numpy().astype(int)
-        y_pred = preds_df["predicted_label"].to_numpy().astype(int)
 
         # Extract probability matrix in canonical order: [prob_sell, prob_wait, prob_buy]
-        probs = preds_df[list(PROBABILITY_COLUMNS)].to_numpy(dtype=np.float64)
+        probs = preds_df[prob_cols].to_numpy(dtype=np.float64)
 
         # Numerical bounds check
         probs = np.clip(probs, 1e-15, 1.0 - 1e-15)
         probs = probs / np.sum(probs, axis=1, keepdims=True)
+
+        # Derive argmax prediction labels directly from evaluated probabilities
+        best_col_idx = np.argmax(probs, axis=1)
+        y_pred = np.array([CLASS_ORDER_RAW[idx] for idx in best_col_idx], dtype=int)
 
         # 1. Log Loss
         # sklearn log_loss with explicit labels=[-1, 0, 1]
@@ -210,6 +374,7 @@ class WalkForwardEvaluator:
             confusion_matrix_labels=list(CLASS_NAMES),
             predicted_distribution=pred_dist_dict,
             mean_predicted_probabilities=mean_probs_dict,
+            probability_source=probability_source,
         )
 
     def evaluate_model_walk_forward(
@@ -217,25 +382,37 @@ class WalkForwardEvaluator:
         predictions_dir: Path,
         model_id: str,
         output_dir: Optional[Path] = None,
+        probability_source: str = "raw",
     ) -> Dict[str, Any]:
         """
         Evaluate all 8 individual folds and the pooled out-of-fold dataset for a given model.
         """
-        model_pred_dir = predictions_dir / model_id
+        if probability_source == "raw":
+            model_pred_dir = predictions_dir / model_id
+            pooled_file = model_pred_dir / "oof_predictions_pooled.parquet"
+        elif probability_source == "calibrated":
+            cal_dir = predictions_dir / "calibrated" / model_id
+            if (cal_dir / "oof_predictions_calibrated_pooled.parquet").exists():
+                model_pred_dir = cal_dir
+                pooled_file = cal_dir / "oof_predictions_calibrated_pooled.parquet"
+            else:
+                model_pred_dir = predictions_dir / model_id
+                pooled_file = model_pred_dir / "oof_predictions_calibrated_pooled.parquet"
+        else:
+            raise ValueError(f"Unsupported probability_source: '{probability_source}'. Must be 'raw' or 'calibrated'.")
+
         if not model_pred_dir.exists():
             raise FileNotFoundError(f"Predictions directory not found for {model_id}: {model_pred_dir}")
-
-        # Load pooled out-of-fold predictions
-        pooled_file = model_pred_dir / "oof_predictions_pooled.parquet"
         if not pooled_file.exists():
             raise FileNotFoundError(f"Pooled predictions file not found: {pooled_file}")
 
         pooled_df = pd.read_parquet(pooled_file)
         pooled_metrics = self.evaluate_predictions(
             preds_df=pooled_df,
-            evaluation_id=f"{model_id}_pooled_oof",
+            evaluation_id=f"{model_id}_pooled_oof_{probability_source}",
             fold_id="pooled_oof",
             model_id=model_id,
+            probability_source=probability_source,
         )
 
         # Evaluate individual folds
@@ -245,22 +422,63 @@ class WalkForwardEvaluator:
             f_df = pooled_df[pooled_df["fold_id"] == f_id]
             f_eval = self.evaluate_predictions(
                 preds_df=f_df,
-                evaluation_id=f"{model_id}_{f_id}",
+                evaluation_id=f"{model_id}_{f_id}_{probability_source}",
                 fold_id=f_id,
                 model_id=model_id,
+                probability_source=probability_source,
             )
             fold_metrics.append(f_eval)
 
         report = {
             "model_id": model_id,
+            "probability_source": probability_source,
             "pooled_oof_metrics": pooled_metrics.to_dict(),
             "fold_metrics": [f.to_dict() for f in fold_metrics],
         }
 
         if output_dir:
             output_dir.mkdir(parents=True, exist_ok=True)
-            report_file = output_dir / f"{model_id}_evaluation_report.json"
+            report_file = output_dir / f"{model_id}_evaluation_report_{probability_source}.json"
             with open(report_file, "w", encoding="utf-8") as f:
                 json.dump(report, f, indent=2)
 
         return report
+
+    def compute_calibration_diagnostics(
+        self,
+        preds_df: pd.DataFrame,
+        probability_source: str = "raw",
+        n_bins: int = 10,
+    ) -> Dict[str, Any]:
+        """
+        Calculate per-class OvR reliability diagnostics from a predictions DataFrame.
+
+        Args:
+            preds_df: Standardized predictions DataFrame.
+            probability_source: 'raw' or 'calibrated'.
+            n_bins: Number of probability bins (default: 10).
+        """
+        if probability_source == "raw":
+            prob_cols = list(PROBABILITY_COLUMNS)
+            missing = [c for c in prob_cols if c not in preds_df.columns]
+            if missing:
+                raise KeyError(f"Raw probability diagnostics requested, but missing column(s): {missing}")
+        elif probability_source == "calibrated":
+            prob_cols = list(CALIBRATED_PROBABILITY_COLUMNS)
+            missing = [c for c in prob_cols if c not in preds_df.columns]
+            if missing:
+                raise KeyError(f"Calibrated probability diagnostics requested, but missing column(s): {missing}")
+        else:
+            raise ValueError(f"Unsupported probability_source: '{probability_source}'. Must be 'raw' or 'calibrated'.")
+
+        y_true = preds_df["actual_label"].to_numpy().astype(int)
+        probs = preds_df[prob_cols].to_numpy(dtype=np.float64)
+        probs = np.clip(probs, 1e-15, 1.0 - 1e-15)
+        probs = probs / np.sum(probs, axis=1, keepdims=True)
+
+        diag = calculate_ovr_calibration_diagnostics(y_true, probs, n_bins=n_bins)
+        return {
+            "probability_source": probability_source,
+            "sample_count": len(preds_df),
+            "diagnostics": {k: v.to_dict() for k, v in diag.items()},
+        }

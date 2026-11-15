@@ -166,7 +166,7 @@ class PurgedWalkForwardSplitter:
         self.bar_duration_minutes = bar_duration_minutes
         self.embargo_timedelta = pd.Timedelta(minutes=embargo_bars * bar_duration_minutes)
         self.folds_config = tuple(folds_config or DEFAULT_QUARTERLY_FOLDS)
-        self.manifest_dir = Path(manifest_dir or DEFAULT_MANIFEST_DIR)
+        self.manifest_dir = Path(manifest_dir) if manifest_dir is not None else None
 
     def generate_splits(
         self,
@@ -308,9 +308,10 @@ class PurgedWalkForwardSplitter:
                 created_at_utc=datetime.now(timezone.utc).isoformat(),
             )
 
-            # Save fold manifest
-            fold_manifest_path = self.manifest_dir / f"{cfg.fold_id}_manifest.json"
-            fold_manifest.save(fold_manifest_path)
+            # Save fold manifest if explicit output directory is configured
+            if self.manifest_dir is not None:
+                fold_manifest_path = self.manifest_dir / f"{cfg.fold_id}_manifest.json"
+                fold_manifest.save(fold_manifest_path)
 
             fold_obj = WalkForwardFold(
                 manifest=fold_manifest,
@@ -330,17 +331,18 @@ class PurgedWalkForwardSplitter:
                 f"Leak-free: {is_leak_free}"
             )
 
-        # 8. Save Consolidated Walk-Forward Manifest
-        consolidated = WalkForwardManifest(
-            total_folds=len(resolved_folds),
-            source_dataset_hash=source_dataset_hash,
-            embargo_bars=self.embargo_bars,
-            embargo_minutes=self.embargo_bars * self.bar_duration_minutes,
-            folds=manifest_list,
-            created_at_utc=datetime.now(timezone.utc).isoformat(),
-        )
-        consolidated_path = self.manifest_dir / "walk_forward_manifest.json"
-        consolidated.save(consolidated_path)
-        logger.info(f"Saved consolidated walk-forward manifest to {consolidated_path}")
+        # 8. Save Consolidated Walk-Forward Manifest if explicit output directory is configured
+        if self.manifest_dir is not None:
+            consolidated = WalkForwardManifest(
+                total_folds=len(resolved_folds),
+                source_dataset_hash=source_dataset_hash,
+                embargo_bars=self.embargo_bars,
+                embargo_minutes=self.embargo_bars * self.bar_duration_minutes,
+                folds=manifest_list,
+                created_at_utc=datetime.now(timezone.utc).isoformat(),
+            )
+            consolidated_path = self.manifest_dir / "walk_forward_manifest.json"
+            consolidated.save(consolidated_path)
+            logger.info(f"Saved consolidated walk-forward manifest to {consolidated_path}")
 
         return resolved_folds

@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 4 Completed: Controlled Model Development, Walk-Forward Evaluation & Calibration)
-**Last Updated**: 2026-11-15T17:45:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 4.3 Completed: Corrective Fixes & Research Pipeline Hardening)
+**Last Updated**: 2026-11-15T18:48:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,45 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2 & 4 Complete: Prior baseline, Multinomial Logistic Regression, and LightGBM Multi-Class GBDT trained across 8 expanding walk-forward folds ($N=141,551$ OOF validation observations). LightGBM achieves superior log loss (1.07381 vs 1.09200 prior), Brier score (0.64867 vs 0.66236 prior), and Macro F1 (0.3619 vs 0.1926 prior). Forward-chaining multiclass temperature scaling reduces calibration error (ECE) by 29.8% across Folds 2–8. 100 automated tests passing. Step 5 (Institutional Realistic Backtester) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4.3 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2, 4, 4.1, 4.2 & 4.3 Complete: Model development, forward-chaining calibration, categorical isolation verified, convergence reporting corrected, safe manifest default in splitter, explicit raw/calibrated probability evaluator, authoritative ECE reconciliation (0.010423 vs 0.01210 typo), per-class One-vs-Rest calibration diagnostics (SELL, WAIT, BUY), and LightGBM effective config documented (subsample_freq=0). 109 automated tests passing (100% pass rate). Step 5 (Institutional Realistic Backtester) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 4.3 Verification: Corrective Fixes & Research Pipeline Hardening
+
+### 1. Optimizer Convergence & Warning Evidence Tracking
+- **Convergence Reporting**: Updated `FoldTrainingResult` in `model_trainer.py` to capture actual iterations (`actual_iterations`), configured iterations (`max_iterations`), and warnings emitted during fitting.
+- **Evidence-Based Convergence**: If `ConvergenceWarning` is triggered or `actual_iterations >= max_iterations`, `converged = False` is reported strictly from optimizer evidence rather than assuming convergence on return.
+
+### 2. Manifest Output Safety in Walk-Forward Splitter
+- **Default In-Memory Behavior**: `PurgedWalkForwardSplitter.__init__` defaults `manifest_dir` to `None`. In-memory manifests are generated on `WalkForwardFold` objects by default without writing to disk.
+- **Zero Accidental Mutation**: Production manifests in `data/manifests/walk_forward/` are strictly protected and require an explicit path argument to persist.
+
+### 3. Explicit Probability Source Selection in Evaluator
+- **Explicit Parameter**: `WalkForwardEvaluator.evaluate_predictions` and `evaluate_model_walk_forward` now require explicit `probability_source` (`"raw"` or `"calibrated"`).
+- **Zero Silent Fallback**: Calibrated evaluation strictly verifies `cal_prob_*` columns and raises a clear `KeyError` if columns are absent. Argmax predictions are derived directly from the evaluated probability source.
+
+### 4. Authoritative ECE Discrepancy Reconciliation
+- **Fold 1 LightGBM Raw ECE**: Authoritatively confirmed as **`0.010423`** on `fold_1_2024_Q1_predictions.parquet` ($N = 17,277$).
+- **Reconciliation**: The value `0.01210` in historical markdown text was a documentation transcription typo; the machine-readable artifact `calibration_manifest.json` recorded `0.010423`.
+- **Pooled vs. Fold ECE**: Pooled out-of-fold ECE across all 141,551 validation observations is `0.021321` (raw) and `0.014063` (calibrated).
+
+### 5. Per-Class One-vs-Rest (OvR) Calibration Diagnostics
+- **New Diagnostics**: Implemented `calculate_ovr_calibration_diagnostics` and `calculate_binary_brier_score` across 10 uniform probability bins for SELL, WAIT, and BUY.
+- **Supplementary Report Published**: Published comprehensive diagnostics at [`reports/models/supplementary_calibration_diagnostics.json`](file:///home/abbosov/work/trade/reports/models/supplementary_calibration_diagnostics.json).
+- **LightGBM Directional Calibration Edge**: Forward-chaining calibration systematically improved active directional signals: SELL OvR ECE dropped from `0.030518` to `0.026428` (-13.4%), and BUY OvR ECE dropped from `0.028916` to `0.020541` (-29.0%).
+
+### 6. Documented Effective LightGBM Configuration
+- **Hyperparameter Clarification**: Explicitly set `"subsample_freq": 0` in `APPROVED_MODEL_CONFIGS["lightgbm_multiclass"]` to make explicit that row bagging was inactive, while feature subsampling `colsample_bytree=0.8` was active.
+
+### 7. Automated Test Suite Execution
+- **109 passed in 117.24s (100% pass rate)**, including 9 dedicated Step 4.3 invariant tests in [`test_phase4_step4_3_corrective_fixes.py`](file:///home/abbosov/work/trade/backend/tests/test_phase4_step4_3_corrective_fixes.py).
+- Detailed audit published at [`docs/PHASE_4_STEP_4_3_CORRECTIVE_FIXES.md`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_4_3_CORRECTIVE_FIXES.md).
 
 ---
 

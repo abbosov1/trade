@@ -12,6 +12,7 @@ Implements rigorous, leak-free model training across chronological walk-forward 
 import json
 import logging
 import time
+import warnings as warnings_lib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ import pandas as pd
 from lightgbm import LGBMClassifier
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -100,6 +102,7 @@ APPROVED_MODEL_CONFIGS: Dict[str, ModelConfig] = {
             "num_leaves": 31,
             "max_depth": -1,
             "subsample": 0.8,
+            "subsample_freq": 0,  # Row bagging inactive when subsample_freq=0; colsample_bytree=0.8 is active
             "colsample_bytree": 0.8,
             "random_state": 42,
             "n_jobs": 8,
@@ -124,6 +127,9 @@ class FoldTrainingResult:
     warnings: List[str]
     model_artifact_path: str
     predictions_artifact_path: str
+    actual_iterations: Optional[int] = None
+    max_iterations: Optional[int] = None
+    convergence_warning_detected: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -237,9 +243,48 @@ class WalkForwardModelTrainer:
         # 3. Fit pipeline strictly on this fold's training observations
         pipeline = build_model_pipeline(config)
 
-        t_fit_start = time.perf_counter()
-        pipeline.fit(X_train_df, y_train_raw)
-        fit_duration = time.perf_counter() - t_fit_start
+        captured_warnings: List[str] = []
+        convergence_warning_detected = False
+
+        with warnings_lib.catch_warnings(record=True) as caught:
+            warnings_lib.simplefilter("always")
+            t_fit_start = time.perf_counter()
+            pipeline.fit(X_train_df, y_train_raw)
+            fit_duration = time.perf_counter() - t_fit_start
+
+        for w in caught:
+            w_msg = f"{w.category.__name__}: {str(w.message)}"
+            captured_warnings.append(w_msg)
+            if issubclass(w.category, ConvergenceWarning):
+                convergence_warning_detected = True
+
+        # Extract optimizer iteration evidence
+        actual_iterations: Optional[int] = None
+        max_iterations: Optional[int] = None
+
+        # Check underlying estimator
+        clf = getattr(pipeline, "clf", pipeline)
+        if hasattr(pipeline, "named_steps") and "classifier" in pipeline.named_steps:
+            clf = pipeline.named_steps["classifier"]
+
+        if hasattr(clf, "n_iter_"):
+            actual_iterations = int(np.max(clf.n_iter_))
+            max_iterations = int(getattr(clf, "max_iter", config.hyperparameters.get("max_iter", 0)))
+        elif hasattr(clf, "best_iteration_") and clf.best_iteration_ is not None and clf.best_iteration_ > 0:
+            actual_iterations = int(clf.best_iteration_)
+            max_iterations = int(config.hyperparameters.get("n_estimators", 0))
+
+        # Derive convergence status strictly from optimizer evidence
+        if convergence_warning_detected:
+            converged = False
+        elif max_iterations is not None and actual_iterations is not None and actual_iterations >= max_iterations:
+            converged = False
+        elif hasattr(clf, "n_iter_"):
+            converged = True
+        elif config.model_family == "baseline":
+            converged = True
+        else:
+            converged = not convergence_warning_detected
 
         # 4. Predict probabilities on validation fold
         t_pred_start = time.perf_counter()
@@ -327,10 +372,13 @@ class WalkForwardModelTrainer:
             val_class_distribution=val_counts,
             fit_duration_seconds=round(fit_duration, 4),
             predict_duration_seconds=round(predict_duration, 4),
-            converged=True,
-            warnings=[],
+            converged=converged,
+            warnings=captured_warnings,
             model_artifact_path=str(model_path),
             predictions_artifact_path=str(pred_path),
+            actual_iterations=actual_iterations,
+            max_iterations=max_iterations,
+            convergence_warning_detected=convergence_warning_detected,
         )
 
         return pipeline, preds_df, result

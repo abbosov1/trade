@@ -849,6 +849,7 @@ RAW_TO_INDEX: Dict[int, int] = {-1: 0, 0: 1, 1: 2}
 INDEX_TO_RAW: Dict[int, int] = {0: -1, 1: 0, 2: 1}
 INDEX_TO_CLASS_NAME: Dict[int, str] = {0: "SELL", 1: "WAIT", 2: "BUY"}
 PROBABILITY_COLUMNS: Tuple[str, ...] = ("prob_sell", "prob_wait", "prob_buy")
+CALIBRATED_PROBABILITY_COLUMNS: Tuple[str, ...] = ("cal_prob_sell", "cal_prob_wait", "cal_prob_buy")
 
 # ---------------------------------------------------------
 # 5. METADATA SCHEMA SPECIFICATION
