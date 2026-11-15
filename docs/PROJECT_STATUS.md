@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 3 Completed: Development Dataset Builder & Purged Walk-Forward Validation Engine)
-**Last Updated**: 2026-11-15T06:15:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 3.1 Completed: Execution Semantics, Label Availability & Schema Reconciliation)
+**Last Updated**: 2026-11-15T15:25:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,44 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3 Done)** | Steps 1, 2, 2.1, 2.2 & 3 Complete: Development dataset builder implemented (273,713 usable rows, 376 causal features, 12 targets, 5 metadata cols, SHA-256 `d37355c0...`), strict feature allowlist & target isolation enforced ($X \cap y = \emptyset$), 8 chronological expanding walk-forward folds generated across 2024–2025 with event-based purging ($t_{end} < T_{val\_start}$) and 16-bar embargo (100% leak-free, 0 overlaps). 78 tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3.1 Done)** | Steps 1, 2, 2.1, 2.2, 3 & 3.1 Complete: Development dataset builder implemented (273,713 usable rows, 376 causal features, 14 targets, 5 metadata cols, 395 total cols, SHA-256 `5c6584b5...`), conservative event-end ($t_{\text{event\_end}} = t_{\text{detection}} + 1\text{m}$) and label availability ($t_{\text{label\_avail}} = t_{\text{event\_end}} + 100\text{ms}$) formalized, feature schema reconciled (380 source vs 376 allowlist), 8 chronological expanding walk-forward folds generated across 2024–2025 with event-based purging ($t_{\text{label\_avail}} < T_{\text{val\_start}}$) and pre-validation training gap (100% leak-free, 0 overlaps). 81 automated tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 3.1 Verification & Corrective Audit
+
+### 1. Execution Timing & Availability Sequence
+- Full physical timeline formalized: $t_{\text{decision\_timestamp}} \to t_{\text{feature\_available\_at}} (+100\text{ms}) \to t_{\text{entry\_bucket\_timestamp}} (+1\text{m}) \to t_{\text{detection\_bucket}} \to t_{\text{event\_end\_timestamp}} (+1\text{m}) \to t_{\text{label\_available\_at}} (+100\text{ms})$.
+- Discrete 1-minute bucket vs. quote-arrival limitation documented: M1 open quote is the discrete next-observation execution proxy.
+
+### 2. Schema Reconciliation & Disjointness
+- Reconciled 380 Step 2.2 feature store columns with 376 feature allowlist:
+  - Excluded from features: `timestamp`, `symbol`, `data_source` (moved to `METADATA_SCHEMA`), and `is_warmup` (quarantine filter).
+  - Net causal features: 376 (368 numeric, 8 categorical).
+- Consolidated dataset: 395 columns (5 metadata, 376 features, 14 targets).
+- Target schema expanded to 14 fields including `entry_bucket_timestamp` and `label_available_at`.
+- Dataset file: `data/datasets/XAUUSD/development_dataset.parquet` (SHA-256 `5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda`).
+
+### 3. Conservative Event-End & Label Availability
+- Conservative event end: $t_{\text{event\_end}} = t_{\text{detection\_bucket}} + 1\text{m}$ (candle closing boundary).
+- Label availability: $t_{\text{label\_available\_at}} = t_{\text{event\_end}} + 100\text{ms}$.
+- Purging rule updated to: `raw_train & (t_label_avail >= val_start)`.
+- Pre-validation gap defined and documented: $[T_{\text{val\_start}} - 80\text{m}, T_{\text{val\_start}})$.
+
+### 4. Zero Overlap Walk-Forward Splits
+- All 8 expanding folds verified:
+  - $\max(t_{\text{label\_available\_at}}(\text{train})) < \min(t_{\text{decision\_timestamp}}(\text{val}))$ holds for 100% of folds.
+  - $\max(t_{\text{event\_end\_timestamp}}(\text{train})) < \min(t_{\text{decision\_timestamp}}(\text{val}))$ holds for 100% of folds.
+- Sealed holdout partition preserved: SHA-256 `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`.
+
+### 5. Automated Regression Test Suite
+- **81 tests passed in 65.35s (100% pass rate)**.
+- Audit report published at `docs/PHASE_4_STEP_3_1_CORRECTIVE_AUDIT.md`.
 
 ---
 

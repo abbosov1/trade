@@ -211,9 +211,20 @@ class DevelopmentDatasetBuilder:
         net_pnl_arr = np.where(labels == 1, long_pnl, np.where(labels == -1, short_pnl, 0.0))
         targets_df[TARGET_SCHEMA.net_pnl] = net_pnl_arr
 
+        # Execution bucket timestamps
         targets_df[TARGET_SCHEMA.entry_timestamp] = pd.to_datetime(df_usable["entry_timestamp"], utc=True)
-        targets_df[TARGET_SCHEMA.event_end_timestamp] = pd.to_datetime(df_usable["event_end_timestamp"], utc=True)
-        targets_df[TARGET_SCHEMA.exit_timestamp] = pd.to_datetime(df_usable["event_end_timestamp"], utc=True)
+        targets_df[TARGET_SCHEMA.entry_bucket_timestamp] = targets_df[TARGET_SCHEMA.entry_timestamp]
+
+        # Conservative event-end timestamp: closing boundary of the exit M1 candle (detection bucket start + 1 min)
+        raw_exit_bucket = pd.to_datetime(df_usable["event_end_timestamp"], utc=True)
+        targets_df[TARGET_SCHEMA.event_end_timestamp] = raw_exit_bucket + pd.Timedelta(minutes=1)
+        targets_df[TARGET_SCHEMA.exit_timestamp] = targets_df[TARGET_SCHEMA.event_end_timestamp]
+
+        # Label availability timestamp: conservative event-end + quantitative latency (100ms)
+        targets_df[TARGET_SCHEMA.label_available_at] = (
+            targets_df[TARGET_SCHEMA.event_end_timestamp] + pd.Timedelta(milliseconds=100)
+        )
+
         targets_df[TARGET_SCHEMA.entry_price] = df_usable["entry_price"].astype(np.float64)
         targets_df[TARGET_SCHEMA.exit_price] = df_usable["exit_price"].astype(np.float64)
         targets_df[TARGET_SCHEMA.holding_duration_minutes] = df_usable["holding_duration_minutes"].astype(np.int32)
@@ -224,7 +235,7 @@ class DevelopmentDatasetBuilder:
         validate_schema_separation(features_df, targets_df)
 
         # 8. Assemble Consolidated Output Dataset
-        # Columns ordering: Metadata (5) + Features (376) + Targets (12) = 393 columns
+        # Columns ordering: Metadata (5) + Features (376) + Targets (14) = 395 columns
         output_df = pd.concat([metadata_df, features_df, targets_df], axis=1)
 
         # 9. Save Dataset to Parquet

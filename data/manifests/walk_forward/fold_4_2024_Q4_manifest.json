@@ -11,12 +11,13 @@
   "embargoed_count": 1,
   "final_train_count": 185328,
   "val_count": 17738,
-  "max_train_event_end_utc": "2024-09-30 23:55:00+00:00",
+  "max_train_event_end_utc": "2024-09-30 23:56:00+00:00",
+  "max_train_label_available_utc": "2024-09-30 23:56:00.100000+00:00",
   "min_val_decision_utc": "2024-10-01 00:00:00+00:00",
   "is_leak_free": true,
   "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-  "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-  "source_dataset_hash": "UNKNOWN",
+  "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+  "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
   "split_config_hash": "0ab8283e9a3f6ec421832139f13cea1423b0fb3d78aaf5397934ce3f0888469d",
-  "created_at_utc": "2026-11-15T01:14:35.037664+00:00"
+  "created_at_utc": "2026-11-15T10:21:34.761844+00:00"
 }

@@ -1,6 +1,9 @@
 # Phase 4 — Step 3 Audit Report
 ## Development Dataset Builder & Purged Walk-Forward Validation Engine
 
+> [!NOTE]
+> **Corrective Audit Notice**: Phase 4 Step 3.1 has completed a mathematical and execution-timing audit that formalized conservative event-end ($t_{\text{event\_end}} = t_{\text{detection\_bucket}} + 1\text{m}$), explicit label availability timestamps ($t_{\text{label\_available\_at}} = t_{\text{event\_end}} + 100\text{ms}$), discrete M1 bucket execution proxies, and feature schema reconciliation (380 source columns vs. 376 allowlist columns). Total dataset columns expanded from 393 to 395 (14 target columns). See [`docs/PHASE_4_STEP_3_1_CORRECTIVE_AUDIT.md`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_3_1_CORRECTIVE_AUDIT.md) for full details.
+
 **Instrument**: XAU/USD Spot Gold (USD / Troy Ounce)  
 **Historical Period**: 2022-01-02 23:00:00 to 2026-10-30 20:59:00 UTC  
 **Milestone**: Phase 4 Step 3 Implementation & Audit  

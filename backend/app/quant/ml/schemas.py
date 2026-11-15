@@ -807,11 +807,13 @@ class TargetSchema:
     long_net_pnl: str = "long_net_pnl"  # Hypothetical Long net PnL in $/oz
     short_net_pnl: str = "short_net_pnl"  # Hypothetical Short net PnL in $/oz
     net_pnl: str = "net_pnl"  # Realized net PnL corresponding to the assigned directional label
-    entry_timestamp: str = "entry_timestamp"  # Earliest valid post-signal executable quote timestamp
-    event_end_timestamp: str = "event_end_timestamp"  # Timestamp when the barrier was resolved
-    exit_timestamp: str = "exit_timestamp"  # Synonym/alias for event_end_timestamp
-    entry_price: str = "entry_price"  # Actual executed entry quote
-    exit_price: str = "exit_price"  # Actual executed exit quote
+    entry_timestamp: str = "entry_timestamp"  # M1 entry bucket opening timestamp (legacy name)
+    entry_bucket_timestamp: str = "entry_bucket_timestamp"  # Explicit M1 entry bucket opening timestamp
+    event_end_timestamp: str = "event_end_timestamp"  # Conservative event-end timestamp (closing boundary of exit M1 bucket)
+    exit_timestamp: str = "exit_timestamp"  # Synonym/alias for conservative event-end timestamp
+    label_available_at: str = "label_available_at"  # Timestamp when label is confirmed available (event_end + latency)
+    entry_price: str = "entry_price"  # Executable entry quote proxy
+    exit_price: str = "exit_price"  # Executable exit quote proxy
     holding_duration_minutes: str = "holding_duration_minutes"  # Duration of the trade in minutes
 
     @property
@@ -824,8 +826,10 @@ class TargetSchema:
             self.short_net_pnl,
             self.net_pnl,
             self.entry_timestamp,
+            self.entry_bucket_timestamp,
             self.event_end_timestamp,
             self.exit_timestamp,
+            self.label_available_at,
             self.entry_price,
             self.exit_price,
             self.holding_duration_minutes,
@@ -874,6 +878,7 @@ FORBIDDEN_TARGET_KEYWORDS: Tuple[str, ...] = (
     "exit_price",
     "entry_price",
     "event_end",
+    "label_available",
 )
 
 

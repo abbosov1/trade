@@ -77,6 +77,7 @@ class WalkForwardFoldManifest:
     final_train_count: int
     val_count: int
     max_train_event_end_utc: str
+    max_train_label_available_utc: str
     min_val_decision_utc: str
     is_leak_free: bool
     feature_schema_hash: str
@@ -110,19 +111,26 @@ class WalkForwardFold:
         if len(self.train_indices) == 0 or len(self.val_indices) == 0:
             return
 
+        t_avail_col = (
+            TARGET_SCHEMA.label_available_at
+            if TARGET_SCHEMA.label_available_at in df.columns
+            else TARGET_SCHEMA.event_end_timestamp
+        )
         t_end_col = TARGET_SCHEMA.event_end_timestamp
         t_dec_col = METADATA_SCHEMA.decision_timestamp
 
+        train_t_avail = pd.to_datetime(df.iloc[self.train_indices][t_avail_col], utc=True)
         train_t_end = pd.to_datetime(df.iloc[self.train_indices][t_end_col], utc=True)
         val_t_dec = pd.to_datetime(df.iloc[self.val_indices][t_dec_col], utc=True)
 
+        max_train_avail = train_t_avail.max()
         max_train_end = train_t_end.max()
         min_val_dec = val_t_dec.min()
 
-        if max_train_end >= min_val_dec:
+        if max_train_avail >= min_val_dec or max_train_end >= min_val_dec:
             raise ValueError(
                 f"CRITICAL PURGING FAILURE in {self.manifest.fold_id}: "
-                f"max training event end {max_train_end} >= min validation decision {min_val_dec}"
+                f"max training label avail {max_train_avail} (end: {max_train_end}) >= min validation decision {min_val_dec}"
             )
 
 
@@ -178,6 +186,11 @@ class PurgedWalkForwardSplitter:
         logger.info(f"Generating {len(self.folds_config)} purged walk-forward splits...")
 
         t_dec_col = METADATA_SCHEMA.decision_timestamp
+        t_avail_col = (
+            TARGET_SCHEMA.label_available_at
+            if TARGET_SCHEMA.label_available_at in df.columns
+            else TARGET_SCHEMA.event_end_timestamp
+        )
         t_end_col = TARGET_SCHEMA.event_end_timestamp
 
         if t_dec_col not in df.columns:
@@ -186,6 +199,7 @@ class PurgedWalkForwardSplitter:
             raise ValueError(f"Required event end timestamp column '{t_end_col}' not found.")
 
         t_decision = pd.to_datetime(df[t_dec_col], utc=True).to_numpy()
+        t_label_avail = pd.to_datetime(df[t_avail_col], utc=True).to_numpy()
         t_event_end = pd.to_datetime(df[t_end_col], utc=True).to_numpy()
 
         feature_hash = compute_schema_hash(FEATURE_ALLOWLIST)
@@ -211,21 +225,22 @@ class PurgedWalkForwardSplitter:
             initial_train_count = len(raw_train_indices)
 
             # 3. Event-based Purging:
-            # Training samples whose trades were STILL OPEN at or after validation start (t_event_end >= val_start)
-            purged_mask = raw_train_mask & (t_event_end >= val_start)
+            # Training samples whose labels were NOT confirmed available before validation start
+            # Rule: Purge sample if t_label_avail >= val_start (or t_event_end >= val_start)
+            purged_mask = raw_train_mask & (t_label_avail >= val_start)
             purged_indices = np.where(purged_mask)[0]
             purged_count = len(purged_indices)
 
-            # 4. Post-Training Embargo:
-            # Training samples within embargo buffer [val_start - embargo_timedelta, val_start)
-            # that were not already purged by event overlap
+            # 4. Pre-Validation Training Gap / Embargo:
+            # Training samples within pre-validation buffer [val_start - embargo_timedelta, val_start)
+            # that were not already purged by label availability
             embargo_start = val_start - self.embargo_timedelta
             embargo_mask = raw_train_mask & (~purged_mask) & (t_decision >= embargo_start)
             embargoed_indices = np.where(embargo_mask)[0]
             embargoed_count = len(embargoed_indices)
 
             # 5. Final Training Set:
-            # Retain samples strictly before embargo window AND whose events ended before val_start
+            # Retain samples strictly before embargo window AND whose labels were available before val_start
             final_train_mask = raw_train_mask & (~purged_mask) & (~embargo_mask)
             train_indices = np.where(final_train_mask)[0]
             final_train_count = len(train_indices)
@@ -236,14 +251,21 @@ class PurgedWalkForwardSplitter:
                 if final_train_count > 0
                 else "N/A"
             )
+            max_train_avail = (
+                str(pd.to_datetime(t_label_avail[train_indices]).max())
+                if final_train_count > 0
+                else "N/A"
+            )
             min_val_dec = str(pd.to_datetime(t_decision[val_indices]).min())
 
             is_leak_free = True
             if final_train_count > 0:
-                is_leak_free = pd.to_datetime(max_train_end) < pd.to_datetime(min_val_dec)
+                is_leak_free = (pd.to_datetime(max_train_avail) < pd.to_datetime(min_val_dec)) and (
+                    pd.to_datetime(max_train_end) < pd.to_datetime(min_val_dec)
+                )
                 if not is_leak_free:
                     raise ValueError(
-                        f"LEAKAGE DETECTED in {cfg.fold_id}: max train end {max_train_end} >= min val dec {min_val_dec}"
+                        f"LEAKAGE DETECTED in {cfg.fold_id}: max train label avail {max_train_avail} >= min val dec {min_val_dec}"
                     )
 
             # Split configuration hash
@@ -276,6 +298,7 @@ class PurgedWalkForwardSplitter:
                 final_train_count=final_train_count,
                 val_count=len(val_indices),
                 max_train_event_end_utc=max_train_end,
+                max_train_label_available_utc=max_train_avail,
                 min_val_decision_utc=min_val_dec,
                 is_leak_free=is_leak_free,
                 feature_schema_hash=feature_hash,
