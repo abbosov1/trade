@@ -1,0 +1,199 @@
+{
+  "model_config": {
+    "model_id": "multinomial_logistic_regression",
+    "display_name": "Multinomial Logistic Regression (L-BFGS + Scaler)",
+    "model_family": "linear",
+    "random_state": 42,
+    "hyperparameters": {
+      "solver": "lbfgs",
+      "max_iter": 100,
+      "C": 1.0,
+      "random_state": 42
+    }
+  },
+  "feature_count": 376,
+  "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
+  "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+  "total_folds": 8,
+  "total_val_observations": 141551,
+  "folds": [
+    {
+      "fold_id": "fold_1_2024_Q1",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 132162,
+      "val_sample_count": 17277,
+      "train_class_distribution": {
+        "WAIT": 62473,
+        "SELL": 35380,
+        "BUY": 34309
+      },
+      "val_class_distribution": {
+        "WAIT": 8067,
+        "BUY": 4940,
+        "SELL": 4270
+      },
+      "fit_duration_seconds": 204.4411,
+      "predict_duration_seconds": 0.2402,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_1_2024_Q1_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_1_2024_Q1_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_2_2024_Q2",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 149423,
+      "val_sample_count": 17815,
+      "train_class_distribution": {
+        "WAIT": 70539,
+        "SELL": 39650,
+        "BUY": 39234
+      },
+      "val_class_distribution": {
+        "WAIT": 7100,
+        "BUY": 5499,
+        "SELL": 5216
+      },
+      "fit_duration_seconds": 216.1529,
+      "predict_duration_seconds": 0.2889,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_2_2024_Q2_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_2_2024_Q2_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_3_2024_Q3",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 167238,
+      "val_sample_count": 18090,
+      "train_class_distribution": {
+        "WAIT": 77629,
+        "SELL": 44862,
+        "BUY": 44747
+      },
+      "val_class_distribution": {
+        "WAIT": 7616,
+        "BUY": 5885,
+        "SELL": 4589
+      },
+      "fit_duration_seconds": 232.4499,
+      "predict_duration_seconds": 0.2358,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_3_2024_Q3_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_3_2024_Q3_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_4_2024_Q4",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 185328,
+      "val_sample_count": 17738,
+      "train_class_distribution": {
+        "WAIT": 85247,
+        "BUY": 50626,
+        "SELL": 49455
+      },
+      "val_class_distribution": {
+        "WAIT": 7383,
+        "BUY": 5203,
+        "SELL": 5152
+      },
+      "fit_duration_seconds": 272.8271,
+      "predict_duration_seconds": 0.2324,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_4_2024_Q4_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_4_2024_Q4_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_5_2025_Q1",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 203082,
+      "val_sample_count": 17280,
+      "train_class_distribution": {
+        "WAIT": 92639,
+        "BUY": 55836,
+        "SELL": 54607
+      },
+      "val_class_distribution": {
+        "WAIT": 7656,
+        "BUY": 5245,
+        "SELL": 4379
+      },
+      "fit_duration_seconds": 252.4785,
+      "predict_duration_seconds": 0.2358,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_5_2025_Q1_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_5_2025_Q1_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_6_2025_Q2",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 220346,
+      "val_sample_count": 17535,
+      "train_class_distribution": {
+        "WAIT": 100286,
+        "BUY": 61076,
+        "SELL": 58984
+      },
+      "val_class_distribution": {
+        "WAIT": 6380,
+        "BUY": 5622,
+        "SELL": 5533
+      },
+      "fit_duration_seconds": 323.7635,
+      "predict_duration_seconds": 0.3408,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_6_2025_Q2_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_6_2025_Q2_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_7_2025_Q3",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 237881,
+      "val_sample_count": 18069,
+      "train_class_distribution": {
+        "WAIT": 106670,
+        "BUY": 66693,
+        "SELL": 64518
+      },
+      "val_class_distribution": {
+        "WAIT": 7530,
+        "BUY": 5370,
+        "SELL": 5169
+      },
+      "fit_duration_seconds": 314.9275,
+      "predict_duration_seconds": 0.1922,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_7_2025_Q3_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_7_2025_Q3_predictions.parquet"
+    },
+    {
+      "fold_id": "fold_8_2025_Q4",
+      "model_id": "multinomial_logistic_regression",
+      "train_sample_count": 255950,
+      "val_sample_count": 17747,
+      "train_class_distribution": {
+        "WAIT": 114195,
+        "BUY": 72067,
+        "SELL": 69688
+      },
+      "val_class_distribution": {
+        "BUY": 6111,
+        "SELL": 5858,
+        "WAIT": 5778
+      },
+      "fit_duration_seconds": 329.2969,
+      "predict_duration_seconds": 0.2223,
+      "converged": true,
+      "warnings": [],
+      "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_8_2025_Q4_model.joblib",
+      "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_8_2025_Q4_predictions.parquet"
+    }
+  ],
+  "pooled_predictions_path": "data/predictions/walk_forward/multinomial_logistic_regression/oof_predictions_pooled.parquet",
+  "created_at_utc": "2026-11-15T12:35:01.820723+00:00"
+}

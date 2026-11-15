@@ -1,0 +1,3826 @@
+{
+  "dataset_path": "data/datasets/XAUUSD/development_dataset.parquet",
+  "total_development_rows": 273713,
+  "total_folds": 8,
+  "models": {
+    "prior_dummy": {
+      "config": {
+        "model_id": "prior_dummy",
+        "display_name": "Prior Probability Baseline (DummyClassifier)",
+        "model_family": "baseline",
+        "random_state": 42,
+        "hyperparameters": {
+          "strategy": "prior"
+        }
+      },
+      "execution_duration_seconds": 24.27,
+      "fold_training_results": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "prior_dummy",
+          "train_sample_count": 132162,
+          "val_sample_count": 17277,
+          "train_class_distribution": {
+            "WAIT": 62473,
+            "SELL": 35380,
+            "BUY": 34309
+          },
+          "val_class_distribution": {
+            "WAIT": 8067,
+            "BUY": 4940,
+            "SELL": 4270
+          },
+          "fit_duration_seconds": 0.0347,
+          "predict_duration_seconds": 0.0013,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_1_2024_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_1_2024_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "prior_dummy",
+          "train_sample_count": 149423,
+          "val_sample_count": 17815,
+          "train_class_distribution": {
+            "WAIT": 70539,
+            "SELL": 39650,
+            "BUY": 39234
+          },
+          "val_class_distribution": {
+            "WAIT": 7100,
+            "BUY": 5499,
+            "SELL": 5216
+          },
+          "fit_duration_seconds": 0.0084,
+          "predict_duration_seconds": 0.0017,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_2_2024_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_2_2024_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "prior_dummy",
+          "train_sample_count": 167238,
+          "val_sample_count": 18090,
+          "train_class_distribution": {
+            "WAIT": 77629,
+            "SELL": 44862,
+            "BUY": 44747
+          },
+          "val_class_distribution": {
+            "WAIT": 7616,
+            "BUY": 5885,
+            "SELL": 4589
+          },
+          "fit_duration_seconds": 0.0085,
+          "predict_duration_seconds": 0.0012,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_3_2024_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_3_2024_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "prior_dummy",
+          "train_sample_count": 185328,
+          "val_sample_count": 17738,
+          "train_class_distribution": {
+            "WAIT": 85247,
+            "BUY": 50626,
+            "SELL": 49455
+          },
+          "val_class_distribution": {
+            "WAIT": 7383,
+            "BUY": 5203,
+            "SELL": 5152
+          },
+          "fit_duration_seconds": 0.0145,
+          "predict_duration_seconds": 0.0012,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_4_2024_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_4_2024_Q4_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "prior_dummy",
+          "train_sample_count": 203082,
+          "val_sample_count": 17280,
+          "train_class_distribution": {
+            "WAIT": 92639,
+            "BUY": 55836,
+            "SELL": 54607
+          },
+          "val_class_distribution": {
+            "WAIT": 7656,
+            "BUY": 5245,
+            "SELL": 4379
+          },
+          "fit_duration_seconds": 0.0273,
+          "predict_duration_seconds": 0.0011,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_5_2025_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_5_2025_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "prior_dummy",
+          "train_sample_count": 220346,
+          "val_sample_count": 17535,
+          "train_class_distribution": {
+            "WAIT": 100286,
+            "BUY": 61076,
+            "SELL": 58984
+          },
+          "val_class_distribution": {
+            "WAIT": 6380,
+            "BUY": 5622,
+            "SELL": 5533
+          },
+          "fit_duration_seconds": 0.0116,
+          "predict_duration_seconds": 0.0011,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_6_2025_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_6_2025_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "prior_dummy",
+          "train_sample_count": 237881,
+          "val_sample_count": 18069,
+          "train_class_distribution": {
+            "WAIT": 106670,
+            "BUY": 66693,
+            "SELL": 64518
+          },
+          "val_class_distribution": {
+            "WAIT": 7530,
+            "BUY": 5370,
+            "SELL": 5169
+          },
+          "fit_duration_seconds": 0.0376,
+          "predict_duration_seconds": 0.0013,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_7_2025_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_7_2025_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "prior_dummy",
+          "train_sample_count": 255950,
+          "val_sample_count": 17747,
+          "train_class_distribution": {
+            "WAIT": 114195,
+            "BUY": 72067,
+            "SELL": 69688
+          },
+          "val_class_distribution": {
+            "BUY": 6111,
+            "SELL": 5858,
+            "WAIT": 5778
+          },
+          "fit_duration_seconds": 0.0143,
+          "predict_duration_seconds": 0.0011,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/prior_dummy/fold_8_2025_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/prior_dummy/fold_8_2025_Q4_predictions.parquet"
+        }
+      ],
+      "evaluation_report": {
+        "model_id": "prior_dummy",
+        "pooled_oof_metrics": {
+          "evaluation_id": "prior_dummy_pooled_oof",
+          "fold_id": "pooled_oof",
+          "model_id": "prior_dummy",
+          "sample_count": 141551,
+          "log_loss": 1.091998,
+          "brier_score": 0.662363,
+          "accuracy": 0.406285,
+          "balanced_accuracy": 0.333333,
+          "macro_f1": 0.192604,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 40166,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.268536,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 57510,
+              "precision": 0.406285,
+              "recall": 1.0,
+              "f1": 0.577813,
+              "mean_predicted_prob": 0.459317,
+              "predicted_count": 141551,
+              "predicted_share": 1.0
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 43875,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.272147,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            }
+          },
+          "confusion_matrix": [
+            [
+              0,
+              40166,
+              0
+            ],
+            [
+              0,
+              57510,
+              0
+            ],
+            [
+              0,
+              43875,
+              0
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 0,
+            "WAIT": 141551,
+            "BUY": 0
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.268536,
+            "WAIT": 0.459317,
+            "BUY": 0.272147
+          }
+        },
+        "fold_metrics": [
+          {
+            "evaluation_id": "prior_dummy_fold_1_2024_Q1",
+            "fold_id": "fold_1_2024_Q1",
+            "model_id": "prior_dummy",
+            "sample_count": 17277,
+            "log_loss": 1.061185,
+            "brier_score": 0.640295,
+            "accuracy": 0.466921,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.2122,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4270,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.267702,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 8067,
+                "precision": 0.466921,
+                "recall": 1.0,
+                "f1": 0.6366,
+                "mean_predicted_prob": 0.4727,
+                "predicted_count": 17277,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 4940,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.259598,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                4270,
+                0
+              ],
+              [
+                0,
+                8067,
+                0
+              ],
+              [
+                0,
+                4940,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17277,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.267702,
+              "WAIT": 0.4727,
+              "BUY": 0.259598
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_2_2024_Q2",
+            "fold_id": "fold_2_2024_Q2",
+            "model_id": "prior_dummy",
+            "sample_count": 17815,
+            "log_loss": 1.100357,
+            "brier_score": 0.668448,
+            "accuracy": 0.398541,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.189979,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5216,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.265354,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7100,
+                "precision": 0.398541,
+                "recall": 1.0,
+                "f1": 0.569938,
+                "mean_predicted_prob": 0.472076,
+                "predicted_count": 17815,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5499,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.26257,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                5216,
+                0
+              ],
+              [
+                0,
+                7100,
+                0
+              ],
+              [
+                0,
+                5499,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17815,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.265354,
+              "WAIT": 0.472076,
+              "BUY": 0.26257
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_3_2024_Q3",
+            "fold_id": "fold_3_2024_Q3",
+            "model_id": "prior_dummy",
+            "sample_count": 18090,
+            "log_loss": 1.085803,
+            "brier_score": 0.657983,
+            "accuracy": 0.421006,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.197515,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4589,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.268252,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7616,
+                "precision": 0.421006,
+                "recall": 1.0,
+                "f1": 0.592546,
+                "mean_predicted_prob": 0.464183,
+                "predicted_count": 18090,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5885,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.267565,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                4589,
+                0
+              ],
+              [
+                0,
+                7616,
+                0
+              ],
+              [
+                0,
+                5885,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 18090,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.268252,
+              "WAIT": 0.464183,
+              "BUY": 0.267565
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_4_2024_Q4",
+            "fold_id": "fold_4_2024_Q4",
+            "model_id": "prior_dummy",
+            "sample_count": 17738,
+            "log_loss": 1.087569,
+            "brier_score": 0.659234,
+            "accuracy": 0.416225,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.195932,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5152,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.266851,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7383,
+                "precision": 0.416225,
+                "recall": 1.0,
+                "f1": 0.587795,
+                "mean_predicted_prob": 0.459979,
+                "predicted_count": 17738,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5203,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.27317,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                5152,
+                0
+              ],
+              [
+                0,
+                7383,
+                0
+              ],
+              [
+                0,
+                5203,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17738,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.266851,
+              "WAIT": 0.459979,
+              "BUY": 0.27317
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_5_2025_Q1",
+            "fold_id": "fold_5_2025_Q1",
+            "model_id": "prior_dummy",
+            "sample_count": 17280,
+            "log_loss": 1.072516,
+            "brier_score": 0.648581,
+            "accuracy": 0.443056,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.204684,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4379,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.268891,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7656,
+                "precision": 0.443056,
+                "recall": 1.0,
+                "f1": 0.614052,
+                "mean_predicted_prob": 0.456165,
+                "predicted_count": 17280,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5245,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.274943,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                4379,
+                0
+              ],
+              [
+                0,
+                7656,
+                0
+              ],
+              [
+                0,
+                5245,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17280,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.268891,
+              "WAIT": 0.456165,
+              "BUY": 0.274943
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_6_2025_Q2",
+            "fold_id": "fold_6_2025_Q2",
+            "model_id": "prior_dummy",
+            "sample_count": 17535,
+            "log_loss": 1.113645,
+            "brier_score": 0.677767,
+            "accuracy": 0.363844,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.177852,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5533,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.267688,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 6380,
+                "precision": 0.363844,
+                "recall": 1.0,
+                "f1": 0.533556,
+                "mean_predicted_prob": 0.45513,
+                "predicted_count": 17535,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5622,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.277182,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                5533,
+                0
+              ],
+              [
+                0,
+                6380,
+                0
+              ],
+              [
+                0,
+                5622,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17535,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.267688,
+              "WAIT": 0.45513,
+              "BUY": 0.277182
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_7_2025_Q3",
+            "fold_id": "fold_7_2025_Q3",
+            "model_id": "prior_dummy",
+            "sample_count": 18069,
+            "log_loss": 1.08544,
+            "brier_score": 0.657678,
+            "accuracy": 0.416736,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.196101,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5169,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.27122,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7530,
+                "precision": 0.416736,
+                "recall": 1.0,
+                "f1": 0.588304,
+                "mean_predicted_prob": 0.448417,
+                "predicted_count": 18069,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5370,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.280363,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                5169,
+                0
+              ],
+              [
+                0,
+                7530,
+                0
+              ],
+              [
+                0,
+                5370,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 18069,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.27122,
+              "WAIT": 0.448417,
+              "BUY": 0.280363
+            }
+          },
+          {
+            "evaluation_id": "prior_dummy_fold_8_2025_Q4",
+            "fold_id": "fold_8_2025_Q4",
+            "model_id": "prior_dummy",
+            "sample_count": 17747,
+            "log_loss": 1.1286,
+            "brier_score": 0.688298,
+            "accuracy": 0.325576,
+            "balanced_accuracy": 0.333333,
+            "macro_f1": 0.163741,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5858,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.272272,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 5778,
+                "precision": 0.325576,
+                "recall": 1.0,
+                "f1": 0.491222,
+                "mean_predicted_prob": 0.446161,
+                "predicted_count": 17747,
+                "predicted_share": 1.0
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 6111,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "mean_predicted_prob": 0.281567,
+                "predicted_count": 0,
+                "predicted_share": 0.0
+              }
+            },
+            "confusion_matrix": [
+              [
+                0,
+                5858,
+                0
+              ],
+              [
+                0,
+                5778,
+                0
+              ],
+              [
+                0,
+                6111,
+                0
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 0,
+              "WAIT": 17747,
+              "BUY": 0
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.272272,
+              "WAIT": 0.446161,
+              "BUY": 0.281567
+            }
+          }
+        ]
+      },
+      "calibration_reports": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "prior_dummy",
+          "is_calibrated": false,
+          "uncalibrated_reason": "First walk-forward fold: Zero prior out-of-fold validation periods exist.",
+          "calibrator_type": "none",
+          "calibration_train_sample_count": 0,
+          "calibration_train_folds": [],
+          "calibration_train_start_utc": null,
+          "calibration_train_end_utc": null,
+          "evaluation_sample_count": 17277,
+          "optimal_temperature": null,
+          "raw_log_loss": 1.061185,
+          "calibrated_log_loss": null,
+          "log_loss_delta": null,
+          "raw_brier_score": 0.640295,
+          "calibrated_brier_score": null,
+          "brier_score_delta": null,
+          "raw_ece": 0.005779,
+          "calibrated_ece": null,
+          "ece_delta": null
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 17277,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-03-31 23:55:00",
+          "evaluation_sample_count": 17815,
+          "optimal_temperature": 1.0506,
+          "raw_log_loss": 1.100357,
+          "calibrated_log_loss": 1.098391,
+          "log_loss_delta": -0.001966,
+          "raw_brier_score": 0.668448,
+          "calibrated_brier_score": 0.666981,
+          "brier_score_delta": -0.001467,
+          "raw_ece": 0.073535,
+          "calibrated_ece": 0.066564,
+          "ece_delta": -0.006971
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 35092,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-06-30 23:55:00",
+          "evaluation_sample_count": 18090,
+          "optimal_temperature": 1.3941,
+          "raw_log_loss": 1.085803,
+          "calibrated_log_loss": 1.082056,
+          "log_loss_delta": -0.003747,
+          "raw_brier_score": 0.657983,
+          "calibrated_brier_score": 0.65521,
+          "brier_score_delta": -0.002773,
+          "raw_ece": 0.043177,
+          "calibrated_ece": 0.004823,
+          "ece_delta": -0.038354
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 53182,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-09-30 23:55:00",
+          "evaluation_sample_count": 17738,
+          "optimal_temperature": 1.4172,
+          "raw_log_loss": 1.087569,
+          "calibrated_log_loss": 1.083736,
+          "log_loss_delta": -0.003833,
+          "raw_brier_score": 0.659234,
+          "calibrated_brier_score": 0.656397,
+          "brier_score_delta": -0.002837,
+          "raw_ece": 0.043754,
+          "calibrated_ece": 0.005124,
+          "ece_delta": -0.03863
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 70920,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-12-31 21:55:00",
+          "evaluation_sample_count": 17280,
+          "optimal_temperature": 1.4353,
+          "raw_log_loss": 1.072516,
+          "calibrated_log_loss": 1.073647,
+          "log_loss_delta": 0.001131,
+          "raw_brier_score": 0.648581,
+          "calibrated_brier_score": 0.649365,
+          "brier_score_delta": 0.000784,
+          "raw_ece": 0.01311,
+          "calibrated_ece": 0.025467,
+          "ece_delta": 0.012357
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 88200,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-03-31 23:55:00",
+          "evaluation_sample_count": 17535,
+          "optimal_temperature": 1.3652,
+          "raw_log_loss": 1.113645,
+          "calibrated_log_loss": 1.103419,
+          "log_loss_delta": -0.010226,
+          "raw_brier_score": 0.677767,
+          "calibrated_brier_score": 0.670221,
+          "brier_score_delta": -0.007546,
+          "raw_ece": 0.091286,
+          "calibrated_ece": 0.057511,
+          "ece_delta": -0.033775
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 105735,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-06-30 23:55:00",
+          "evaluation_sample_count": 18069,
+          "optimal_temperature": 1.5028,
+          "raw_log_loss": 1.08544,
+          "calibrated_log_loss": 1.083553,
+          "log_loss_delta": -0.001886,
+          "raw_brier_score": 0.657678,
+          "calibrated_brier_score": 0.65628,
+          "brier_score_delta": -0.001398,
+          "raw_ece": 0.031682,
+          "calibrated_ece": 0.008114,
+          "ece_delta": -0.023568
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "prior_dummy",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 123804,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2",
+            "fold_7_2025_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-09-30 23:55:00",
+          "evaluation_sample_count": 17747,
+          "optimal_temperature": 1.4842,
+          "raw_log_loss": 1.1286,
+          "calibrated_log_loss": 1.112837,
+          "log_loss_delta": -0.015763,
+          "raw_brier_score": 0.688298,
+          "calibrated_brier_score": 0.676722,
+          "brier_score_delta": -0.011576,
+          "raw_ece": 0.120585,
+          "calibrated_ece": 0.082539,
+          "ece_delta": -0.038046
+        }
+      ],
+      "calibrated_comparison_folds_2_to_8": {
+        "raw_metrics": {
+          "evaluation_id": "prior_dummy_raw_folds2_8",
+          "fold_id": "raw_folds_2_to_8",
+          "model_id": "prior_dummy",
+          "sample_count": 124274,
+          "log_loss": 1.096281,
+          "brier_score": 0.665431,
+          "accuracy": 0.397855,
+          "balanced_accuracy": 0.333333,
+          "macro_f1": 0.189745,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.268652,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.397855,
+              "recall": 1.0,
+              "f1": 0.569236,
+              "mean_predicted_prob": 0.457456,
+              "predicted_count": 124274,
+              "predicted_share": 1.0
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.273892,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            }
+          },
+          "confusion_matrix": [
+            [
+              0,
+              35896,
+              0
+            ],
+            [
+              0,
+              49443,
+              0
+            ],
+            [
+              0,
+              38935,
+              0
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 0,
+            "WAIT": 124274,
+            "BUY": 0
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.268652,
+            "WAIT": 0.457456,
+            "BUY": 0.273892
+          }
+        },
+        "calibrated_metrics": {
+          "evaluation_id": "prior_dummy_calibrated_folds2_8",
+          "fold_id": "calibrated_folds_2_to_8",
+          "model_id": "prior_dummy",
+          "sample_count": 124274,
+          "log_loss": 1.091096,
+          "brier_score": 0.6616,
+          "accuracy": 0.397855,
+          "balanced_accuracy": 0.333333,
+          "macro_f1": 0.189745,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.286097,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.397855,
+              "recall": 1.0,
+              "f1": 0.569236,
+              "mean_predicted_prob": 0.424011,
+              "predicted_count": 124274,
+              "predicted_share": 1.0
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0,
+              "mean_predicted_prob": 0.289892,
+              "predicted_count": 0,
+              "predicted_share": 0.0
+            }
+          },
+          "confusion_matrix": [
+            [
+              0,
+              35896,
+              0
+            ],
+            [
+              0,
+              49443,
+              0
+            ],
+            [
+              0,
+              38935,
+              0
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 0,
+            "WAIT": 124274,
+            "BUY": 0
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.286097,
+            "WAIT": 0.424011,
+            "BUY": 0.289892
+          }
+        }
+      }
+    },
+    "multinomial_logistic_regression": {
+      "config": {
+        "model_id": "multinomial_logistic_regression",
+        "display_name": "Multinomial Logistic Regression (L-BFGS + Scaler)",
+        "model_family": "linear",
+        "random_state": 42,
+        "hyperparameters": {
+          "solver": "lbfgs",
+          "max_iter": 100,
+          "C": 1.0,
+          "random_state": 42
+        }
+      },
+      "execution_duration_seconds": 2167.81,
+      "fold_training_results": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 132162,
+          "val_sample_count": 17277,
+          "train_class_distribution": {
+            "WAIT": 62473,
+            "SELL": 35380,
+            "BUY": 34309
+          },
+          "val_class_distribution": {
+            "WAIT": 8067,
+            "BUY": 4940,
+            "SELL": 4270
+          },
+          "fit_duration_seconds": 204.4411,
+          "predict_duration_seconds": 0.2402,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_1_2024_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_1_2024_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 149423,
+          "val_sample_count": 17815,
+          "train_class_distribution": {
+            "WAIT": 70539,
+            "SELL": 39650,
+            "BUY": 39234
+          },
+          "val_class_distribution": {
+            "WAIT": 7100,
+            "BUY": 5499,
+            "SELL": 5216
+          },
+          "fit_duration_seconds": 216.1529,
+          "predict_duration_seconds": 0.2889,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_2_2024_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_2_2024_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 167238,
+          "val_sample_count": 18090,
+          "train_class_distribution": {
+            "WAIT": 77629,
+            "SELL": 44862,
+            "BUY": 44747
+          },
+          "val_class_distribution": {
+            "WAIT": 7616,
+            "BUY": 5885,
+            "SELL": 4589
+          },
+          "fit_duration_seconds": 232.4499,
+          "predict_duration_seconds": 0.2358,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_3_2024_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_3_2024_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 185328,
+          "val_sample_count": 17738,
+          "train_class_distribution": {
+            "WAIT": 85247,
+            "BUY": 50626,
+            "SELL": 49455
+          },
+          "val_class_distribution": {
+            "WAIT": 7383,
+            "BUY": 5203,
+            "SELL": 5152
+          },
+          "fit_duration_seconds": 272.8271,
+          "predict_duration_seconds": 0.2324,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_4_2024_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_4_2024_Q4_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 203082,
+          "val_sample_count": 17280,
+          "train_class_distribution": {
+            "WAIT": 92639,
+            "BUY": 55836,
+            "SELL": 54607
+          },
+          "val_class_distribution": {
+            "WAIT": 7656,
+            "BUY": 5245,
+            "SELL": 4379
+          },
+          "fit_duration_seconds": 252.4785,
+          "predict_duration_seconds": 0.2358,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_5_2025_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_5_2025_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 220346,
+          "val_sample_count": 17535,
+          "train_class_distribution": {
+            "WAIT": 100286,
+            "BUY": 61076,
+            "SELL": 58984
+          },
+          "val_class_distribution": {
+            "WAIT": 6380,
+            "BUY": 5622,
+            "SELL": 5533
+          },
+          "fit_duration_seconds": 323.7635,
+          "predict_duration_seconds": 0.3408,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_6_2025_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_6_2025_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 237881,
+          "val_sample_count": 18069,
+          "train_class_distribution": {
+            "WAIT": 106670,
+            "BUY": 66693,
+            "SELL": 64518
+          },
+          "val_class_distribution": {
+            "WAIT": 7530,
+            "BUY": 5370,
+            "SELL": 5169
+          },
+          "fit_duration_seconds": 314.9275,
+          "predict_duration_seconds": 0.1922,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_7_2025_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_7_2025_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "multinomial_logistic_regression",
+          "train_sample_count": 255950,
+          "val_sample_count": 17747,
+          "train_class_distribution": {
+            "WAIT": 114195,
+            "BUY": 72067,
+            "SELL": 69688
+          },
+          "val_class_distribution": {
+            "BUY": 6111,
+            "SELL": 5858,
+            "WAIT": 5778
+          },
+          "fit_duration_seconds": 329.2969,
+          "predict_duration_seconds": 0.2223,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/multinomial_logistic_regression/fold_8_2025_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/multinomial_logistic_regression/fold_8_2025_Q4_predictions.parquet"
+        }
+      ],
+      "evaluation_report": {
+        "model_id": "multinomial_logistic_regression",
+        "pooled_oof_metrics": {
+          "evaluation_id": "multinomial_logistic_regression_pooled_oof",
+          "fold_id": "pooled_oof",
+          "model_id": "multinomial_logistic_regression",
+          "sample_count": 141551,
+          "log_loss": 1.075881,
+          "brier_score": 0.649795,
+          "accuracy": 0.416995,
+          "balanced_accuracy": 0.379224,
+          "macro_f1": 0.359589,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 40166,
+              "precision": 0.327453,
+              "recall": 0.169148,
+              "f1": 0.223069,
+              "mean_predicted_prob": 0.28261,
+              "predicted_count": 20748,
+              "predicted_share": 0.146576
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 57510,
+              "precision": 0.457424,
+              "recall": 0.714189,
+              "f1": 0.557671,
+              "mean_predicted_prob": 0.405911,
+              "predicted_count": 89792,
+              "predicted_share": 0.634344
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 43875,
+              "precision": 0.35984,
+              "recall": 0.254336,
+              "f1": 0.298026,
+              "mean_predicted_prob": 0.311479,
+              "predicted_count": 31011,
+              "predicted_share": 0.21908
+            }
+          },
+          "confusion_matrix": [
+            [
+              6794,
+              23248,
+              10124
+            ],
+            [
+              6709,
+              41073,
+              9728
+            ],
+            [
+              7245,
+              25471,
+              11159
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 20748,
+            "WAIT": 89792,
+            "BUY": 31011
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.28261,
+            "WAIT": 0.405911,
+            "BUY": 0.311479
+          }
+        },
+        "fold_metrics": [
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_1_2024_Q1",
+            "fold_id": "fold_1_2024_Q1",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17277,
+            "log_loss": 1.037697,
+            "brier_score": 0.622999,
+            "accuracy": 0.470741,
+            "balanced_accuracy": 0.372233,
+            "macro_f1": 0.335371,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4270,
+                "precision": 0.323722,
+                "recall": 0.115691,
+                "f1": 0.170462,
+                "mean_predicted_prob": 0.256202,
+                "predicted_count": 1526,
+                "predicted_share": 0.088326
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 8067,
+                "precision": 0.501298,
+                "recall": 0.861535,
+                "f1": 0.633806,
+                "mean_predicted_prob": 0.476379,
+                "predicted_count": 13864,
+                "predicted_share": 0.802454
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 4940,
+                "precision": 0.36513,
+                "recall": 0.139474,
+                "f1": 0.201846,
+                "mean_predicted_prob": 0.267419,
+                "predicted_count": 1887,
+                "predicted_share": 0.10922
+              }
+            },
+            "confusion_matrix": [
+              [
+                494,
+                3170,
+                606
+              ],
+              [
+                525,
+                6950,
+                592
+              ],
+              [
+                507,
+                3744,
+                689
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 1526,
+              "WAIT": 13864,
+              "BUY": 1887
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.256202,
+              "WAIT": 0.476379,
+              "BUY": 0.267419
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_2_2024_Q2",
+            "fold_id": "fold_2_2024_Q2",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17815,
+            "log_loss": 1.081219,
+            "brier_score": 0.653777,
+            "accuracy": 0.407859,
+            "balanced_accuracy": 0.376968,
+            "macro_f1": 0.360071,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5216,
+                "precision": 0.312271,
+                "recall": 0.196127,
+                "f1": 0.240933,
+                "mean_predicted_prob": 0.29271,
+                "predicted_count": 3276,
+                "predicted_share": 0.18389
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7100,
+                "precision": 0.453071,
+                "recall": 0.688732,
+                "f1": 0.546582,
+                "mean_predicted_prob": 0.392902,
+                "predicted_count": 10793,
+                "predicted_share": 0.605838
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5499,
+                "precision": 0.361185,
+                "recall": 0.246045,
+                "f1": 0.292699,
+                "mean_predicted_prob": 0.314388,
+                "predicted_count": 3746,
+                "predicted_share": 0.210272
+              }
+            },
+            "confusion_matrix": [
+              [
+                1023,
+                2926,
+                1267
+              ],
+              [
+                1084,
+                4890,
+                1126
+              ],
+              [
+                1169,
+                2977,
+                1353
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 3276,
+              "WAIT": 10793,
+              "BUY": 3746
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.29271,
+              "WAIT": 0.392902,
+              "BUY": 0.314388
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_3_2024_Q3",
+            "fold_id": "fold_3_2024_Q3",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 18090,
+            "log_loss": 1.064342,
+            "brier_score": 0.64241,
+            "accuracy": 0.42974,
+            "balanced_accuracy": 0.37733,
+            "macro_f1": 0.353533,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4589,
+                "precision": 0.300294,
+                "recall": 0.155807,
+                "f1": 0.205165,
+                "mean_predicted_prob": 0.279881,
+                "predicted_count": 2381,
+                "predicted_share": 0.13162
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7616,
+                "precision": 0.470579,
+                "recall": 0.759191,
+                "f1": 0.581018,
+                "mean_predicted_prob": 0.412721,
+                "predicted_count": 12287,
+                "predicted_share": 0.679215
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5885,
+                "precision": 0.373174,
+                "recall": 0.216992,
+                "f1": 0.274417,
+                "mean_predicted_prob": 0.307398,
+                "predicted_count": 3422,
+                "predicted_share": 0.189165
+              }
+            },
+            "confusion_matrix": [
+              [
+                715,
+                2842,
+                1032
+              ],
+              [
+                721,
+                5782,
+                1113
+              ],
+              [
+                945,
+                3663,
+                1277
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 2381,
+              "WAIT": 12287,
+              "BUY": 3422
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.279881,
+              "WAIT": 0.412721,
+              "BUY": 0.307398
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_4_2024_Q4",
+            "fold_id": "fold_4_2024_Q4",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17738,
+            "log_loss": 1.079329,
+            "brier_score": 0.651609,
+            "accuracy": 0.417409,
+            "balanced_accuracy": 0.373505,
+            "macro_f1": 0.321462,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5152,
+                "precision": 0.305747,
+                "recall": 0.025815,
+                "f1": 0.047611,
+                "mean_predicted_prob": 0.238125,
+                "predicted_count": 435,
+                "predicted_share": 0.024524
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7383,
+                "precision": 0.46598,
+                "recall": 0.722606,
+                "f1": 0.566589,
+                "mean_predicted_prob": 0.417017,
+                "predicted_count": 11449,
+                "predicted_share": 0.64545
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5203,
+                "precision": 0.330714,
+                "recall": 0.372093,
+                "f1": 0.350185,
+                "mean_predicted_prob": 0.344858,
+                "predicted_count": 5854,
+                "predicted_share": 0.330026
+              }
+            },
+            "confusion_matrix": [
+              [
+                133,
+                3018,
+                2001
+              ],
+              [
+                131,
+                5335,
+                1917
+              ],
+              [
+                171,
+                3096,
+                1936
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 435,
+              "WAIT": 11449,
+              "BUY": 5854
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.238125,
+              "WAIT": 0.417017,
+              "BUY": 0.344858
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_5_2025_Q1",
+            "fold_id": "fold_5_2025_Q1",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17280,
+            "log_loss": 1.051587,
+            "brier_score": 0.633406,
+            "accuracy": 0.452199,
+            "balanced_accuracy": 0.368411,
+            "macro_f1": 0.321694,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4379,
+                "precision": 0.360772,
+                "recall": 0.081069,
+                "f1": 0.132389,
+                "mean_predicted_prob": 0.254296,
+                "predicted_count": 984,
+                "predicted_share": 0.056944
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7656,
+                "precision": 0.469538,
+                "recall": 0.865726,
+                "f1": 0.608855,
+                "mean_predicted_prob": 0.447851,
+                "predicted_count": 14116,
+                "predicted_share": 0.816898
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5245,
+                "precision": 0.381193,
+                "recall": 0.158437,
+                "f1": 0.223838,
+                "mean_predicted_prob": 0.297854,
+                "predicted_count": 2180,
+                "predicted_share": 0.126157
+              }
+            },
+            "confusion_matrix": [
+              [
+                355,
+                3386,
+                638
+              ],
+              [
+                317,
+                6628,
+                711
+              ],
+              [
+                312,
+                4102,
+                831
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 984,
+              "WAIT": 14116,
+              "BUY": 2180
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.254296,
+              "WAIT": 0.447851,
+              "BUY": 0.297854
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_6_2025_Q2",
+            "fold_id": "fold_6_2025_Q2",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17535,
+            "log_loss": 1.118184,
+            "brier_score": 0.678334,
+            "accuracy": 0.365212,
+            "balanced_accuracy": 0.359881,
+            "macro_f1": 0.345371,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5533,
+                "precision": 0.326646,
+                "recall": 0.426712,
+                "f1": 0.370034,
+                "mean_predicted_prob": 0.359788,
+                "predicted_count": 7228,
+                "predicted_share": 0.412204
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 6380,
+                "precision": 0.405514,
+                "recall": 0.491066,
+                "f1": 0.444208,
+                "mean_predicted_prob": 0.35485,
+                "predicted_count": 7726,
+                "predicted_share": 0.440605
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5622,
+                "precision": 0.352577,
+                "recall": 0.161864,
+                "f1": 0.22187,
+                "mean_predicted_prob": 0.285362,
+                "predicted_count": 2581,
+                "predicted_share": 0.147191
+              }
+            },
+            "confusion_matrix": [
+              [
+                2361,
+                2318,
+                854
+              ],
+              [
+                2430,
+                3133,
+                817
+              ],
+              [
+                2437,
+                2275,
+                910
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 7228,
+              "WAIT": 7726,
+              "BUY": 2581
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.359788,
+              "WAIT": 0.35485,
+              "BUY": 0.285362
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_7_2025_Q3",
+            "fold_id": "fold_7_2025_Q3",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 18069,
+            "log_loss": 1.074094,
+            "brier_score": 0.647953,
+            "accuracy": 0.431347,
+            "balanced_accuracy": 0.377826,
+            "macro_f1": 0.330076,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5169,
+                "precision": 0.359264,
+                "recall": 0.049139,
+                "f1": 0.086453,
+                "mean_predicted_prob": 0.256815,
+                "predicted_count": 707,
+                "predicted_share": 0.039128
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7530,
+                "precision": 0.452457,
+                "recall": 0.794954,
+                "f1": 0.576686,
+                "mean_predicted_prob": 0.416764,
+                "predicted_count": 13230,
+                "predicted_share": 0.732193
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5370,
+                "precision": 0.376089,
+                "recall": 0.289385,
+                "f1": 0.327089,
+                "mean_predicted_prob": 0.326421,
+                "predicted_count": 4132,
+                "predicted_share": 0.228679
+              }
+            },
+            "confusion_matrix": [
+              [
+                254,
+                3675,
+                1240
+              ],
+              [
+                206,
+                5986,
+                1338
+              ],
+              [
+                247,
+                3569,
+                1554
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 707,
+              "WAIT": 13230,
+              "BUY": 4132
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.256815,
+              "WAIT": 0.416764,
+              "BUY": 0.326421
+            }
+          },
+          {
+            "evaluation_id": "multinomial_logistic_regression_fold_8_2025_Q4",
+            "fold_id": "fold_8_2025_Q4",
+            "model_id": "multinomial_logistic_regression",
+            "sample_count": 17747,
+            "log_loss": 1.099691,
+            "brier_score": 0.667233,
+            "accuracy": 0.362709,
+            "balanced_accuracy": 0.362,
+            "macro_f1": 0.35765,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5858,
+                "precision": 0.346474,
+                "recall": 0.249061,
+                "f1": 0.2898,
+                "mean_predicted_prob": 0.323,
+                "predicted_count": 4211,
+                "predicted_share": 0.23728
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 5778,
+                "precision": 0.374427,
+                "recall": 0.410003,
+                "f1": 0.391409,
+                "mean_predicted_prob": 0.330888,
+                "predicted_count": 6327,
+                "predicted_share": 0.356511
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 6111,
+                "precision": 0.361909,
+                "recall": 0.426935,
+                "f1": 0.391742,
+                "mean_predicted_prob": 0.346112,
+                "predicted_count": 7209,
+                "predicted_share": 0.40621
+              }
+            },
+            "confusion_matrix": [
+              [
+                1459,
+                1913,
+                2486
+              ],
+              [
+                1295,
+                2369,
+                2114
+              ],
+              [
+                1457,
+                2045,
+                2609
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 4211,
+              "WAIT": 6327,
+              "BUY": 7209
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.323,
+              "WAIT": 0.330888,
+              "BUY": 0.346112
+            }
+          }
+        ]
+      },
+      "calibration_reports": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": false,
+          "uncalibrated_reason": "First walk-forward fold: Zero prior out-of-fold validation periods exist.",
+          "calibrator_type": "none",
+          "calibration_train_sample_count": 0,
+          "calibration_train_folds": [],
+          "calibration_train_start_utc": null,
+          "calibration_train_end_utc": null,
+          "evaluation_sample_count": 17277,
+          "optimal_temperature": null,
+          "raw_log_loss": 1.037697,
+          "calibrated_log_loss": null,
+          "log_loss_delta": null,
+          "raw_brier_score": 0.622999,
+          "calibrated_brier_score": null,
+          "brier_score_delta": null,
+          "raw_ece": 0.028719,
+          "calibrated_ece": null,
+          "ece_delta": null
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 17277,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-03-31 23:55:00",
+          "evaluation_sample_count": 17815,
+          "optimal_temperature": 1.2138,
+          "raw_log_loss": 1.081219,
+          "calibrated_log_loss": 1.077683,
+          "log_loss_delta": -0.003536,
+          "raw_brier_score": 0.653777,
+          "calibrated_brier_score": 0.651652,
+          "brier_score_delta": -0.002125,
+          "raw_ece": 0.03604,
+          "calibrated_ece": 0.019233,
+          "ece_delta": -0.016807
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 35092,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-06-30 23:55:00",
+          "evaluation_sample_count": 18090,
+          "optimal_temperature": 1.2894,
+          "raw_log_loss": 1.064342,
+          "calibrated_log_loss": 1.063121,
+          "log_loss_delta": -0.001222,
+          "raw_brier_score": 0.64241,
+          "calibrated_brier_score": 0.641833,
+          "brier_score_delta": -0.000577,
+          "raw_ece": 0.0191,
+          "calibrated_ece": 0.013877,
+          "ece_delta": -0.005223
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 53182,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-09-30 23:55:00",
+          "evaluation_sample_count": 17738,
+          "optimal_temperature": 1.2643,
+          "raw_log_loss": 1.079329,
+          "calibrated_log_loss": 1.074369,
+          "log_loss_delta": -0.004959,
+          "raw_brier_score": 0.651609,
+          "calibrated_brier_score": 0.649041,
+          "brier_score_delta": -0.002568,
+          "raw_ece": 0.034883,
+          "calibrated_ece": 0.019274,
+          "ece_delta": -0.015609
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 70920,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-12-31 21:55:00",
+          "evaluation_sample_count": 17280,
+          "optimal_temperature": 1.3105,
+          "raw_log_loss": 1.051587,
+          "calibrated_log_loss": 1.052459,
+          "log_loss_delta": 0.000872,
+          "raw_brier_score": 0.633406,
+          "calibrated_brier_score": 0.634275,
+          "brier_score_delta": 0.000869,
+          "raw_ece": 0.012555,
+          "calibrated_ece": 0.022588,
+          "ece_delta": 0.010033
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 88200,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-03-31 23:55:00",
+          "evaluation_sample_count": 17535,
+          "optimal_temperature": 1.2641,
+          "raw_log_loss": 1.118184,
+          "calibrated_log_loss": 1.107814,
+          "log_loss_delta": -0.01037,
+          "raw_brier_score": 0.678334,
+          "calibrated_brier_score": 0.672063,
+          "brier_score_delta": -0.006271,
+          "raw_ece": 0.066789,
+          "calibrated_ece": 0.046363,
+          "ece_delta": -0.020426
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 105735,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-06-30 23:55:00",
+          "evaluation_sample_count": 18069,
+          "optimal_temperature": 1.3749,
+          "raw_log_loss": 1.074094,
+          "calibrated_log_loss": 1.072701,
+          "log_loss_delta": -0.001393,
+          "raw_brier_score": 0.647953,
+          "calibrated_brier_score": 0.647915,
+          "brier_score_delta": -3.8e-05,
+          "raw_ece": 0.00704,
+          "calibrated_ece": 0.022741,
+          "ece_delta": 0.015701
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "multinomial_logistic_regression",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 123804,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2",
+            "fold_7_2025_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-09-30 23:55:00",
+          "evaluation_sample_count": 17747,
+          "optimal_temperature": 1.3605,
+          "raw_log_loss": 1.099691,
+          "calibrated_log_loss": 1.095476,
+          "log_loss_delta": -0.004215,
+          "raw_brier_score": 0.667233,
+          "calibrated_brier_score": 0.664513,
+          "brier_score_delta": -0.00272,
+          "raw_ece": 0.040017,
+          "calibrated_ece": 0.021664,
+          "ece_delta": -0.018353
+        }
+      ],
+      "calibrated_comparison_folds_2_to_8": {
+        "raw_metrics": {
+          "evaluation_id": "multinomial_logistic_regression_raw_folds2_8",
+          "fold_id": "raw_folds_2_to_8",
+          "model_id": "multinomial_logistic_regression",
+          "sample_count": 124274,
+          "log_loss": 1.08119,
+          "brier_score": 0.65352,
+          "accuracy": 0.409523,
+          "balanced_accuracy": 0.378188,
+          "macro_f1": 0.360209,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.327749,
+              "recall": 0.175507,
+              "f1": 0.2286,
+              "mean_predicted_prob": 0.286281,
+              "predicted_count": 19222,
+              "predicted_share": 0.154674
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.449413,
+              "recall": 0.690148,
+              "f1": 0.544352,
+              "mean_predicted_prob": 0.396114,
+              "predicted_count": 75928,
+              "predicted_share": 0.610973
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.359497,
+              "recall": 0.26891,
+              "f1": 0.307674,
+              "mean_predicted_prob": 0.317605,
+              "predicted_count": 29124,
+              "predicted_share": 0.234353
+            }
+          },
+          "confusion_matrix": [
+            [
+              6300,
+              20078,
+              9518
+            ],
+            [
+              6184,
+              34123,
+              9136
+            ],
+            [
+              6738,
+              21727,
+              10470
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 19222,
+            "WAIT": 75928,
+            "BUY": 29124
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.286281,
+            "WAIT": 0.396114,
+            "BUY": 0.317605
+          }
+        },
+        "calibrated_metrics": {
+          "evaluation_id": "multinomial_logistic_regression_calibrated_folds2_8",
+          "fold_id": "calibrated_folds_2_to_8",
+          "model_id": "multinomial_logistic_regression",
+          "sample_count": 124274,
+          "log_loss": 1.077651,
+          "brier_score": 0.651607,
+          "accuracy": 0.409523,
+          "balanced_accuracy": 0.378188,
+          "macro_f1": 0.360209,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.327749,
+              "recall": 0.175507,
+              "f1": 0.2286,
+              "mean_predicted_prob": 0.296318,
+              "predicted_count": 19222,
+              "predicted_share": 0.154674
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.449413,
+              "recall": 0.690148,
+              "f1": 0.544352,
+              "mean_predicted_prob": 0.382049,
+              "predicted_count": 75928,
+              "predicted_share": 0.610973
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.359497,
+              "recall": 0.26891,
+              "f1": 0.307674,
+              "mean_predicted_prob": 0.321633,
+              "predicted_count": 29124,
+              "predicted_share": 0.234353
+            }
+          },
+          "confusion_matrix": [
+            [
+              6300,
+              20078,
+              9518
+            ],
+            [
+              6184,
+              34123,
+              9136
+            ],
+            [
+              6738,
+              21727,
+              10470
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 19222,
+            "WAIT": 75928,
+            "BUY": 29124
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.296318,
+            "WAIT": 0.382049,
+            "BUY": 0.321633
+          }
+        }
+      }
+    },
+    "lightgbm_multiclass": {
+      "config": {
+        "model_id": "lightgbm_multiclass",
+        "display_name": "LightGBM Multi-Class GBDT Classifier",
+        "model_family": "tree",
+        "random_state": 42,
+        "hyperparameters": {
+          "objective": "multiclass",
+          "num_class": 3,
+          "n_estimators": 100,
+          "learning_rate": 0.05,
+          "num_leaves": 31,
+          "max_depth": -1,
+          "subsample": 0.8,
+          "colsample_bytree": 0.8,
+          "random_state": 42,
+          "n_jobs": 8,
+          "verbose": -1
+        }
+      },
+      "execution_duration_seconds": 181.06,
+      "fold_training_results": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 132162,
+          "val_sample_count": 17277,
+          "train_class_distribution": {
+            "WAIT": 62473,
+            "SELL": 35380,
+            "BUY": 34309
+          },
+          "val_class_distribution": {
+            "WAIT": 8067,
+            "BUY": 4940,
+            "SELL": 4270
+          },
+          "fit_duration_seconds": 22.8399,
+          "predict_duration_seconds": 0.1565,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_1_2024_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_1_2024_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 149423,
+          "val_sample_count": 17815,
+          "train_class_distribution": {
+            "WAIT": 70539,
+            "SELL": 39650,
+            "BUY": 39234
+          },
+          "val_class_distribution": {
+            "WAIT": 7100,
+            "BUY": 5499,
+            "SELL": 5216
+          },
+          "fit_duration_seconds": 16.4177,
+          "predict_duration_seconds": 0.0918,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_2_2024_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_2_2024_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 167238,
+          "val_sample_count": 18090,
+          "train_class_distribution": {
+            "WAIT": 77629,
+            "SELL": 44862,
+            "BUY": 44747
+          },
+          "val_class_distribution": {
+            "WAIT": 7616,
+            "BUY": 5885,
+            "SELL": 4589
+          },
+          "fit_duration_seconds": 17.991,
+          "predict_duration_seconds": 0.0729,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_3_2024_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_3_2024_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 185328,
+          "val_sample_count": 17738,
+          "train_class_distribution": {
+            "WAIT": 85247,
+            "BUY": 50626,
+            "SELL": 49455
+          },
+          "val_class_distribution": {
+            "WAIT": 7383,
+            "BUY": 5203,
+            "SELL": 5152
+          },
+          "fit_duration_seconds": 20.0355,
+          "predict_duration_seconds": 0.0638,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_4_2024_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_4_2024_Q4_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 203082,
+          "val_sample_count": 17280,
+          "train_class_distribution": {
+            "WAIT": 92639,
+            "BUY": 55836,
+            "SELL": 54607
+          },
+          "val_class_distribution": {
+            "WAIT": 7656,
+            "BUY": 5245,
+            "SELL": 4379
+          },
+          "fit_duration_seconds": 21.0328,
+          "predict_duration_seconds": 0.0761,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_5_2025_Q1_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_5_2025_Q1_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 220346,
+          "val_sample_count": 17535,
+          "train_class_distribution": {
+            "WAIT": 100286,
+            "BUY": 61076,
+            "SELL": 58984
+          },
+          "val_class_distribution": {
+            "WAIT": 6380,
+            "BUY": 5622,
+            "SELL": 5533
+          },
+          "fit_duration_seconds": 22.6096,
+          "predict_duration_seconds": 0.0567,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_6_2025_Q2_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_6_2025_Q2_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 237881,
+          "val_sample_count": 18069,
+          "train_class_distribution": {
+            "WAIT": 106670,
+            "BUY": 66693,
+            "SELL": 64518
+          },
+          "val_class_distribution": {
+            "WAIT": 7530,
+            "BUY": 5370,
+            "SELL": 5169
+          },
+          "fit_duration_seconds": 22.2143,
+          "predict_duration_seconds": 0.0598,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_7_2025_Q3_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_7_2025_Q3_predictions.parquet"
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "lightgbm_multiclass",
+          "train_sample_count": 255950,
+          "val_sample_count": 17747,
+          "train_class_distribution": {
+            "WAIT": 114195,
+            "BUY": 72067,
+            "SELL": 69688
+          },
+          "val_class_distribution": {
+            "BUY": 6111,
+            "SELL": 5858,
+            "WAIT": 5778
+          },
+          "fit_duration_seconds": 22.5077,
+          "predict_duration_seconds": 0.0683,
+          "converged": true,
+          "warnings": [],
+          "model_artifact_path": "data/models/walk_forward/lightgbm_multiclass/fold_8_2025_Q4_model.joblib",
+          "predictions_artifact_path": "data/predictions/walk_forward/lightgbm_multiclass/fold_8_2025_Q4_predictions.parquet"
+        }
+      ],
+      "evaluation_report": {
+        "model_id": "lightgbm_multiclass",
+        "pooled_oof_metrics": {
+          "evaluation_id": "lightgbm_multiclass_pooled_oof",
+          "fold_id": "pooled_oof",
+          "model_id": "lightgbm_multiclass",
+          "sample_count": 141551,
+          "log_loss": 1.073811,
+          "brier_score": 0.64867,
+          "accuracy": 0.413243,
+          "balanced_accuracy": 0.378513,
+          "macro_f1": 0.361941,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 40166,
+              "precision": 0.318408,
+              "recall": 0.225016,
+              "f1": 0.263687,
+              "mean_predicted_prob": 0.305874,
+              "predicted_count": 28385,
+              "predicted_share": 0.200528
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 57510,
+              "precision": 0.460731,
+              "recall": 0.697305,
+              "f1": 0.554853,
+              "mean_predicted_prob": 0.397611,
+              "predicted_count": 87040,
+              "predicted_share": 0.614902
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 43875,
+              "precision": 0.358072,
+              "recall": 0.213219,
+              "f1": 0.267282,
+              "mean_predicted_prob": 0.296515,
+              "predicted_count": 26126,
+              "predicted_share": 0.18457
+            }
+          },
+          "confusion_matrix": [
+            [
+              9038,
+              22368,
+              8760
+            ],
+            [
+              9397,
+              40102,
+              8011
+            ],
+            [
+              9950,
+              24570,
+              9355
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 28385,
+            "WAIT": 87040,
+            "BUY": 26126
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.305874,
+            "WAIT": 0.397611,
+            "BUY": 0.296515
+          }
+        },
+        "fold_metrics": [
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_1_2024_Q1",
+            "fold_id": "fold_1_2024_Q1",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17277,
+            "log_loss": 1.038156,
+            "brier_score": 0.623208,
+            "accuracy": 0.471436,
+            "balanced_accuracy": 0.386656,
+            "macro_f1": 0.353172,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4270,
+                "precision": 0.330815,
+                "recall": 0.246136,
+                "f1": 0.282261,
+                "mean_predicted_prob": 0.287547,
+                "predicted_count": 3177,
+                "predicted_share": 0.183886
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 8067,
+                "precision": 0.512554,
+                "recall": 0.824966,
+                "f1": 0.632274,
+                "mean_predicted_prob": 0.454979,
+                "predicted_count": 12984,
+                "predicted_share": 0.751519
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 4940,
+                "precision": 0.393369,
+                "recall": 0.088866,
+                "f1": 0.14498,
+                "mean_predicted_prob": 0.257474,
+                "predicted_count": 1116,
+                "predicted_share": 0.064595
+              }
+            },
+            "confusion_matrix": [
+              [
+                1051,
+                2879,
+                340
+              ],
+              [
+                1075,
+                6655,
+                337
+              ],
+              [
+                1051,
+                3450,
+                439
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 3177,
+              "WAIT": 12984,
+              "BUY": 1116
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.287547,
+              "WAIT": 0.454979,
+              "BUY": 0.257474
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_2_2024_Q2",
+            "fold_id": "fold_2_2024_Q2",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17815,
+            "log_loss": 1.075911,
+            "brier_score": 0.650256,
+            "accuracy": 0.413809,
+            "balanced_accuracy": 0.384147,
+            "macro_f1": 0.367681,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5216,
+                "precision": 0.335813,
+                "recall": 0.173121,
+                "f1": 0.228463,
+                "mean_predicted_prob": 0.289747,
+                "predicted_count": 2689,
+                "predicted_share": 0.15094
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7100,
+                "precision": 0.459509,
+                "recall": 0.676901,
+                "f1": 0.547412,
+                "mean_predicted_prob": 0.383518,
+                "predicted_count": 10459,
+                "predicted_share": 0.58709
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5499,
+                "precision": 0.356332,
+                "recall": 0.302419,
+                "f1": 0.327169,
+                "mean_predicted_prob": 0.326735,
+                "predicted_count": 4667,
+                "predicted_share": 0.26197
+              }
+            },
+            "confusion_matrix": [
+              [
+                903,
+                2731,
+                1582
+              ],
+              [
+                872,
+                4806,
+                1422
+              ],
+              [
+                914,
+                2922,
+                1663
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 2689,
+              "WAIT": 10459,
+              "BUY": 4667
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.289747,
+              "WAIT": 0.383518,
+              "BUY": 0.326735
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_3_2024_Q3",
+            "fold_id": "fold_3_2024_Q3",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 18090,
+            "log_loss": 1.072233,
+            "brier_score": 0.647505,
+            "accuracy": 0.416915,
+            "balanced_accuracy": 0.373918,
+            "macro_f1": 0.324661,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4589,
+                "precision": 0.287006,
+                "recall": 0.29745,
+                "f1": 0.292135,
+                "mean_predicted_prob": 0.31757,
+                "predicted_count": 4756,
+                "predicted_share": 0.262908
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7616,
+                "precision": 0.465937,
+                "recall": 0.766019,
+                "f1": 0.579431,
+                "mean_predicted_prob": 0.417431,
+                "predicted_count": 12521,
+                "predicted_share": 0.69215
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5885,
+                "precision": 0.421894,
+                "recall": 0.058284,
+                "f1": 0.102419,
+                "mean_predicted_prob": 0.264999,
+                "predicted_count": 813,
+                "predicted_share": 0.044942
+              }
+            },
+            "confusion_matrix": [
+              [
+                1365,
+                2980,
+                244
+              ],
+              [
+                1556,
+                5834,
+                226
+              ],
+              [
+                1835,
+                3707,
+                343
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 4756,
+              "WAIT": 12521,
+              "BUY": 813
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.31757,
+              "WAIT": 0.417431,
+              "BUY": 0.264999
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_4_2024_Q4",
+            "fold_id": "fold_4_2024_Q4",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17738,
+            "log_loss": 1.070291,
+            "brier_score": 0.646557,
+            "accuracy": 0.415887,
+            "balanced_accuracy": 0.369785,
+            "macro_f1": 0.34057,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5152,
+                "precision": 0.350396,
+                "recall": 0.111607,
+                "f1": 0.169292,
+                "mean_predicted_prob": 0.278357,
+                "predicted_count": 1641,
+                "predicted_share": 0.092513
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7383,
+                "precision": 0.457212,
+                "recall": 0.73886,
+                "f1": 0.564875,
+                "mean_predicted_prob": 0.40722,
+                "predicted_count": 11931,
+                "predicted_share": 0.672624
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5203,
+                "precision": 0.323332,
+                "recall": 0.258889,
+                "f1": 0.287544,
+                "mean_predicted_prob": 0.314423,
+                "predicted_count": 4166,
+                "predicted_share": 0.234863
+              }
+            },
+            "confusion_matrix": [
+              [
+                575,
+                3092,
+                1485
+              ],
+              [
+                594,
+                5455,
+                1334
+              ],
+              [
+                472,
+                3384,
+                1347
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 1641,
+              "WAIT": 11931,
+              "BUY": 4166
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.278357,
+              "WAIT": 0.40722,
+              "BUY": 0.314423
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_5_2025_Q1",
+            "fold_id": "fold_5_2025_Q1",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17280,
+            "log_loss": 1.06275,
+            "brier_score": 0.640214,
+            "accuracy": 0.431771,
+            "balanced_accuracy": 0.365738,
+            "macro_f1": 0.310373,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 4379,
+                "precision": 0.293095,
+                "recall": 0.265586,
+                "f1": 0.278663,
+                "mean_predicted_prob": 0.314669,
+                "predicted_count": 3968,
+                "predicted_share": 0.22963
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7656,
+                "precision": 0.478928,
+                "recall": 0.80303,
+                "f1": 0.60001,
+                "mean_predicted_prob": 0.430252,
+                "predicted_count": 12837,
+                "predicted_share": 0.742882
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5245,
+                "precision": 0.315789,
+                "recall": 0.028599,
+                "f1": 0.052448,
+                "mean_predicted_prob": 0.255078,
+                "predicted_count": 475,
+                "predicted_share": 0.027488
+              }
+            },
+            "confusion_matrix": [
+              [
+                1163,
+                3045,
+                171
+              ],
+              [
+                1354,
+                6148,
+                154
+              ],
+              [
+                1451,
+                3644,
+                150
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 3968,
+              "WAIT": 12837,
+              "BUY": 475
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.314669,
+              "WAIT": 0.430252,
+              "BUY": 0.255078
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_6_2025_Q2",
+            "fold_id": "fold_6_2025_Q2",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17535,
+            "log_loss": 1.099518,
+            "brier_score": 0.666854,
+            "accuracy": 0.365498,
+            "balanced_accuracy": 0.361533,
+            "macro_f1": 0.359496,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5533,
+                "precision": 0.319644,
+                "recall": 0.265859,
+                "f1": 0.290281,
+                "mean_predicted_prob": 0.325097,
+                "predicted_count": 4602,
+                "predicted_share": 0.262447
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 6380,
+                "precision": 0.41198,
+                "recall": 0.442006,
+                "f1": 0.426465,
+                "mean_predicted_prob": 0.340317,
+                "predicted_count": 6845,
+                "predicted_share": 0.390362
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5622,
+                "precision": 0.347898,
+                "recall": 0.376734,
+                "f1": 0.361742,
+                "mean_predicted_prob": 0.334586,
+                "predicted_count": 6088,
+                "predicted_share": 0.347191
+              }
+            },
+            "confusion_matrix": [
+              [
+                1471,
+                2083,
+                1979
+              ],
+              [
+                1569,
+                2820,
+                1991
+              ],
+              [
+                1562,
+                1942,
+                2118
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 4602,
+              "WAIT": 6845,
+              "BUY": 6088
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.325097,
+              "WAIT": 0.340317,
+              "BUY": 0.334586
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_7_2025_Q3",
+            "fold_id": "fold_7_2025_Q3",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 18069,
+            "log_loss": 1.077426,
+            "brier_score": 0.651081,
+            "accuracy": 0.416736,
+            "balanced_accuracy": 0.365788,
+            "macro_f1": 0.323971,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5169,
+                "precision": 0.296146,
+                "recall": 0.239311,
+                "f1": 0.264712,
+                "mean_predicted_prob": 0.311449,
+                "predicted_count": 4177,
+                "predicted_share": 0.231169
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 7530,
+                "precision": 0.458411,
+                "recall": 0.780212,
+                "f1": 0.577509,
+                "mean_predicted_prob": 0.414677,
+                "predicted_count": 12816,
+                "predicted_share": 0.709281
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 5370,
+                "precision": 0.388476,
+                "recall": 0.07784,
+                "f1": 0.129693,
+                "mean_predicted_prob": 0.273874,
+                "predicted_count": 1076,
+                "predicted_share": 0.05955
+              }
+            },
+            "confusion_matrix": [
+              [
+                1237,
+                3563,
+                369
+              ],
+              [
+                1366,
+                5875,
+                289
+              ],
+              [
+                1574,
+                3378,
+                418
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 4177,
+              "WAIT": 12816,
+              "BUY": 1076
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.311449,
+              "WAIT": 0.414677,
+              "BUY": 0.273874
+            }
+          },
+          {
+            "evaluation_id": "lightgbm_multiclass_fold_8_2025_Q4",
+            "fold_id": "fold_8_2025_Q4",
+            "model_id": "lightgbm_multiclass",
+            "sample_count": 17747,
+            "log_loss": 1.093232,
+            "brier_score": 0.662975,
+            "accuracy": 0.375218,
+            "balanced_accuracy": 0.374111,
+            "macro_f1": 0.365162,
+            "per_class_metrics": {
+              "SELL": {
+                "class_name": "SELL",
+                "class_label": -1,
+                "support": 5858,
+                "precision": 0.377185,
+                "recall": 0.21731,
+                "f1": 0.27575,
+                "mean_predicted_prob": 0.322254,
+                "predicted_count": 3375,
+                "predicted_share": 0.190173
+              },
+              "WAIT": {
+                "class_name": "WAIT",
+                "class_label": 0,
+                "support": 5778,
+                "precision": 0.377464,
+                "recall": 0.434233,
+                "f1": 0.403863,
+                "mean_predicted_prob": 0.333552,
+                "predicted_count": 6647,
+                "predicted_share": 0.374542
+              },
+              "BUY": {
+                "class_name": "BUY",
+                "class_label": 1,
+                "support": 6111,
+                "precision": 0.372427,
+                "recall": 0.47079,
+                "f1": 0.415872,
+                "mean_predicted_prob": 0.344194,
+                "predicted_count": 7725,
+                "predicted_share": 0.435285
+              }
+            },
+            "confusion_matrix": [
+              [
+                1273,
+                1995,
+                2590
+              ],
+              [
+                1011,
+                2509,
+                2258
+              ],
+              [
+                1091,
+                2143,
+                2877
+              ]
+            ],
+            "confusion_matrix_labels": [
+              "SELL",
+              "WAIT",
+              "BUY"
+            ],
+            "predicted_distribution": {
+              "SELL": 3375,
+              "WAIT": 6647,
+              "BUY": 7725
+            },
+            "mean_predicted_probabilities": {
+              "SELL": 0.322254,
+              "WAIT": 0.333552,
+              "BUY": 0.344194
+            }
+          }
+        ]
+      },
+      "calibration_reports": [
+        {
+          "fold_id": "fold_1_2024_Q1",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": false,
+          "uncalibrated_reason": "First walk-forward fold: Zero prior out-of-fold validation periods exist.",
+          "calibrator_type": "none",
+          "calibration_train_sample_count": 0,
+          "calibration_train_folds": [],
+          "calibration_train_start_utc": null,
+          "calibration_train_end_utc": null,
+          "evaluation_sample_count": 17277,
+          "optimal_temperature": null,
+          "raw_log_loss": 1.038156,
+          "calibrated_log_loss": null,
+          "log_loss_delta": null,
+          "raw_brier_score": 0.623208,
+          "calibrated_brier_score": null,
+          "brier_score_delta": null,
+          "raw_ece": 0.010423,
+          "calibrated_ece": null,
+          "ece_delta": null
+        },
+        {
+          "fold_id": "fold_2_2024_Q2",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 17277,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-03-31 23:55:00",
+          "evaluation_sample_count": 17815,
+          "optimal_temperature": 1.1183,
+          "raw_log_loss": 1.075911,
+          "calibrated_log_loss": 1.075105,
+          "log_loss_delta": -0.000806,
+          "raw_brier_score": 0.650256,
+          "calibrated_brier_score": 0.649831,
+          "brier_score_delta": -0.000425,
+          "raw_ece": 0.018418,
+          "calibrated_ece": 0.012921,
+          "ece_delta": -0.005497
+        },
+        {
+          "fold_id": "fold_3_2024_Q3",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 35092,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-06-30 23:55:00",
+          "evaluation_sample_count": 18090,
+          "optimal_temperature": 1.1445,
+          "raw_log_loss": 1.072233,
+          "calibrated_log_loss": 1.070207,
+          "log_loss_delta": -0.002026,
+          "raw_brier_score": 0.647505,
+          "calibrated_brier_score": 0.64627,
+          "brier_score_delta": -0.001235,
+          "raw_ece": 0.031351,
+          "calibrated_ece": 0.022181,
+          "ece_delta": -0.00917
+        },
+        {
+          "fold_id": "fold_4_2024_Q4",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 53182,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-09-30 23:55:00",
+          "evaluation_sample_count": 17738,
+          "optimal_temperature": 1.1914,
+          "raw_log_loss": 1.070291,
+          "calibrated_log_loss": 1.069755,
+          "log_loss_delta": -0.000535,
+          "raw_brier_score": 0.646557,
+          "calibrated_brier_score": 0.646271,
+          "brier_score_delta": -0.000286,
+          "raw_ece": 0.021124,
+          "calibrated_ece": 0.015364,
+          "ece_delta": -0.00576
+        },
+        {
+          "fold_id": "fold_5_2025_Q1",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 70920,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2024-12-31 21:55:00",
+          "evaluation_sample_count": 17280,
+          "optimal_temperature": 1.1818,
+          "raw_log_loss": 1.06275,
+          "calibrated_log_loss": 1.062113,
+          "log_loss_delta": -0.000637,
+          "raw_brier_score": 0.640214,
+          "calibrated_brier_score": 0.640146,
+          "brier_score_delta": -6.8e-05,
+          "raw_ece": 0.03212,
+          "calibrated_ece": 0.02669,
+          "ece_delta": -0.00543
+        },
+        {
+          "fold_id": "fold_6_2025_Q2",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 88200,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-03-31 23:55:00",
+          "evaluation_sample_count": 17535,
+          "optimal_temperature": 1.1735,
+          "raw_log_loss": 1.099518,
+          "calibrated_log_loss": 1.096906,
+          "log_loss_delta": -0.002612,
+          "raw_brier_score": 0.666854,
+          "calibrated_brier_score": 0.665188,
+          "brier_score_delta": -0.001666,
+          "raw_ece": 0.038999,
+          "calibrated_ece": 0.0286,
+          "ece_delta": -0.010399
+        },
+        {
+          "fold_id": "fold_7_2025_Q3",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 105735,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-06-30 23:55:00",
+          "evaluation_sample_count": 18069,
+          "optimal_temperature": 1.2147,
+          "raw_log_loss": 1.077426,
+          "calibrated_log_loss": 1.075223,
+          "log_loss_delta": -0.002203,
+          "raw_brier_score": 0.651081,
+          "calibrated_brier_score": 0.649811,
+          "brier_score_delta": -0.00127,
+          "raw_ece": 0.025423,
+          "calibrated_ece": 0.008734,
+          "ece_delta": -0.016689
+        },
+        {
+          "fold_id": "fold_8_2025_Q4",
+          "model_id": "lightgbm_multiclass",
+          "is_calibrated": true,
+          "uncalibrated_reason": null,
+          "calibrator_type": "multiclass_temperature_scaling",
+          "calibration_train_sample_count": 123804,
+          "calibration_train_folds": [
+            "fold_1_2024_Q1",
+            "fold_2_2024_Q2",
+            "fold_3_2024_Q3",
+            "fold_4_2024_Q4",
+            "fold_5_2025_Q1",
+            "fold_6_2025_Q2",
+            "fold_7_2025_Q3"
+          ],
+          "calibration_train_start_utc": "2024-01-01 23:05:00",
+          "calibration_train_end_utc": "2025-09-30 23:55:00",
+          "evaluation_sample_count": 17747,
+          "optimal_temperature": 1.2287,
+          "raw_log_loss": 1.093232,
+          "calibrated_log_loss": 1.092558,
+          "log_loss_delta": -0.000674,
+          "raw_brier_score": 0.662975,
+          "calibrated_brier_score": 0.662537,
+          "brier_score_delta": -0.000438,
+          "raw_ece": 0.010232,
+          "calibrated_ece": 0.003117,
+          "ece_delta": -0.007115
+        }
+      ],
+      "calibrated_comparison_folds_2_to_8": {
+        "raw_metrics": {
+          "evaluation_id": "lightgbm_multiclass_raw_folds2_8",
+          "fold_id": "raw_folds_2_to_8",
+          "model_id": "lightgbm_multiclass",
+          "sample_count": 124274,
+          "log_loss": 1.078768,
+          "brier_score": 0.652209,
+          "accuracy": 0.405153,
+          "balanced_accuracy": 0.375992,
+          "macro_f1": 0.360648,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.316844,
+              "recall": 0.222504,
+              "f1": 0.261423,
+              "mean_predicted_prob": 0.308422,
+              "predicted_count": 25208,
+              "predicted_share": 0.202842
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.451645,
+              "recall": 0.676476,
+              "f1": 0.541656,
+              "mean_predicted_prob": 0.389635,
+              "predicted_count": 74056,
+              "predicted_share": 0.595909
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.356497,
+              "recall": 0.228997,
+              "f1": 0.278865,
+              "mean_predicted_prob": 0.301943,
+              "predicted_count": 25010,
+              "predicted_share": 0.201249
+            }
+          },
+          "confusion_matrix": [
+            [
+              7987,
+              19489,
+              8420
+            ],
+            [
+              8322,
+              33447,
+              7674
+            ],
+            [
+              8899,
+              21120,
+              8916
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 25208,
+            "WAIT": 74056,
+            "BUY": 25010
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.308422,
+            "WAIT": 0.389635,
+            "BUY": 0.301943
+          }
+        },
+        "calibrated_metrics": {
+          "evaluation_id": "lightgbm_multiclass_calibrated_folds2_8",
+          "fold_id": "calibrated_folds_2_to_8",
+          "model_id": "lightgbm_multiclass",
+          "sample_count": 124274,
+          "log_loss": 1.077408,
+          "brier_score": 0.651436,
+          "accuracy": 0.405153,
+          "balanced_accuracy": 0.375992,
+          "macro_f1": 0.360648,
+          "per_class_metrics": {
+            "SELL": {
+              "class_name": "SELL",
+              "class_label": -1,
+              "support": 35896,
+              "precision": 0.316844,
+              "recall": 0.222504,
+              "f1": 0.261423,
+              "mean_predicted_prob": 0.31205,
+              "predicted_count": 25208,
+              "predicted_share": 0.202842
+            },
+            "WAIT": {
+              "class_name": "WAIT",
+              "class_label": 0,
+              "support": 49443,
+              "precision": 0.451645,
+              "recall": 0.676476,
+              "f1": 0.541656,
+              "mean_predicted_prob": 0.381361,
+              "predicted_count": 74056,
+              "predicted_share": 0.595909
+            },
+            "BUY": {
+              "class_name": "BUY",
+              "class_label": 1,
+              "support": 38935,
+              "precision": 0.356497,
+              "recall": 0.228997,
+              "f1": 0.278865,
+              "mean_predicted_prob": 0.306588,
+              "predicted_count": 25010,
+              "predicted_share": 0.201249
+            }
+          },
+          "confusion_matrix": [
+            [
+              7987,
+              19489,
+              8420
+            ],
+            [
+              8322,
+              33447,
+              7674
+            ],
+            [
+              8899,
+              21120,
+              8916
+            ]
+          ],
+          "confusion_matrix_labels": [
+            "SELL",
+            "WAIT",
+            "BUY"
+          ],
+          "predicted_distribution": {
+            "SELL": 25208,
+            "WAIT": 74056,
+            "BUY": 25010
+          },
+          "mean_predicted_probabilities": {
+            "SELL": 0.31205,
+            "WAIT": 0.381361,
+            "BUY": 0.306588
+          }
+        }
+      }
+    }
+  },
+  "created_at_utc": "2026-11-15T11:58:31.888222+00:00",
+  "total_pipeline_duration_seconds": 2416.33
+}

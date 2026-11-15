@@ -78,9 +78,9 @@
 - [x] Multi-year feature store rebuild (380 features, dynamic H4 warmup) & triple-barrier labeling. (Step 2 COMPLETED)
 - [x] Dataset reconciliation, holdout partition isolation & execution cost audit. (Step 2.1 & 2.2 COMPLETED)
 - [x] Development dataset builder & Purged Walk-Forward Cross-Validation engine with 80-minute wall-clock pre-validation training gap. (Step 3, 3.1 & 3.2 COMPLETED)
-- [ ] Baseline models: Logistic Regression, Random Forest.
-- [ ] Production candidate: LightGBM Multi-Class Classifier ($P(\text{BUY}), P(\text{WAIT}), P(\text{SELL})$).
-- [ ] Probability calibration: Out-of-fold Platt Scaling and Isotonic Regression.
+- [x] Baseline models: Prior baseline (`DummyClassifier`) and Multinomial Logistic Regression (`StandardScaler` + `OneHotEncoder` + L-BFGS). (Step 4 COMPLETED)
+- [x] Production candidate: LightGBM Multi-Class GBDT Classifier ($P(\text{SELL}), P(\text{WAIT}), P(\text{BUY})$). (Step 4 COMPLETED)
+- [x] Probability calibration: Chronologically safe forward-chaining Multiclass Temperature Scaling. (Step 4 COMPLETED)
 - [ ] Institutional Backtester with realistic execution:
   - Dynamic bid/ask spread deduction.
   - Realistic slippage and commissions.
