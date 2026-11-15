@@ -10,6 +10,7 @@ from backend.app.quant.risk.position_sizer import (
     PositionSizerConfig,
     PositionSizerRejectionReason,
     PositionSizingOutput,
+    VolumeLatticeConvention,
 )
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "PositionSizerRejectionReason",
     "PositionSizingOutput",
     "PositionSizer",
+    "VolumeLatticeConvention",
 ]

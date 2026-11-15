@@ -125,6 +125,7 @@
 - [x] Milestone 2: Dynamic ATR triple-barrier adaptation & regime-conditioned barrier profiles (executable-side Ask/Bid pricing, structural pivot anchoring, decimal tick rounding).
 - [x] Milestone 2.1: Dynamic barrier unit, quote-side & broker distance remediation (broker stop distance validated from market exit quotes, structural pivot quote-side provenance, direct price unit renaming to `_price`, canonical SHA-256 fingerprinting).
 - [x] Milestone 3: Institutional volatility-adjusted position sizing & margin risk budgeting (contract-size aware loss modeling, downward volume-step quantization, post-rounding risk invariants, causal PIT FX conversion, independent margin allocation headroom).
+- [x] Milestone 3.1: Position sizing volume lattice origin, two-leg margin currency conversion, timestamp validation & output completeness remediation.
 - [ ] Milestone 4: Portfolio risk circuit breakers (daily loss limit, consecutive loss cooldown, emergency killswitch).
 - [ ] Milestone 5: High-impact economic news blackout enforcement.
 - [ ] Milestone 6: Pre-trade decision synthesizer (ML probability + Regime + MTF + EV).
