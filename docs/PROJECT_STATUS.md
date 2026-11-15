@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 2.2 Completed: Final Collision Semantics and Holdout Control Audit)
-**Last Updated**: 2026-11-15T05:45:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 3 Completed: Development Dataset Builder & Purged Walk-Forward Validation Engine)
+**Last Updated**: 2026-11-15T06:15:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,54 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2.2 Done)** | Step 1, 2, 2.1 & 2.2 Complete: Collision arithmetic reconciled ($106 + 106 - 10 = 202$), directional SL semantics formalized (Long $SL < entry \to LOWER\_STOP\_LOSS$, Short $SL > entry \to UPPER\_STOP\_LOSS$), 4-layer holdout governance documented, H4 warmup timing specified (200 completed bars, 800 nominal hours, 44d 08h elapsed). 65 tests passing. Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3 Done)** | Steps 1, 2, 2.1, 2.2 & 3 Complete: Development dataset builder implemented (273,713 usable rows, 376 causal features, 12 targets, 5 metadata cols, SHA-256 `d37355c0...`), strict feature allowlist & target isolation enforced ($X \cap y = \emptyset$), 8 chronological expanding walk-forward folds generated across 2024–2025 with event-based purging ($t_{end} < T_{val\_start}$) and 16-bar embargo (100% leak-free, 0 overlaps). 78 tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 3 Verification & Acceptance Audit
+
+### 1. Development Dataset Construction & Provenance
+- **Dataset Scope**: 273,713 usable development M5 observations (2022-02-16 to 2025-12-31 UTC).
+- **Consolidated Columns**: 393 total columns:
+  - 5 Metadata columns (`row_id`, `decision_timestamp`, `feature_available_at`, `symbol`, `data_source`).
+  - 376 Approved causal features from `FEATURE_ALLOWLIST` (368 numeric, 8 categorical).
+  - 12 Approved target fields from `TARGET_SCHEMA`.
+- **Integrity**: Exactly 0 NaNs across all 376 features. Strictly monotonic timestamps.
+- **Dataset File**: `data/datasets/XAUUSD/development_dataset.parquet` (SHA-256 `d37355c08fc5c896691c3ba6c5f987ba636d04e5441fba20542deeafaee43ec3`).
+- **Cryptographic Manifest**: `data/datasets/XAUUSD/development_dataset_manifest.json`.
+
+### 2. Execution Timing & Availability Sequence
+- M5 candle closes at $t_{\text{decision}}$.
+- Features and signals finalized at $t_{\text{available}} = t_{\text{decision}} + 100\text{ ms}$.
+- Execution occurs strictly at $t_{\text{entry}} = t_{\text{decision}} + 1\text{ min}$ (the first discrete M1 bar arriving after feature availability).
+- Market closures/halts produce 0 artificial quotes; 1,072 quote-unavailable records are quarantined.
+
+### 3. Feature/Target Schema Separation
+- Strict disjointness: $\text{FEATURE\_ALLOWLIST} \cap \text{TARGET\_COLUMNS} = \emptyset$.
+- Programmatic guards immediately raise `TargetLeakageError` if any target column or keyword (`label`, `barrier`, `pnl`, etc.) is inserted into a feature matrix.
+
+### 4. Purged Walk-Forward Split Engine
+- **8 Expanding Quarterly Folds** across 2024–2025:
+  - Initial training window: 2022-02-16 to 2023-12-31 UTC (132,162 usable bars).
+  - Validation quarters: $Q1\text{ 2024}$ through $Q4\text{ 2025}$ (~17,200 to 18,100 bars/quarter).
+- **Event-Based Purging**: Training sample $i$ purged if $t_{\text{end}, i} \ge T_{\text{val\_start}}$.
+- **Embargo Enforcement**: 16 M5 bars (80 minutes) buffer immediately prior to validation start.
+- **Zero Event Overlap**: $\max(t_{\text{end, train}}) < \min(t_{\text{decision, val}})$ verified across all 8 folds (100% leak-free).
+- **Manifests**: Independent JSON manifests in `data/manifests/walk_forward/`.
+
+### 5. Holdout Protection
+- Sealed holdout partition in `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` verified with unchanged SHA-256 `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. Outcomes remain unexamined.
+
+### 6. Automated Test Suite Execution
+- **78 tests passed in 26.39s (100% pass rate)**.
+- Audit report published at `docs/PHASE_4_STEP_3_DATASET_AND_VALIDATION_AUDIT.md`.
+
+---
 
 ---
 

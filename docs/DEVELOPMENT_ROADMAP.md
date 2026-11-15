@@ -74,9 +74,12 @@
 ---
 
 ### Phase 4: Machine Learning Modeling & Purged Walk-Forward Validation
+- [x] Multi-year historical data expansion (2022–2026, 1.71M M1 candles, 342K M5 candles). (Step 1 COMPLETED)
+- [x] Multi-year feature store rebuild (380 features, dynamic H4 warmup) & triple-barrier labeling. (Step 2 COMPLETED)
+- [x] Dataset reconciliation, holdout partition isolation & execution cost audit. (Step 2.1 & 2.2 COMPLETED)
+- [x] Development dataset builder & Purged Walk-Forward Cross-Validation engine with 16-bar embargo. (Step 3 COMPLETED)
 - [ ] Baseline models: Logistic Regression, Random Forest.
 - [ ] Production candidate: LightGBM Multi-Class Classifier ($P(\text{BUY}), P(\text{WAIT}), P(\text{SELL})$).
-- [ ] Purged Walk-Forward Cross-Validation engine with 16-bar embargo.
 - [ ] Probability calibration: Out-of-fold Platt Scaling and Isotonic Regression.
 - [ ] Institutional Backtester with realistic execution:
   - Dynamic bid/ask spread deduction.
