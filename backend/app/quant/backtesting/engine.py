@@ -134,7 +134,7 @@ class BacktestConfig:
     initial_capital_usd: float = 100_000.0          # Starting portfolio notional value
     execution_mode: str = "sequential"              # "sequential" (locks position until exit) or "all_signals"
     simulation_mode: str = "counterfactual_m1_quote_replay"  # "counterfactual_m1_quote_replay" or "synthetic_fallback"
-    m1_parquet_path: Optional[str] = "data/parquet/XAUUSD/XAUUSD_M1.parquet"
+    m1_parquet_path: Optional[str] = "data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet"
     tp_multiplier: float = 2.2                      # 2.2 * ATR_14
     sl_multiplier: float = 1.2                      # 1.2 * ATR_14
     vertical_horizon_minutes: int = 80              # 80 M1 bars = 16 M5 bars
@@ -207,6 +207,13 @@ def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
     4. Extracts pre-allocated contiguous NumPy arrays for microsecond-fast search.
     """
     path_resolved = m1_parquet_path.resolve()
+    prohibited_canonical = Path("data/parquet/XAUUSD/XAUUSD_M1.parquet").resolve()
+    if path_resolved == prohibited_canonical:
+        raise HoldoutAccessViolationError(
+            f"SECURITY VIOLATION: Refusing to load contaminated combined canonical dataset: {path_resolved}. "
+            "Development simulation must strictly load data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet."
+        )
+
     holdout_root = Path("data/holdout").resolve()
     if holdout_root in path_resolved.parents or path_resolved == holdout_root:
         raise HoldoutAccessViolationError(

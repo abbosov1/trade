@@ -83,8 +83,8 @@ def test_resampling_zero_lookahead(tmp_path):
 
 
 def test_parquet_loading_and_shape():
-    """Verify that the generated canonical Parquet dataset loads correctly."""
-    m1_path = Path("./data/parquet/XAUUSD/XAUUSD_M1.parquet")
+    """Verify that the development-only M1 Parquet dataset loads correctly."""
+    m1_path = Path("./data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet")
     assert m1_path.exists()
     df = pd.read_parquet(m1_path)
     assert len(df) > 1000

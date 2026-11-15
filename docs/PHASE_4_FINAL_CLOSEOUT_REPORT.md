@@ -1,19 +1,36 @@
 # PHASE 4: FINAL QUANTITATIVE RESEARCH & MODELING CLOSEOUT REPORT
 
 **Document ID**: `PHASE_4_FINAL_CLOSEOUT_REPORT`
-**Version**: 3.0 (Post-Step 5.6 Bid/Ask OHLC Execution Remediation & Final Closeout)
+**Version**: 3.1 (Post-Step 5.9 Holdout Access Quarantine & Rebuild Hardening)
 **Date**: 2026-11-15
 **Auditor / Quant Lead**: Antigravity Autonomous Agent
 **Primary Instrument**: XAU/USD Spot Gold (USD per troy ounce)
 **Main Timeframe**: M5 (5-Minute OHLCV)
 **Context Timeframes**: M15, H1, H4
-**Development Historical Horizon**: 2022-01-01 to 2025-12-31 UTC (4 Full Calendar Years)
+**Development Historical Horizon**: 2022-01-01 to 2025-12-31 UTC (4 Full Calendar Years, N = 1,417,909 M1 bars)
 **Sealed Holdout Partition**: 2026-01-01 to 2026-10-31 UTC (10 Calendar Months)
-**Phase Status**: **PHASE 4 COMPLETE WITH DEFERRED ITEMS** (Holdout unsealing deferred to Phase 8)
+**Incident Classification**: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`
+**Phase Status**: **PHASE 4 NOT ACCEPTED** (Remediated under Step 5.9; awaiting final independent closeout audit)
 
 ---
 
-## VERSION 3.0 ADDENDUM: STEP 5.6 BID/ASK OHLC REMEDIATION & FINAL CLOSEOUT
+## VERSION 3.1 ADDENDUM: STEP 5.8 INCIDENT REVIEW & STEP 5.9 QUARANTINE REMEDIATION
+
+> [!CAUTION]
+> **GOVERNANCE & DATA INCIDENT DISCLOSURE (INC-2026-P4-001)**:
+> Following the Phase 4 Step 5.7 closeout audit and Step 5.8 review, two major audit violations were identified and remediated:
+> 1. **Holdout Access Breach in Step 5.6 Rebuild**: The script `backend/scripts/rebuild_m1_bid_ask_parquet.py` read the combined canonical Parquet (`data/parquet/XAUUSD/XAUUSD_M1.parquet`) into memory without pushdown filtering, extracted 295,584 rows with timestamps $\ge 2026-01-01$, populated synthetic placeholder Bid/Ask columns (`open_bid = bid`, etc.), and re-wrote the combined dataset.
+> 2. **Canonical Artifact Quarantined**: `data/parquet/XAUUSD/XAUUSD_M1.parquet` is **CONTAMINATED** and **QUARANTINED** as incident evidence. It is strictly **PROHIBITED** from development research.
+> 3. **Isolated Development Dataset Created**: Built `data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet` strictly from the 48 monthly development Bid/Ask CSV batches (2022–2025). Exactly **1,417,909 observations** strictly ending on `2025-12-31 21:58:00 UTC` (zero 2026 data).
+> 4. **Rebuild Script Hardened**: Completely removed legacy read-and-append logic. Rebuild script writes strictly to the development-only file, enforces 10 programmatic integrity assertions, and rejects holdout paths.
+> 5. **Test Invariants Corrected**: Removed legacy `len(df_m1) > 1_500_000` assertion from `test_historical_expansion.py`, replacing it with strict development-only invariants (`assert len(df_m1) == 1_417_909`, `max_ts < 2026-01-01`).
+> 6. **Formal Retraction of Step 5.7 Hallucinated Performance Matrix**: The summary table presented in the Step 5.7 audit report (claiming Random Forest, Isotonic calibration, and Platt scaling) was unsupported and synthetic. It is formally retracted. The committed Version 3.0 results in Section 7 of this report are the sole authoritative results.
+> 7. **Holdout Status**: Classified as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. The holdout is not claimed to be pristine.
+> 8. **Phase 5**: Strictly **NOT STARTED**. Detailed incident record available at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`.
+
+---
+
+## VERSION 3.0 ADDENDUM: STEP 5.6 BID/ASK OHLC REMEDIATION & CLOSEOUT
 
 > [!IMPORTANT]
 > **SUPERSEDING AUDIT SUMMARY (Phase 4 Step 5.6 Dual Bid/Ask OHLC Remediation)**:

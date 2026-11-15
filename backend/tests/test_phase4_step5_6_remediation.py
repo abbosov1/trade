@@ -81,10 +81,10 @@ def dual_bid_ask_m1_cache() -> M1QuoteCache:
     )
 
 
-def test_canonical_m1_parquet_bid_ask_schema():
-    """Verify that canonical XAUUSD_M1.parquet contains all 8 independent Bid/Ask series."""
-    m1_path = Path("data/parquet/XAUUSD/XAUUSD_M1.parquet")
-    assert m1_path.exists(), "Canonical M1 Parquet missing"
+def test_development_m1_parquet_bid_ask_schema():
+    """Verify that development XAUUSD_M1_dev_2022_2025.parquet contains all 8 independent Bid/Ask series."""
+    m1_path = Path("data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet")
+    assert m1_path.exists(), "Development M1 Parquet missing"
 
     cache = load_development_m1_quotes(m1_path)
     assert cache.has_independent_bid_ask, "Cache must confirm independent bid/ask arrays are loaded"
@@ -104,6 +104,13 @@ def test_canonical_m1_parquet_bid_ask_schema():
         assert len(arr) == cache.total_bars
         assert not np.isnan(arr).any(), f"NaN values in {name}"
         assert (arr > 0).all(), f"Non-positive values in {name}"
+
+
+def test_loader_rejects_contaminated_canonical_dataset():
+    """Verify that the loader strictly rejects the contaminated canonical dataset."""
+    m1_path = Path("data/parquet/XAUUSD/XAUUSD_M1.parquet")
+    with pytest.raises(HoldoutAccessViolationError, match="Refusing to load contaminated combined canonical dataset"):
+        load_development_m1_quotes(m1_path)
 
 
 def test_long_entry_uses_exact_open_ask(dual_bid_ask_m1_cache):

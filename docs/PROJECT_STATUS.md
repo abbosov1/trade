@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 Completed (Phase 5 Pending: Intelligent Signal & Risk Management Engine)
-**Last Updated**: 2026-11-15T19:43:00+05:00
+**Current Phase**: Phase 4 NOT ACCEPTED (Step 5.9 Quarantine Remediation Complete; Closeout Audit Pending; Phase 5 NOT STARTED)
+**Last Updated**: 2026-11-15T22:15:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,8 +16,12 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5.6 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. Remediated in Step 5.2 and Step 5.6 with dual Bid/Ask OHLC counterfactual execution replay, exact open_ask/open_bid fills, adverse gap-through-stop fills, and causal pre-close liquidation. 143 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (v3.0). Phase 5 Next. |
-| **Phase 5** | Signal & Risk Engine | **NEXT (Ready to Start)** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
+| **Phase 4** | ML Research, Validation & Backtesting | **NOT ACCEPTED (Remediated under Step 5.9)** | Steps 1 through 5.6 completed modeling and backtesting. Step 5.8 uncovered holdout boundary breach in Step 5.6 rebuild script. Step 5.9 quarantined contaminated canonical `XAUUSD_M1.parquet`, created pure `XAUUSD_M1_dev_2022_2025.parquet` (1,417,909 rows), hardened rebuild script, updated tests, and retracted hallucinated Step 5.7 report table. Incident review published at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`. Acceptance pending closeout audit. |
+| **Phase 5** | Signal & Risk Engine | **NOT STARTED (Blocked on Phase 4 Acceptance)** | Real-time decision synthesizer, dynamic execution planner, portfolio risk controls |
+| **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
+| **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
+| **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
+| **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |

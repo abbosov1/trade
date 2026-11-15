@@ -32,6 +32,8 @@ data/raw/dukascopy/XAUUSD/M1/BID/*.csv
 data/raw/dukascopy/XAUUSD/M1/ASK/*.csv
 data/raw/dukascopy/XAUUSD/TICKS/*.csv
 data/archive/
+data/parquet/XAUUSD/*_dev_*.parquet
+*.tmp.parquet
 
 # Node / Frontend
 node_modules/
