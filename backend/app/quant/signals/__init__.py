@@ -22,6 +22,15 @@ from backend.app.quant.signals.mtf_confirmation import (
     Timeframe,
     TimeframeSnapshot,
 )
+from backend.app.quant.signals.dynamic_barriers import (
+    DynamicBarrierCalculator,
+    DynamicBarrierConfig,
+    DynamicBarrierOutput,
+    ExecutableQuote,
+    PivotType,
+    RegimeBarrierProfile,
+    StructuralPivot,
+)
 
 __all__ = [
     "TrendState",
@@ -38,4 +47,11 @@ __all__ = [
     "MTFConfirmationConfig",
     "MTFConfirmationOutput",
     "CausalMultiTimeframeConfirmationEvaluator",
+    "PivotType",
+    "StructuralPivot",
+    "ExecutableQuote",
+    "RegimeBarrierProfile",
+    "DynamicBarrierConfig",
+    "DynamicBarrierOutput",
+    "DynamicBarrierCalculator",
 ]

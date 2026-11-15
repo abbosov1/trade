@@ -108,21 +108,21 @@
   - Remediated `test_historical_expansion.py` (removed legacy `> 1.5M` assertion, added development invariants).
   - Formally retracted unsupported Step 5.7 chat table; confirmed Version 3.0 results as authoritative.
   - Phase 4 Acceptance Status: CLOSED WITH CONDITIONAL ACCEPTANCE.
-  - Phase 5: IN PROGRESS (Milestone 1 Complete).
+  - Phase 5: IN PROGRESS (Milestones 1 & 2 Complete).
 
 **Acceptance Criteria & Phase Status**:
 - Development out-of-fold walk-forward validation & counterfactual backtesting: EVALUATED (141,551 bars, 8 quarters, full cost scenarios).
 - Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing (Incident INC-2026-P4-001 remediated under Step 5.9; classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED).
 - Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 3.1) and incident report at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`.
 - Phase 4 Acceptance: CLOSED WITH CONDITIONAL ACCEPTANCE.
-- Phase 5: IN PROGRESS (Milestone 1 Complete).
+- Phase 5: IN PROGRESS (Milestones 1 & 2 Complete).
 
 ---
 
 ### Phase 5: Intelligent Signal & Risk Management Engine
 - [x] Milestone 1: Three-dimensional market regime evaluation (`TrendState`, `VolatilityState`, `MarketQuality` with deterministic hysteresis and fail-closed trade eligibility).
 - [x] Milestone 1: Causal multi-timeframe confirmation (M5, M15, H1, H4 strictly causal point-in-time, no-lookahead mathematically proven).
-- [ ] Milestone 2: Dynamic ATR triple-barrier adaptation & regime-conditioned barrier profiles.
+- [x] Milestone 2: Dynamic ATR triple-barrier adaptation & regime-conditioned barrier profiles (executable-side Ask/Bid pricing, structural pivot anchoring, decimal tick rounding).
 - [ ] Milestone 3: Institutional volatility-adjusted position sizing & margin risk budgeting.
 - [ ] Milestone 4: Portfolio risk circuit breakers (daily loss limit, consecutive loss cooldown, emergency killswitch).
 - [ ] Milestone 5: High-impact economic news blackout enforcement.

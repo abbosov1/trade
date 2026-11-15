@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 5 Milestone 1 COMPLETED (Market Regime Conditioning & Causal Multi-Timeframe Confirmation; Milestone 2 Pending Authorization)
-**Last Updated**: 2026-11-15T22:40:00+05:00
+**Current Phase**: Phase 5 Milestone 2 COMPLETED (Dynamic ATR Triple-Barrier Adaptation & Regime-Conditioned Barrier Profiles; Milestone 3 Pending Authorization)
+**Last Updated**: 2026-11-15T23:35:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -17,7 +17,7 @@
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
 | **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
-| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestone 1 Complete)** | Milestone 1 (3D Market Regime Conditioning & Causal Multi-Timeframe Confirmation) completed with mathematical no-lookahead proofs and 60 synthetic unit tests. Milestones 2–6 pending authorization. Report: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`. |
+| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestones 1 & 2 Complete)** | Milestone 1 (3D Market Regime Conditioning & Causal MTF Confirmation, 60 tests) and Milestone 2 (Dynamic ATR Triple-Barrier Adaptation & Regime Profiles, 54 tests) completed with synthetic proofs. Milestones 3–6 pending authorization. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`. |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
@@ -581,4 +581,27 @@
 - **Full Safe Regression Test Suite**: 109 passed in 3.00s.
 - **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+
+---
+
+## Phase 5 Milestone 2: Dynamic ATR Triple-Barrier Adaptation & Regime-Conditioned Barrier Profiles (COMPLETED)
+
+### 1. Deliverables Implemented
+- **Dynamic Barrier Engine**: Created [`backend/app/quant/signals/dynamic_barriers.py`](file:///home/abbosov/work/trade/backend/app/quant/signals/dynamic_barriers.py).
+  - Volatility-conditioned barrier profiles (`LOW`, `NORMAL`, `EXPANDING`; `EXTREME` and `UNKNOWN` strictly rejected).
+  - Executable quote-side pricing (BUY Ask entry, Bid stop/target; SELL Bid entry, Ask stop/target) eliminating double-counted spreads.
+  - Structural swing pivot integration (confirmed swing low for BUY, confirmed swing high for SELL) with strict point-in-time causality ($pivot\_at \le confirmed\_at \le available\_at \le decision\_at$).
+  - Decimal-safe directionally conservative tick rounding using `decimal.Decimal` (BUY stop floored, target ceiled; SELL stop ceiled, target floored).
+  - Non-overlapping transaction cost accounting via `ExecutionCostModel` (round-turn commission + slippage in USD/oz) without double-counting spread.
+  - Timezone-safe vertical barrier expiry generation.
+- **Unit Test Suite**: Created [`backend/tests/test_phase5_milestone2_dynamic_barriers.py`](file:///home/abbosov/work/trade/backend/tests/test_phase5_milestone2_dynamic_barriers.py).
+  - 54 synthetic unit tests, zero protected data access.
+- **Implementation Report**: Published at [`docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Phase 5 Milestone 2 Tests**: 54 passed in 0.18s.
+- **Full Safe Regression Test Suite**: 163 passed in 3.21s.
+- **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+
 
