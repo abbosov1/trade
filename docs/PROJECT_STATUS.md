@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 NOT ACCEPTED (Step 5.9 Quarantine Remediation Complete; Closeout Audit Pending; Phase 5 NOT STARTED)
-**Last Updated**: 2026-11-15T22:15:00+05:00
+**Current Phase**: Phase 5 Milestone 1 COMPLETED (Market Regime Conditioning & Causal Multi-Timeframe Confirmation; Milestone 2 Pending Authorization)
+**Last Updated**: 2026-11-15T22:40:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,8 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research, Validation & Backtesting | **NOT ACCEPTED (Remediated under Step 5.9)** | Steps 1 through 5.6 completed modeling and backtesting. Step 5.8 uncovered holdout boundary breach in Step 5.6 rebuild script. Step 5.9 quarantined contaminated canonical `XAUUSD_M1.parquet`, created pure `XAUUSD_M1_dev_2022_2025.parquet` (1,417,909 rows), hardened rebuild script, updated tests, and retracted hallucinated Step 5.7 report table. Incident review published at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`. Acceptance pending closeout audit. |
-| **Phase 5** | Signal & Risk Engine | **NOT STARTED (Blocked on Phase 4 Acceptance)** | Real-time decision synthesizer, dynamic execution planner, portfolio risk controls |
-| **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
-| **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
-| **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
-| **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+| **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
+| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestone 1 Complete)** | Milestone 1 (3D Market Regime Conditioning & Causal Multi-Timeframe Confirmation) completed with mathematical no-lookahead proofs and 60 synthetic unit tests. Milestones 2–6 pending authorization. Report: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`. |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
@@ -560,3 +556,29 @@
 
 ### 4. Test Suite Execution
 - **36 tests passed in 2.35s (100% pass rate)**.
+
+---
+
+## Phase 5 Milestone 1: Market Regime Conditioning & Causal Multi-Timeframe Confirmation (COMPLETED)
+
+### 1. Deliverables Implemented
+- **Signals Package**: Created [`backend/app/quant/signals/`](file:///home/abbosov/work/trade/backend/app/quant/signals/).
+- **Three-Dimensional Regime Evaluator**: [`backend/app/quant/signals/regime_evaluator.py`](file:///home/abbosov/work/trade/backend/app/quant/signals/regime_evaluator.py).
+  - Evaluates independent `TrendState` (`BULLISH`, `BEARISH`, `NEUTRAL`, `UNCERTAIN`), `VolatilityState` (`LOW`, `NORMAL`, `EXPANDING`, `EXTREME`, `UNKNOWN`), and `MarketQuality` (`ACCEPTABLE`, `CHOPPY`, `ABNORMAL_SPREAD`, `STALE_DATA`, `CONFLICTING`, `INVALID_INPUT`, `INSUFFICIENT_HISTORY`).
+  - Strict input validation: Non-finite values, zero ATR, negative spreads, and timezone-naive timestamps produce fail-closed responses.
+  - Deterministic hysteresis: Choppy regime entry ($CI \ge 61.8 \land ADX < 20$) and exit ($CI < 55 \land ADX > 22$ for 2 consecutive observations) tracked via immutable `RegimeHysteresisState`.
+- **Causal Multi-Timeframe Confirmation Evaluator**: [`backend/app/quant/signals/mtf_confirmation.py`](file:///home/abbosov/work/trade/backend/app/quant/signals/mtf_confirmation.py).
+  - Enforces temporal invariant: $candle\_close\_at \le features\_available\_at \le decision\_at$.
+  - Per-timeframe staleness thresholds: M5 (15 min), M15 (45 min), H1 (3 hours), H4 (12 hours).
+  - Directional alignment rules: BUY requires M5, M15, H1 Bullish + H4 Bullish/Neutral; SELL requires M5, M15, H1 Bearish + H4 Bearish/Neutral.
+  - Any conflict, unclosed candle, or future feature produces `WAIT` with explicit rejection reasons.
+- **Unit Test Suite**: [`backend/tests/test_phase5_milestone1_regime_and_mtf.py`](file:///home/abbosov/work/trade/backend/tests/test_phase5_milestone1_regime_and_mtf.py).
+  - 60 synthetic unit tests, zero protected data access, mathematical proof of zero lookahead at 11:05 UTC.
+- **Implementation Report**: Published at [`docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Phase 5 Milestone 1 Tests**: 60 passed in 0.17s.
+- **Full Safe Regression Test Suite**: 109 passed in 3.00s.
+- **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+

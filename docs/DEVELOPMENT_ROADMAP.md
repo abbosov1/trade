@@ -107,29 +107,26 @@
   - Hardened `rebuild_m1_bid_ask_parquet.py` (deterministic 48 months, no input reading, 10 integrity assertions).
   - Remediated `test_historical_expansion.py` (removed legacy `> 1.5M` assertion, added development invariants).
   - Formally retracted unsupported Step 5.7 chat table; confirmed Version 3.0 results as authoritative.
-  - Phase 4 Acceptance Status: NOT ACCEPTED (Remediated, awaiting closeout audit). Phase 5 remains NOT STARTED.
+  - Phase 4 Acceptance Status: CLOSED WITH CONDITIONAL ACCEPTANCE.
+  - Phase 5: IN PROGRESS (Milestone 1 Complete).
 
 **Acceptance Criteria & Phase Status**:
 - Development out-of-fold walk-forward validation & counterfactual backtesting: EVALUATED (141,551 bars, 8 quarters, full cost scenarios).
-- Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing (Incident INC-2026-P4-001 remediated under Step 5.9).
+- Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing (Incident INC-2026-P4-001 remediated under Step 5.9; classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED).
 - Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 3.1) and incident report at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`.
-- Phase 4 Acceptance: NOT ACCEPTED (Pending final closeout audit).
-- Phase 5: NOT STARTED.
+- Phase 4 Acceptance: CLOSED WITH CONDITIONAL ACCEPTANCE.
+- Phase 5: IN PROGRESS (Milestone 1 Complete).
 
 ---
 
 ### Phase 5: Intelligent Signal & Risk Management Engine
-- [ ] Real-time decision synthesizer: ML probability + Regime + Multi-TF alignment + EV.
-- [ ] Dynamic execution planner (executable entry, precise SL, precise TP in pips and quote price).
-- [ ] Institutional position sizing:
-  - 1% account risk budget.
-  - Exact pip value and currency conversion for EUR/USD.
-  - Broker lot size increment rounding (0.01 micro-lots).
-- [ ] Portfolio risk rules:
-  - Daily loss circuit breaker.
-  - Consecutive-loss cooldown.
-  - News blackout enforcement ($\pm 30$ minutes of high-impact events).
-  - Emergency global kill switch.
+- [x] Milestone 1: Three-dimensional market regime evaluation (`TrendState`, `VolatilityState`, `MarketQuality` with deterministic hysteresis and fail-closed trade eligibility).
+- [x] Milestone 1: Causal multi-timeframe confirmation (M5, M15, H1, H4 strictly causal point-in-time, no-lookahead mathematically proven).
+- [ ] Milestone 2: Dynamic ATR triple-barrier adaptation & regime-conditioned barrier profiles.
+- [ ] Milestone 3: Institutional volatility-adjusted position sizing & margin risk budgeting.
+- [ ] Milestone 4: Portfolio risk circuit breakers (daily loss limit, consecutive loss cooldown, emergency killswitch).
+- [ ] Milestone 5: High-impact economic news blackout enforcement.
+- [ ] Milestone 6: Pre-trade decision synthesizer (ML probability + Regime + MTF + EV).
 
 **Acceptance Criteria**:
 - All signal generations produce auditable metadata and execution plans.
