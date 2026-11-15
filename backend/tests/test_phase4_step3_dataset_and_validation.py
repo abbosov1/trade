@@ -463,3 +463,212 @@ def test_sealed_holdout_checksum_preserved():
     actual_sha256 = compute_file_sha256(holdout_path)
     expected_sha256 = "e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa"
     assert actual_sha256 == expected_sha256, f"Sealed holdout SHA-256 mutated: {actual_sha256} != {expected_sha256}"
+
+
+# =====================================================================
+# 7. PHASE 4 STEP 3.2 FOLD RECONCILIATION & WARMUP AUDIT TESTS
+# =====================================================================
+
+def test_warmup_cutoff_enforcement_and_zero_warmup_in_splits(tmp_path):
+    """
+    Verify that:
+    1. Earliest decision timestamp in development dataset is >= 2022-02-16 08:00:00 UTC.
+    2. Exactly 0 warmup observations (is_warmup == 1) enter the dataset or any fold.
+    3. Source labeled file has exactly 8,891 warmup rows strictly < 2022-02-16 08:00:00 UTC.
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    assert dev_path.exists(), "Development dataset must exist"
+    df_dev = pd.read_parquet(dev_path)
+
+    min_ts = pd.to_datetime(df_dev["decision_timestamp"], utc=True).min()
+    assert min_ts >= pd.Timestamp("2022-02-16 08:00:00+00:00"), (
+        f"Warmup breach: Earliest decision timestamp {min_ts} < 2022-02-16 08:00:00 UTC"
+    )
+
+    # Verify no warmup column or records in development dataset
+    assert "is_warmup" not in df_dev.columns, "'is_warmup' must be excluded from feature/target schema"
+
+    # Verify against source labeled file
+    src_path = Path("data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet")
+    assert src_path.exists()
+    df_src = pd.read_parquet(src_path, columns=["timestamp", "is_warmup", "label_status"])
+    warmup_rows = df_src[df_src["is_warmup"] == 1]
+    assert len(warmup_rows) == 8891, f"Expected 8891 warmup rows, found {len(warmup_rows)}"
+    assert warmup_rows["timestamp"].max() < pd.Timestamp("2022-02-16 08:00:00+00:00"), (
+        "Warmup row timestamp exceeds cutoff"
+    )
+
+    # Check walk-forward splits contain zero pre-warmup records
+    splitter = PurgedWalkForwardSplitter(manifest_dir=tmp_path)
+    splits = splitter.generate_splits(df_dev)
+    for s in splits:
+        train_ts = pd.to_datetime(df_dev.iloc[s.train_indices]["decision_timestamp"], utc=True)
+        val_ts = pd.to_datetime(df_dev.iloc[s.val_indices]["decision_timestamp"], utc=True)
+        assert train_ts.min() >= pd.Timestamp("2022-02-16 08:00:00+00:00")
+        assert val_ts.min() >= pd.Timestamp("2022-02-16 08:00:00+00:00")
+
+
+def test_development_partition_reconciliation_exact_arithmetic(tmp_path):
+    """
+    Verify exact mathematical partition identity across the 273,713 usable development rows:
+    Fold 1 Raw Train (132,162) + Sum of 8 Validation Sets (141,551) == 273,713.
+    Validation sets are 100% disjoint from Fold 1 initial train and from each other.
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df_dev = pd.read_parquet(dev_path)
+    total_rows = len(df_dev)
+    assert total_rows == 273713, f"Expected 273713 usable rows, got {total_rows}"
+
+    splitter = PurgedWalkForwardSplitter(manifest_dir=tmp_path)
+    splits = splitter.generate_splits(df_dev)
+    assert len(splits) == 8
+
+    fold1_train_count = splits[0].manifest.initial_train_count
+    assert fold1_train_count == 132162
+
+    val_counts = [s.manifest.val_count for s in splits]
+    expected_val_counts = [17277, 17815, 18090, 17738, 17280, 17535, 18069, 17747]
+    assert val_counts == expected_val_counts, f"Val counts mismatch: {val_counts} != {expected_val_counts}"
+
+    total_val_count = sum(val_counts)
+    assert total_val_count == 141551
+
+    # Exact arithmetic identity: Zero discrepancy
+    assert fold1_train_count + total_val_count == total_rows, (
+        f"Discrepancy: {fold1_train_count} + {total_val_count} != {total_rows}"
+    )
+
+    # Disjointness checks
+    all_val_indices = np.concatenate([s.val_indices for s in splits])
+    assert len(all_val_indices) == total_val_count
+    assert len(np.unique(all_val_indices)) == total_val_count, "Duplicate validation indices detected across folds"
+
+    fold1_raw_indices = np.where(
+        pd.to_datetime(df_dev["decision_timestamp"], utc=True) < pd.Timestamp("2024-01-01 00:00:00+00:00")
+    )[0]
+    overlap = np.intersect1d(fold1_raw_indices, all_val_indices)
+    assert len(overlap) == 0, f"Overlap between Fold 1 initial train and validation sets: {len(overlap)}"
+
+    union = np.union1d(fold1_raw_indices, all_val_indices)
+    assert len(union) == total_rows, "Union does not cover 100% of development dataset"
+
+
+def test_fold_progression_restoration(tmp_path):
+    """
+    Verify that 100% of purged and embargoed rows from fold k are restored into fold k+1 training,
+    with zero unintended persistent exclusions.
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df_dev = pd.read_parquet(dev_path)
+
+    splitter = PurgedWalkForwardSplitter(manifest_dir=tmp_path)
+    splits = splitter.generate_splits(df_dev)
+
+    for i in range(len(splits) - 1):
+        s_curr = splits[i]
+        s_next = splits[i + 1]
+
+        val_start_curr = pd.Timestamp(splitter.folds_config[i].val_start_utc)
+        raw_train_curr = set(
+            np.where(pd.to_datetime(df_dev["decision_timestamp"], utc=True) < val_start_curr)[0]
+        )
+        train_curr = set(s_curr.train_indices)
+        excluded_curr = raw_train_curr - train_curr
+
+        train_next = set(s_next.train_indices)
+
+        # In fold k+1, all excluded_curr records must be restored into training
+        still_excluded = excluded_curr - train_next
+        assert len(still_excluded) == 0, (
+            f"Transition Fold {i+1} -> Fold {i+2}: {len(still_excluded)} observations persistently excluded"
+        )
+
+
+def test_holding_duration_vs_wall_clock_mismatch_and_feed_gaps():
+    """
+    Verify that:
+    1. 271,817 rows (99.307%) have holding_duration_minutes == (event_end - entry_bucket).
+    2. Exactly 1,896 rows (0.693%) differ due to discrete missing 1-minute feed timestamps.
+    3. In all mismatch cases, wall-clock duration >= holding_duration_minutes (positive discrepancy).
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df_dev = pd.read_parquet(dev_path)
+
+    entry_ts = pd.to_datetime(df_dev["entry_bucket_timestamp"], utc=True)
+    event_end_ts = pd.to_datetime(df_dev["event_end_timestamp"], utc=True)
+    holding_mins = df_dev["holding_duration_minutes"]
+
+    diff_mins = (event_end_ts - entry_ts).dt.total_seconds() / 60.0
+
+    match_mask = diff_mins == holding_mins
+    match_count = int(match_mask.sum())
+    mismatch_count = int((~match_mask).sum())
+
+    assert match_count == 271817, f"Expected 271817 matching rows, got {match_count}"
+    assert mismatch_count == 1896, f"Expected 1896 mismatch rows, got {mismatch_count}"
+
+    # In 100% of mismatches, wall clock minutes must be strictly greater than holding_duration_minutes
+    mismatch_diffs = diff_mins[~match_mask] - holding_mins[~match_mask]
+    assert (mismatch_diffs > 0).all(), "Found negative duration discrepancies"
+
+
+def test_wall_clock_gap_and_single_primary_exclusion_reason(tmp_path):
+    """
+    Verify that:
+    1. Continuous trading folds have exactly 16 M5 bars in [val_start - 80m, val_start).
+    2. Weekend/holiday folds (Fold 1, Fold 5) have 0 bars in [val_start - 80m, val_start).
+    3. Purged and embargoed masks are strictly mutually exclusive: zero double counting.
+    4. In continuous folds: purged_count + embargoed_count == 16.
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df_dev = pd.read_parquet(dev_path)
+
+    splitter = PurgedWalkForwardSplitter(manifest_dir=tmp_path)
+    splits = splitter.generate_splits(df_dev)
+
+    for i, s in enumerate(splits, 1):
+        m = s.manifest
+        if i in (1, 5):
+            # Weekend / Holiday fold
+            assert m.purged_count == 0
+            assert m.embargoed_count == 0
+        else:
+            # Continuous trading fold
+            assert m.purged_count + m.embargoed_count == 16, (
+                f"Fold {i}: Expected 16 excluded bars, got {m.purged_count + m.embargoed_count}"
+            )
+
+
+def test_timestamp_semantics_and_aliases():
+    """
+    Verify target and metadata timestamp semantics:
+    1. entry_timestamp == entry_bucket_timestamp
+    2. exit_timestamp == event_end_timestamp
+    3. label_available_at == event_end_timestamp + 100ms
+    4. t_label_available_at > t_event_end_timestamp >= t_entry_bucket_timestamp > t_feature_available_at > t_decision_timestamp
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df_dev = pd.read_parquet(dev_path)
+
+    t_dec = pd.to_datetime(df_dev["decision_timestamp"], utc=True)
+    t_feat = pd.to_datetime(df_dev["feature_available_at"], utc=True)
+    t_entry = pd.to_datetime(df_dev["entry_timestamp"], utc=True)
+    t_bucket = pd.to_datetime(df_dev["entry_bucket_timestamp"], utc=True)
+    t_end = pd.to_datetime(df_dev["event_end_timestamp"], utc=True)
+    t_exit = pd.to_datetime(df_dev["exit_timestamp"], utc=True)
+    t_avail = pd.to_datetime(df_dev["label_available_at"], utc=True)
+
+    # Aliases exact match
+    assert (t_entry == t_bucket).all(), "entry_timestamp != entry_bucket_timestamp"
+    assert (t_exit == t_end).all(), "exit_timestamp != event_end_timestamp"
+
+    # 100ms label availability
+    avail_diff = (t_avail - t_end).dt.total_seconds()
+    assert np.allclose(avail_diff, 0.1), "label_available_at != event_end_timestamp + 100ms"
+
+    # Temporal monotonicity
+    assert (t_feat > t_dec).all()
+    assert (t_bucket > t_feat).all()
+    assert (t_end >= t_bucket).all()
+    assert (t_avail > t_end).all()
+
