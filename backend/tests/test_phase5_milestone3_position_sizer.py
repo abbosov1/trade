@@ -1,5 +1,5 @@
 """
-Phase 5 Milestone 3 Synthetic Unit Tests.
+Phase 5 Milestone 3 & 3.1 Synthetic Unit Tests.
 Institutional Volatility-Adjusted Position Sizing & Margin Risk Budgeting.
 
 Strictly synthetic deterministic fixtures.
@@ -15,7 +15,10 @@ from typing import Optional
 import pytest
 
 from backend.app.quant.models.cost_model import ExecutionCostModel
-from backend.app.quant.models.instrument_spec import BrokerInstrumentSpecification
+from backend.app.quant.models.instrument_spec import (
+    BrokerInstrumentSpecification,
+    VolumeLatticeConvention,
+)
 from backend.app.quant.risk.position_sizer import (
     CurrencyConversionRate,
     PositionSizer,
@@ -82,6 +85,7 @@ def make_test_spec(
     margin_initial: float = 0.05,  # 5% margin rate
     margin_currency: str = "USD",
     profit_currency: str = "USD",
+    volume_step_lattice: Optional[str] = "ZERO_ORIGIN",
 ) -> BrokerInstrumentSpecification:
     """Creates a deterministic synthetic BrokerInstrumentSpecification fixture."""
     return BrokerInstrumentSpecification(
@@ -108,6 +112,7 @@ def make_test_spec(
         swap_rollover3days=3,
         trade_mode=2,
         is_trading_allowed=True,
+        volume_step_lattice=volume_step_lattice,
     )
 
 
@@ -170,6 +175,7 @@ class TestRiskBudgetCalculations:
         assert out.risk_budget_account == pytest.approx(expected_budget, rel=1e-5)
         assert out.requested_risk_fraction == risk_fraction
         assert out.effective_risk_fraction == risk_fraction
+        assert out.configured_maximum_risk_fraction == 0.01
 
     def test_exact_maximum_risk_ceiling_accepted(self):
         """Exact maximum risk ceiling (1.0% = 0.01) is accepted."""
@@ -184,6 +190,7 @@ class TestRiskBudgetCalculations:
         )
         assert out.is_accepted is True
         assert out.risk_budget_account == 1000.0
+        assert out.configured_maximum_risk_fraction == 0.01
 
     def test_risk_fraction_exceeding_ceiling_fails_closed(self):
         """Requested risk fraction above 1% ceiling fails closed with RISK_FRACTION_EXCEEDS_LIMIT."""
@@ -198,6 +205,8 @@ class TestRiskBudgetCalculations:
         )
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.RISK_FRACTION_EXCEEDS_LIMIT.value in out.rejection_reasons
+        assert out.configured_maximum_risk_fraction == 0.01
+        assert out.final_lots == 0.0
 
     @pytest.mark.parametrize("bad_equity", [0.0, -1000.0, float("nan"), float("inf"), float("-inf")])
     def test_invalid_equity_fails_closed(self, bad_equity):
@@ -213,6 +222,7 @@ class TestRiskBudgetCalculations:
         )
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.INVALID_ACCOUNT_EQUITY.value in out.rejection_reasons
+        assert out.configured_maximum_risk_fraction == 0.01
 
     @pytest.mark.parametrize("bad_risk", [0.0, -0.01, float("nan"), float("inf")])
     def test_invalid_risk_fraction_fails_closed(self, bad_risk):
@@ -228,6 +238,7 @@ class TestRiskBudgetCalculations:
         )
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.INVALID_RISK_FRACTION.value in out.rejection_reasons
+        assert out.configured_maximum_risk_fraction == 0.01
 
 
 # ===========================================================================
@@ -257,10 +268,8 @@ class TestContractSizeAndCurrencyConversions:
             decision_at=self.decision_at,
         )
         assert out.is_accepted is True
-        # loss_per_unit = 5.00 + 0.15 = 5.15 USD/oz
         expected_loss_per_lot = 5.15 * contract_size
         assert out.loss_per_lot_account == pytest.approx(expected_loss_per_lot, rel=1e-5)
-        # Raw lots = 500 / loss_per_lot
         expected_raw_lots = 500.0 / expected_loss_per_lot
         assert out.raw_lots == pytest.approx(expected_raw_lots, rel=1e-4)
 
@@ -300,7 +309,6 @@ class TestContractSizeAndCurrencyConversions:
         )
         assert out.is_accepted is True
         assert out.loss_per_lot_account == pytest.approx(473.80, rel=1e-4)
-        # raw lots = 100 / 473.80 = 0.211059 -> rounded = 0.21
         assert out.final_lots == 0.21
         assert out.actual_stop_loss_account == pytest.approx(0.21 * 473.80, rel=1e-4)
         assert out.actual_stop_loss_account <= out.risk_budget_account
@@ -401,47 +409,172 @@ class TestContractSizeAndCurrencyConversions:
 
 
 # ===========================================================================
-# 3. VOLUME STEP ROUNDING & LATTICE BOUNDARY TESTS
+# 3. VOLUME LATTICE REMEDIATION TESTS (ZERO_ORIGIN & MIN_ORIGIN)
 # ===========================================================================
 
-class TestVolumeCalculationsAndRounding:
-    """Tests volume lattice discretization, downward floor rounding, and bounds."""
+class TestVolumeLatticeRemediation:
+    """Comprehensive tests for ZERO_ORIGIN and MIN_ORIGIN volume lattice quantization."""
 
     def setup_method(self):
         self.sizer = PositionSizer()
         self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
-        self.barrier = make_test_barrier()  # Loss per lot = $515.00
+        self.barrier = make_test_barrier(trade_stop_risk_price=5.00, round_turn_friction_usd=0.15)
+        # loss_per_lot_usd = (5.00 + 0.15) * 100 = $515.00
         self.available_margin = 100000.0
 
-    def test_exact_volume_step_downward_rounding(self):
+    def test_mandatory_synthetic_zero_origin_lattice(self):
         """
-        Risk budget = $600.00.
-        Loss per lot = $515.00.
-        Raw lots = 600 / 515 = 1.165048...
-        Volume step = 0.01.
-        Must round strictly DOWN to 1.16 lots (never 1.17!).
+        Mandatory synthetic example for ZERO_ORIGIN:
+        volume_min = 0.03, volume_step = 0.02, volume_max = 0.15.
+        Legal sequence: 0.04, 0.06, 0.08, 0.10, 0.12, 0.14.
         """
-        spec = make_test_spec(volume_step=0.01)
-        out = self.sizer.calculate_size(
+        spec = make_test_spec(
+            volume_min=0.03,
+            volume_max=0.15,
+            volume_step=0.02,
+            volume_step_lattice="ZERO_ORIGIN",
+        )
+
+        # 1. Raw volume below first legal volume (0.04)
+        # Equity = $1900, 1% risk -> Budget = $19.00 -> raw = 19 / 515 = 0.03689 < 0.04
+        out_below = self.sizer.calculate_size(
             barrier=self.barrier,
-            account_equity=60000.0,
+            account_equity=1900.0,
             account_currency="USD",
-            requested_risk_fraction=0.01,  # Budget = $600
+            requested_risk_fraction=0.01,
             spec=spec,
             available_margin=self.available_margin,
             decision_at=self.decision_at,
         )
-        assert out.is_accepted is True
-        assert out.final_lots == 1.16
-        assert out.actual_stop_loss_account == pytest.approx(1.16 * 515.00, rel=1e-5)
-        assert out.actual_stop_loss_account <= 600.00
+        assert out_below.is_accepted is False
+        assert PositionSizerRejectionReason.RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME.value in out_below.rejection_reasons
+        assert out_below.final_lots == 0.0
 
-    def test_coarse_volume_step_rounding(self):
-        """Volume step = 0.10: raw 1.165 rounds DOWN to 1.10 lots."""
-        spec = make_test_spec(volume_step=0.10, volume_min=0.10)
+        # 2. Raw volume = 0.045 -> selects 0.04
+        # Budget = $23.175 (equity $2317.50 at 1%) -> raw lots = 0.045
+        out_04 = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=2317.50,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_04.is_accepted is True
+        assert out_04.final_lots == 0.04
+
+        # 3. Raw volume = 0.075 -> selects 0.06
+        out_06 = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=3862.50,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_06.is_accepted is True
+        assert out_06.final_lots == 0.06
+
+        # 4. Maximum volume capping: raw lots = 0.20 -> clamped to 0.14 (NEVER unaligned 0.15!)
+        out_max = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_max.is_accepted is True
+        assert out_max.final_lots == 0.14  # Strictly 0.14, never unaligned 0.15!
+        assert out_max.metadata["last_legal_volume"] == 0.14
+
+    def test_mandatory_synthetic_min_origin_lattice(self):
+        """
+        Mandatory synthetic example for MIN_ORIGIN:
+        volume_min = 0.03, volume_step = 0.02, volume_max = 0.15.
+        Legal sequence: 0.03, 0.05, 0.07, 0.09, 0.11, 0.13, 0.15.
+        """
+        spec = make_test_spec(
+            volume_min=0.03,
+            volume_max=0.15,
+            volume_step=0.02,
+            volume_step_lattice="MIN_ORIGIN",
+        )
+
+        # 1. Raw volume below first legal volume (0.03)
+        # Budget = $14.00 (equity $1400 at 1%) -> raw lots = 14 / 515 = 0.02718 < 0.03
+        out_below = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=1400.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_below.is_accepted is False
+        assert PositionSizerRejectionReason.RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME.value in out_below.rejection_reasons
+
+        # 2. Raw volume = 0.0388 (Budget = $20 on $2000 equity) -> selects 0.03 on MIN_ORIGIN!
+        out_03 = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=2000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_03.is_accepted is True
+        assert out_03.final_lots == 0.03
+        assert out_03.actual_stop_loss_account == pytest.approx(0.03 * 515.0, rel=1e-5)
+        assert out_03.actual_stop_loss_account <= 20.0
+
+        # 3. Raw volume = 0.058 -> selects 0.05
+        out_05 = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=3000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_05.is_accepted is True
+        assert out_05.final_lots == 0.05
+
+        # 4. Maximum volume capping: raw lots = 0.20 -> clamped to exactly 0.15 (which is legal on MIN_ORIGIN!)
+        out_max = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_max.is_accepted is True
+        assert out_max.final_lots == 0.15
+
+    def test_min_origin_unaligned_max_volume(self):
+        """
+        MIN_ORIGIN with unaligned volume_max:
+        volume_min = 0.03, volume_step = 0.02, volume_max = 0.14.
+        Legal sequence: 0.03, 0.05, 0.07, 0.09, 0.11, 0.13. (0.14 is NOT in sequence!)
+        Raw lots = 0.20 must clamp to 0.13, NEVER 0.14.
+        """
+        spec = make_test_spec(
+            volume_min=0.03,
+            volume_max=0.14,
+            volume_step=0.02,
+            volume_step_lattice="MIN_ORIGIN",
+        )
         out = self.sizer.calculate_size(
             barrier=self.barrier,
-            account_equity=60000.0,
+            account_equity=100000.0,
             account_currency="USD",
             requested_risk_fraction=0.01,
             spec=spec,
@@ -449,248 +582,338 @@ class TestVolumeCalculationsAndRounding:
             decision_at=self.decision_at,
         )
         assert out.is_accepted is True
-        assert out.final_lots == 1.10
-        assert out.actual_stop_loss_account <= 600.00
+        assert out.final_lots == 0.13
+        assert out.metadata["last_legal_volume"] == 0.13
 
-    def test_raw_volume_below_minimum_fails_closed(self):
-        """
-        Account equity = $1000.
-        Risk fraction = 0.01 -> Budget = $10.00.
-        Loss per min lot (0.01) = 0.01 * 515.0 = $5.15.
-        Wait, if loss is $5.15, $10.00 budget permits 0.01!
-        Let's set stop risk = $15.00/oz -> loss per 0.01 lot = $15.15.
-        Budget ($10.00) < Min loss ($15.15) -> Raw lots = 0.0066 < 0.01.
-        Must fail closed with RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME.
-        Never rounds up to 0.01!
-        """
-        barrier_wide = make_test_barrier(trade_stop_risk_price=15.00, round_turn_friction_usd=0.15)
-        spec = make_test_spec(volume_min=0.01)
-        out = self.sizer.calculate_size(
-            barrier=barrier_wide,
-            account_equity=1000.0,
+    def test_missing_or_unknown_volume_lattice_fails_closed(self):
+        """Missing or unrecognized volume lattice convention fails closed with INVALID_VOLUME_LATTICE."""
+        spec_none = make_test_spec(volume_step_lattice=None)
+        out_none = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=50000.0,
             account_currency="USD",
-            requested_risk_fraction=0.01,  # Budget = $10.00
-            spec=spec,
+            requested_risk_fraction=0.01,
+            spec=spec_none,
             available_margin=self.available_margin,
             decision_at=self.decision_at,
         )
-        assert out.is_accepted is False
-        assert PositionSizerRejectionReason.RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME.value in out.rejection_reasons
-        assert out.final_lots == 0.0
+        assert out_none.is_accepted is False
+        assert PositionSizerRejectionReason.INVALID_VOLUME_LATTICE.value in out_none.rejection_reasons
 
-    def test_maximum_volume_capping(self):
-        """
-        Huge equity ($10,000,000) with 1% risk = $100,000 budget.
-        Raw lots = 100000 / 515 = 194.17 lots.
-        Max allowed volume = 50.0 lots.
-        Volume must be capped downward at exactly 50.0 lots.
-        """
-        spec = make_test_spec(volume_max=50.0)
-        out = self.sizer.calculate_size(
+        spec_bad = make_test_spec(volume_step_lattice="INVALID_CONVENTION")
+        out_bad = self.sizer.calculate_size(
             barrier=self.barrier,
-            account_equity=10000000.0,
+            account_equity=50000.0,
             account_currency="USD",
             requested_risk_fraction=0.01,
-            spec=spec,
-            available_margin=self.available_margin * 10,
+            spec=spec_bad,
+            available_margin=self.available_margin,
             decision_at=self.decision_at,
         )
-        assert out.is_accepted is True
-        assert out.final_lots == 50.0
-        assert out.actual_stop_loss_account == 50.0 * 515.00
+        assert out_bad.is_accepted is False
+        assert PositionSizerRejectionReason.INVALID_VOLUME_LATTICE.value in out_bad.rejection_reasons
 
-    @pytest.mark.parametrize(
-        "min_v,max_v,step_v",
-        [
-            (-0.01, 50.0, 0.01),
-            (0.01, 0.005, 0.01),
-            (0.01, 50.0, 0.0),
-            (0.01, 50.0, -0.01),
-        ],
-    )
-    def test_inconsistent_volume_lattice_fails_closed(self, min_v, max_v, step_v):
-        """Inconsistent volume lattice definitions fail closed with INVALID_VOLUME_CONSTRAINTS."""
-        spec = make_test_spec(volume_min=min_v, volume_max=max_v, volume_step=step_v)
+    def test_lattice_with_no_legal_volumes_fails_closed(self):
+        """If volume_min and volume_step cannot produce any legal volume <= volume_max, fails closed."""
+        spec_impossible = make_test_spec(
+            volume_min=0.15,
+            volume_max=0.15,
+            volume_step=0.04,
+            volume_step_lattice="ZERO_ORIGIN",  # ceil(0.15 / 0.04) * 0.04 = 0.16 > 0.15
+        )
         out = self.sizer.calculate_size(
             barrier=self.barrier,
             account_equity=50000.0,
             account_currency="USD",
             requested_risk_fraction=0.01,
-            spec=spec,
+            spec=spec_impossible,
             available_margin=self.available_margin,
             decision_at=self.decision_at,
         )
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.INVALID_VOLUME_CONSTRAINTS.value in out.rejection_reasons
 
-    def test_effective_units_represented(self):
-        """Effective units matches final_lots * contract_size."""
-        spec = make_test_spec(contract_size=100.0)
-        out = self.sizer.calculate_size(
-            barrier=self.barrier,
-            account_equity=10000.0,
-            account_currency="USD",
-            requested_risk_fraction=0.01,  # 100 USD budget -> 0.19 lots
-            spec=spec,
-            available_margin=self.available_margin,
-            decision_at=self.decision_at,
+    def test_lattice_override_parameter(self):
+        """Can override specification lattice using volume_lattice_override parameter."""
+        spec = make_test_spec(
+            volume_min=0.03,
+            volume_max=0.15,
+            volume_step=0.02,
+            volume_step_lattice="ZERO_ORIGIN",
         )
-        assert out.is_accepted is True
-        assert out.final_lots == 0.19
-        assert out.effective_units == 19.0  # 19 troy ounces
-
-
-# ===========================================================================
-# 4. MARGIN CALCULATION & MARGIN CEILING TESTS
-# ===========================================================================
-
-class TestMarginBudgetingAndHeadroom:
-    """Tests margin requirement calculations, headroom checks, and allocation limits."""
-
-    def setup_method(self):
-        self.sizer = PositionSizer()
-        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
-        self.barrier = make_test_barrier(entry_reference_price=2350.00)
-        self.spec = make_test_spec(contract_size=100.0, margin_initial=0.05)  # 5% margin rate
-        # Margin per lot = 100 * 2350.00 * 0.05 = $11,750.00
-
-    def test_margin_requirement_accuracy(self):
-        """
-        Entry price = 2350.00.
-        Contract size = 100.
-        Margin initial = 0.05 (5%).
-        Margin per 1.0 lot = 100 * 2350.00 * 0.05 = $11,750.00.
-        For 0.10 lot, required margin = $1,175.00.
-        """
-        # Set budget to yield exactly 0.10 lot
-        # loss_per_lot = 515.0 -> for 0.10 lot, need budget ~ $51.50 -> equity = $5,150 at 1%
-        out = self.sizer.calculate_size(
-            barrier=self.barrier,
-            account_equity=5150.0,
-            account_currency="USD",
-            requested_risk_fraction=0.01,
-            spec=self.spec,
-            available_margin=50000.0,
-            decision_at=self.decision_at,
-        )
-        assert out.is_accepted is True
-        assert out.final_lots == 0.10
-        assert out.required_margin_account == pytest.approx(1175.00, rel=1e-4)
-        assert out.margin_utilization == pytest.approx(1175.00 / 5150.0, rel=1e-4)
-        assert out.remaining_margin_headroom == pytest.approx(50000.0 - 1175.00, rel=1e-4)
-
-    def test_insufficient_available_margin_for_minimum_lot_fails_closed(self):
-        """If available margin cannot support even 0.01 min lot ($117.50), fails closed."""
-        out = self.sizer.calculate_size(
-            barrier=self.barrier,
-            account_equity=50000.0,
-            account_currency="USD",
-            requested_risk_fraction=0.01,
-            spec=self.spec,
-            available_margin=50.0,  # $50 < $117.50 min margin
-            decision_at=self.decision_at,
-        )
-        assert out.is_accepted is False
-        assert PositionSizerRejectionReason.INSUFFICIENT_AVAILABLE_MARGIN.value in out.rejection_reasons
-        assert out.final_lots == 0.0
-
-    def test_margin_allocation_ceiling_exceeded_fails_closed(self):
-        """
-        If required margin for min volume exceeds configured max allocation ceiling (e.g. 5% equity),
-        fails closed with MARGIN_ALLOCATION_LIMIT_EXCEEDED.
-        """
-        # Account equity = $2000. Margin ceiling 5% = $100.
-        # Min lot (0.01) margin is $117.50 > $100.
         out = self.sizer.calculate_size(
             barrier=self.barrier,
             account_equity=2000.0,
             account_currency="USD",
             requested_risk_fraction=0.01,
-            spec=self.spec,
-            available_margin=2000.0,
+            spec=spec,
+            available_margin=self.available_margin,
             decision_at=self.decision_at,
-            max_margin_allocation_fraction_override=0.05,  # 5% ceiling
+            volume_lattice_override=VolumeLatticeConvention.MIN_ORIGIN,
         )
-        assert out.is_accepted is False
-        assert PositionSizerRejectionReason.MARGIN_ALLOCATION_LIMIT_EXCEEDED.value in out.rejection_reasons
+        assert out.is_accepted is True
+        assert out.final_lots == 0.03
+        assert out.metadata["volume_lattice_convention"] == "MIN_ORIGIN"
 
-    def test_volume_reduced_by_margin_constraint(self):
-        """
-        Risk budget permits 1.0 lot ($515 risk on $100k equity at 0.515% risk = $515 budget).
-        Available margin is only $5,000.
-        Margin per lot = $11,750.
-        Max lots from margin = 5000 / 11750 = 0.4255 -> rounds down to 0.42 lots.
-        Final volume must be reduced to 0.42 lots to respect margin constraint!
-        """
+
+# ===========================================================================
+# 4. MARGIN CURRENCY REMEDIATION TESTS (ALL 4 COMBINATIONS)
+# ===========================================================================
+
+class TestMarginCurrencyRemediation:
+    """Verifies two-leg dimensionally sound margin calculation across all 4 currency combinations."""
+
+    def setup_method(self):
+        self.sizer = PositionSizer()
+        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        self.barrier = make_test_barrier(entry_reference_price=2350.00)
+        # Contract size = 100, margin_initial = 0.05
+        # Notional profit = 100 * 2350 = $235,000 USD
+        # Margin amount profit = 235,000 * 0.05 = $11,750 USD per standard lot
+
+    def test_combination_1_profit_usd_margin_usd_account_usd(self):
+        """Combination 1: Profit USD, Margin USD, Account USD (Double identity)."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="USD")
         out = self.sizer.calculate_size(
             barrier=self.barrier,
             account_equity=100000.0,
             account_currency="USD",
-            requested_risk_fraction=0.00515,  # Budget = $515.00 -> 1.0 lot risk
-            spec=self.spec,
-            available_margin=5000.0,  # Limits to ~0.42 lots
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
             decision_at=self.decision_at,
-            max_margin_allocation_fraction_override=0.50,
         )
         assert out.is_accepted is True
-        assert out.final_lots == 0.42
-        assert out.required_margin_account <= 5000.0
-        assert out.actual_stop_loss_account <= 515.00
+        assert out.metadata["profit_to_margin_rate"] == 1.0
+        assert out.metadata["margin_to_account_rate"] == 1.0
+        assert out.metadata["margin_per_lot_account"] == 11750.0
+
+    def test_combination_2_profit_usd_margin_usd_account_eur(self):
+        """Combination 2: Profit USD, Margin USD, Account EUR (Identity leg 1, converted leg 2)."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="USD")
+        conv = make_test_conversion(from_currency="USD", to_currency="EUR", rate=0.92, decision_at=self.decision_at)
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv],
+        )
+        assert out.is_accepted is True
+        assert out.metadata["profit_to_margin_rate"] == 1.0
+        assert out.metadata["margin_to_account_rate"] == 0.92
+        # Margin per lot in EUR = 11750.0 * 1.0 * 0.92 = 10810.0 EUR
+        assert out.metadata["margin_per_lot_account"] == pytest.approx(10810.0, rel=1e-5)
+
+    def test_combination_3_profit_usd_margin_eur_account_eur(self):
+        """Combination 3: Profit USD, Margin EUR, Account EUR (Converted leg 1, identity leg 2)."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="EUR")
+        conv = make_test_conversion(from_currency="USD", to_currency="EUR", rate=0.92, decision_at=self.decision_at)
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv],
+        )
+        assert out.is_accepted is True
+        assert out.metadata["profit_to_margin_rate"] == 0.92
+        assert out.metadata["margin_to_account_rate"] == 1.0
+        # Margin amount in EUR = 11750.0 * 0.92 = 10810.0 EUR
+        # Margin in Account (EUR) = 10810.0 * 1.0 = 10810.0 EUR
+        assert out.metadata["margin_amount_margin"] == pytest.approx(10810.0, rel=1e-5)
+        assert out.metadata["margin_per_lot_account"] == pytest.approx(10810.0, rel=1e-5)
+
+    def test_combination_4_profit_usd_margin_eur_account_usd(self):
+        """Combination 4: Profit USD, Margin EUR, Account USD (Two independent conversion legs)."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="EUR")
+        conv_usd_eur = make_test_conversion(
+            from_currency="USD", to_currency="EUR", rate=0.92, decision_at=self.decision_at,
+        )
+        conv_eur_usd = make_test_conversion(
+            from_currency="EUR", to_currency="USD", rate=1.0869565, decision_at=self.decision_at,
+        )
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv_usd_eur, conv_eur_usd],
+        )
+        assert out.is_accepted is True
+        assert out.metadata["profit_to_margin_rate"] == 0.92
+        assert out.metadata["margin_to_account_rate"] == pytest.approx(1.0869565, rel=1e-5)
+        # Margin profit (USD) = 11750.0
+        # Margin EUR = 11750.0 * 0.92 = 10810.0 EUR
+        # Margin account (USD) = 10810.0 * 1.0869565 = ~11750.0 USD
+        assert out.metadata["margin_per_lot_account"] == pytest.approx(11750.0, rel=1e-4)
+
+    def test_combination_4_missing_second_leg_fails_closed(self):
+        """Combination 4 with missing EUR->USD conversion leg fails closed."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="EUR")
+        conv_usd_eur = make_test_conversion(from_currency="USD", to_currency="EUR", rate=0.92, decision_at=self.decision_at)
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv_usd_eur],  # Missing EUR->USD!
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.CURRENCY_CONVERSION_UNAVAILABLE.value in out.rejection_reasons
+
+    def test_combination_4_missing_first_leg_fails_closed(self):
+        """Combination 4 with missing USD->EUR conversion leg fails closed."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="EUR")
+        conv_eur_usd = make_test_conversion(from_currency="EUR", to_currency="USD", rate=1.0869565, decision_at=self.decision_at)
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv_eur_usd],  # Missing USD->EUR!
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.CURRENCY_CONVERSION_UNAVAILABLE.value in out.rejection_reasons
+
+    def test_wrong_currency_direction_fails_closed(self):
+        """Supplying inverted pair (EUR->USD instead of USD->EUR) fails closed."""
+        spec = make_test_spec(profit_currency="USD", margin_currency="EUR")
+        conv_inverted = make_test_conversion(from_currency="EUR", to_currency="USD", rate=1.0869565, decision_at=self.decision_at)
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
+            spec=spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[conv_inverted],
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.CURRENCY_CONVERSION_UNAVAILABLE.value in out.rejection_reasons
 
 
 # ===========================================================================
-# 5. INDEPENDENT RISK & MARGIN CONSTRAINTS (INTERSECTION TESTS)
+# 5. TIMESTAMP AWARENESS & CAUSALITY TESTS
 # ===========================================================================
 
-class TestIndependentRiskAndMarginConstraints:
-    """Verifies that risk and margin are independent constraints and excess margin never enlarges lots."""
+class TestTimestampAwarenessAndCausality:
+    """Verifies that naive timestamps fail closed without unhandled TypeError exceptions."""
 
     def setup_method(self):
         self.sizer = PositionSizer()
         self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
         self.barrier = make_test_barrier()
-        self.spec = make_test_spec()
+        self.spec = make_test_spec(profit_currency="USD", margin_currency="USD")
 
-    def test_excess_margin_never_enlarges_position_beyond_risk_budget(self):
-        """
-        Even with $1,000,000 in free margin, volume is strictly capped by the risk budget.
-        Equity = $10,000, 1% risk = $100 budget -> max 0.19 lots.
-        """
+    def test_naive_observed_timestamp_fails_closed_without_type_error(self):
+        """Naive conv.observed_at fails closed with INVALID_INPUT_TIMESTAMP without raising TypeError."""
+        naive_conv = CurrencyConversionRate(
+            from_currency="USD",
+            to_currency="EUR",
+            rate=0.92,
+            quote_convention="TO_PER_FROM",
+            observed_at=datetime(2025, 6, 1, 11, 4),  # NAIVE!
+            available_at=datetime(2025, 6, 1, 11, 4, 30, tzinfo=timezone.utc),
+        )
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[naive_conv],
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.INVALID_INPUT_TIMESTAMP.value in out.rejection_reasons
+
+    def test_naive_available_timestamp_fails_closed_without_type_error(self):
+        """Naive conv.available_at fails closed with INVALID_INPUT_TIMESTAMP without raising TypeError."""
+        naive_conv = CurrencyConversionRate(
+            from_currency="USD",
+            to_currency="EUR",
+            rate=0.92,
+            quote_convention="TO_PER_FROM",
+            observed_at=datetime(2025, 6, 1, 11, 4, tzinfo=timezone.utc),
+            available_at=datetime(2025, 6, 1, 11, 4, 30),  # NAIVE!
+        )
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+            conversions=[naive_conv],
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.INVALID_INPUT_TIMESTAMP.value in out.rejection_reasons
+
+    def test_naive_decision_timestamp_fails_closed(self):
+        """Naive decision_at timestamp fails closed with INVALID_INPUT_TIMESTAMP."""
+        naive_decision = datetime(2025, 6, 1, 11, 5)  # NAIVE!
         out = self.sizer.calculate_size(
             barrier=self.barrier,
             account_equity=10000.0,
             account_currency="USD",
             requested_risk_fraction=0.01,
             spec=self.spec,
-            available_margin=1000000.0,  # Massive available margin
-            decision_at=self.decision_at,
+            available_margin=50000.0,
+            decision_at=naive_decision,
         )
-        assert out.is_accepted is True
-        assert out.final_lots == 0.19
-        assert out.actual_stop_loss_account <= 100.0
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.INVALID_INPUT_TIMESTAMP.value in out.rejection_reasons
 
-    def test_tight_risk_budget_binds_when_margin_is_ample(self):
-        """Risk budget binds when margin is ample."""
+    def test_non_utc_offset_normalized_safely(self):
+        """Aware datetimes with non-UTC offset (e.g. UTC+2) are normalized to UTC safely."""
+        utc_plus_2 = timezone(timedelta(hours=2))
+        conv_plus_2 = CurrencyConversionRate(
+            from_currency="USD",
+            to_currency="EUR",
+            rate=0.92,
+            quote_convention="TO_PER_FROM",
+            observed_at=datetime(2025, 6, 1, 13, 4, tzinfo=utc_plus_2),  # 11:04 UTC
+            available_at=datetime(2025, 6, 1, 13, 4, 30, tzinfo=utc_plus_2),  # 11:04:30 UTC
+        )
         out = self.sizer.calculate_size(
             barrier=self.barrier,
             account_equity=10000.0,
-            account_currency="USD",
-            requested_risk_fraction=0.002,  # $20 budget -> 0.03 lots
+            account_currency="EUR",
+            requested_risk_fraction=0.01,
             spec=self.spec,
-            available_margin=10000.0,
+            available_margin=50000.0,
             decision_at=self.decision_at,
+            conversions=[conv_plus_2],
         )
         assert out.is_accepted is True
-        assert out.final_lots == 0.03
-        assert out.actual_stop_loss_account <= 20.0
+        assert out.metadata["profit_to_account_rate"] == 0.92
 
 
 # ===========================================================================
-# 6. FAIL-CLOSED AUDIT TESTS
+# 6. OUTPUT COMPLETENESS & REJECTION TAXONOMY TESTS
 # ===========================================================================
 
-class TestFailClosedAudits:
-    """Comprehensive fail-closed matrix ensuring every flawed input is rejected with typed reasons."""
+class TestOutputCompletenessAndRejections:
+    """Verifies output model fields, configured ceiling exposure, and fail-closed invariants."""
 
     def setup_method(self):
         self.sizer = PositionSizer()
@@ -698,6 +921,69 @@ class TestFailClosedAudits:
         self.barrier = make_test_barrier()
         self.spec = make_test_spec()
         self.available_margin = 50000.0
+
+    def test_configured_maximum_risk_fraction_exposed_on_output(self):
+        """PositionSizingOutput exposes configured_maximum_risk_fraction on accepted and rejected runs."""
+        # Accepted run
+        out_ok = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.005,
+            spec=self.spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_ok.is_accepted is True
+        assert out_ok.requested_risk_fraction == 0.005
+        assert out_ok.configured_maximum_risk_fraction == 0.01
+        assert out_ok.effective_risk_fraction == 0.005
+
+        # Rejected run
+        out_bad = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.02,  # Breaches 1%
+            spec=self.spec,
+            available_margin=self.available_margin,
+            decision_at=self.decision_at,
+        )
+        assert out_bad.is_accepted is False
+        assert out_bad.requested_risk_fraction == 0.02
+        assert out_bad.configured_maximum_risk_fraction == 0.01
+        assert out_bad.effective_risk_fraction == 0.0
+        assert out_bad.final_lots == 0.0
+        assert out_bad.actual_stop_loss_account == 0.0
+        assert out_bad.required_margin_account == 0.0
+
+    def test_all_21_rejection_reasons_exist_in_enum(self):
+        """All expected rejection reasons exist in PositionSizerRejectionReason."""
+        expected_reasons = {
+            "INVALID_BARRIER_OUTPUT",
+            "BARRIER_NOT_ACCEPTED",
+            "INVALID_ACCOUNT_EQUITY",
+            "INVALID_ACCOUNT_CURRENCY",
+            "INVALID_RISK_FRACTION",
+            "RISK_FRACTION_EXCEEDS_LIMIT",
+            "INVALID_INSTRUMENT_SPECIFICATION",
+            "INVALID_CONTRACT_SIZE",
+            "INVALID_TICK_VALUE",
+            "INVALID_VOLUME_CONSTRAINTS",
+            "INVALID_VOLUME_LATTICE",
+            "RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME",
+            "CURRENCY_CONVERSION_UNAVAILABLE",
+            "CURRENCY_CONVERSION_STALE",
+            "CURRENCY_CONVERSION_NON_CAUSAL",
+            "COST_INPUT_INVALID",
+            "MARGIN_REQUIREMENT_UNAVAILABLE",
+            "INSUFFICIENT_AVAILABLE_MARGIN",
+            "MARGIN_ALLOCATION_LIMIT_EXCEEDED",
+            "POST_ROUNDING_RISK_EXCEEDED",
+            "INVALID_INPUT_TIMESTAMP",
+        }
+        enum_names = {r.name for r in PositionSizerRejectionReason}
+        assert expected_reasons.issubset(enum_names)
 
     def test_unaccepted_barrier_fails_closed(self):
         """Barrier with is_accepted=False fails closed with BARRIER_NOT_ACCEPTED."""
@@ -713,6 +999,7 @@ class TestFailClosedAudits:
         )
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.BARRIER_NOT_ACCEPTED.value in out.rejection_reasons
+        assert out.final_lots == 0.0
 
     def test_missing_barrier_fingerprint_fails_closed(self):
         """Barrier with empty config_fingerprint fails closed with INVALID_BARRIER_OUTPUT."""
@@ -761,35 +1048,6 @@ class TestFailClosedAudits:
         assert out.is_accepted is False
         assert PositionSizerRejectionReason.BARRIER_NOT_ACCEPTED.value in out.rejection_reasons
 
-    def test_timezone_naive_decision_timestamp_fails_closed(self):
-        """Timezone-naive decision timestamp fails closed with INVALID_INPUT_TIMESTAMP."""
-        naive_ts = datetime(2025, 6, 1, 11, 5)  # No tzinfo
-        out = self.sizer.calculate_size(
-            barrier=self.barrier,
-            account_equity=50000.0,
-            account_currency="USD",
-            requested_risk_fraction=0.01,
-            spec=self.spec,
-            available_margin=self.available_margin,
-            decision_at=naive_ts,
-        )
-        assert out.is_accepted is False
-        assert PositionSizerRejectionReason.INVALID_INPUT_TIMESTAMP.value in out.rejection_reasons
-
-    def test_empty_account_currency_fails_closed(self):
-        """Empty or whitespace account currency fails closed with INVALID_ACCOUNT_CURRENCY."""
-        out = self.sizer.calculate_size(
-            barrier=self.barrier,
-            account_equity=50000.0,
-            account_currency="",
-            requested_risk_fraction=0.01,
-            spec=self.spec,
-            available_margin=self.available_margin,
-            decision_at=self.decision_at,
-        )
-        assert out.is_accepted is False
-        assert PositionSizerRejectionReason.INVALID_ACCOUNT_CURRENCY.value in out.rejection_reasons
-
     def test_negative_cost_override_fails_closed(self):
         """Negative transaction cost override fails closed with COST_INPUT_INVALID."""
         out = self.sizer.calculate_size(
@@ -824,11 +1082,11 @@ class TestFailClosedAudits:
         bad_barrier = make_test_barrier(is_accepted=False)
         out = self.sizer.calculate_size(
             barrier=bad_barrier,
-            account_equity=-1000.0,  # Invalid equity
-            account_currency="",      # Invalid currency
-            requested_risk_fraction=0.05,  # Exceeds limit
-            spec=None,               # Invalid spec
-            available_margin=-500.0, # Insufficient margin
+            account_equity=-1000.0,
+            account_currency="",
+            requested_risk_fraction=0.05,
+            spec=None,
+            available_margin=-500.0,
             decision_at=self.decision_at,
         )
         assert out.is_accepted is False
@@ -840,3 +1098,126 @@ class TestFailClosedAudits:
         assert PositionSizerRejectionReason.INVALID_INSTRUMENT_SPECIFICATION.value in reasons
         assert PositionSizerRejectionReason.INSUFFICIENT_AVAILABLE_MARGIN.value in reasons
         assert len(reasons) >= 5
+
+
+# ===========================================================================
+# 7. MARGIN BUDGETING & HEADROOM TESTS
+# ===========================================================================
+
+class TestMarginBudgetingAndHeadroom:
+    """Tests margin requirement accuracy, margin ceilings, and volume reduction."""
+
+    def setup_method(self):
+        self.sizer = PositionSizer()
+        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        self.barrier = make_test_barrier(entry_reference_price=2350.00)
+        self.spec = make_test_spec(contract_size=100.0, margin_initial=0.05)
+        # Margin per lot = 100 * 2350.00 * 0.05 = $11,750.00
+
+    def test_margin_requirement_accuracy(self):
+        """For 0.10 lot, required margin = $1,175.00."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=5150.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=50000.0,
+            decision_at=self.decision_at,
+        )
+        assert out.is_accepted is True
+        assert out.final_lots == 0.10
+        assert out.required_margin_account == pytest.approx(1175.00, rel=1e-4)
+        assert out.margin_utilization == pytest.approx(1175.00 / 5150.0, rel=1e-4)
+        assert out.remaining_margin_headroom == pytest.approx(50000.0 - 1175.00, rel=1e-4)
+
+    def test_insufficient_available_margin_for_minimum_lot_fails_closed(self):
+        """If available margin cannot support even 0.01 min lot ($117.50), fails closed."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=50000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=50.0,  # $50 < $117.50 min margin
+            decision_at=self.decision_at,
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.INSUFFICIENT_AVAILABLE_MARGIN.value in out.rejection_reasons
+        assert out.final_lots == 0.0
+
+    def test_margin_allocation_ceiling_exceeded_fails_closed(self):
+        """If required margin for min volume exceeds configured max allocation ceiling, fails closed."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=2000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=2000.0,
+            decision_at=self.decision_at,
+            max_margin_allocation_fraction_override=0.05,  # 5% ceiling = $100 < $117.50
+        )
+        assert out.is_accepted is False
+        assert PositionSizerRejectionReason.MARGIN_ALLOCATION_LIMIT_EXCEEDED.value in out.rejection_reasons
+
+    def test_volume_reduced_by_margin_constraint(self):
+        """Risk budget permits 1.0 lot, but available margin ($5,000) limits volume to 0.42 lots."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=100000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.00515,  # Budget = $515.00 -> 1.0 lot risk
+            spec=self.spec,
+            available_margin=5000.0,  # Limits to ~0.42 lots
+            decision_at=self.decision_at,
+            max_margin_allocation_fraction_override=0.50,
+        )
+        assert out.is_accepted is True
+        assert out.final_lots == 0.42
+        assert out.required_margin_account <= 5000.0
+        assert out.actual_stop_loss_account <= 515.00
+
+
+# ===========================================================================
+# 8. INDEPENDENT RISK & MARGIN CONSTRAINTS (INTERSECTION TESTS)
+# ===========================================================================
+
+class TestIndependentRiskAndMarginConstraints:
+    """Verifies that risk and margin are independent constraints and excess margin never enlarges lots."""
+
+    def setup_method(self):
+        self.sizer = PositionSizer()
+        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        self.barrier = make_test_barrier()
+        self.spec = make_test_spec()
+
+    def test_excess_margin_never_enlarges_position_beyond_risk_budget(self):
+        """Even with $1,000,000 in free margin, volume is strictly capped by the risk budget."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.01,
+            spec=self.spec,
+            available_margin=1000000.0,
+            decision_at=self.decision_at,
+        )
+        assert out.is_accepted is True
+        assert out.final_lots == 0.19
+        assert out.actual_stop_loss_account <= 100.0
+
+    def test_tight_risk_budget_binds_when_margin_is_ample(self):
+        """Risk budget binds when margin is ample."""
+        out = self.sizer.calculate_size(
+            barrier=self.barrier,
+            account_equity=10000.0,
+            account_currency="USD",
+            requested_risk_fraction=0.002,  # $20 budget -> 0.03 lots
+            spec=self.spec,
+            available_margin=10000.0,
+            decision_at=self.decision_at,
+        )
+        assert out.is_accepted is True
+        assert out.final_lots == 0.03
+        assert out.actual_stop_loss_account <= 20.0

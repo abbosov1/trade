@@ -1,6 +1,17 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any, Dict, Optional, Tuple
+
+
+class VolumeLatticeConvention(str, Enum):
+    """
+    Volume lattice conventions supported for broker order placement.
+    ZERO_ORIGIN: Legal volumes satisfy volume = n * volume_step with volume_min <= volume <= volume_max.
+    MIN_ORIGIN: Legal volumes satisfy volume = volume_min + n * volume_step with volume <= volume_max.
+    """
+    ZERO_ORIGIN = "ZERO_ORIGIN"
+    MIN_ORIGIN = "MIN_ORIGIN"
 
 
 @dataclass
@@ -44,6 +55,7 @@ class BrokerInstrumentSpecification:
     # Trading Status
     trade_mode: int                 # 0=disabled, 1=close_only, 2=full_access
     is_trading_allowed: bool = True
+    volume_step_lattice: Optional[str] = None  # Explicit lattice convention (ZERO_ORIGIN or MIN_ORIGIN)
     
     # Optional presentation pip size (derived from point or broker convention)
     @property
@@ -115,7 +127,8 @@ class BrokerInstrumentSpecification:
             "swap_long": self.swap_long,
             "swap_short": self.swap_short,
             "trade_mode": self.trade_mode,
-            "is_trading_allowed": self.is_trading_allowed
+            "is_trading_allowed": self.is_trading_allowed,
+            "volume_step_lattice": self.volume_step_lattice
         }
 
     @classmethod
@@ -150,5 +163,6 @@ class BrokerInstrumentSpecification:
             swap_mode=int(data.get("swap_mode", 1)),
             swap_rollover3days=int(data.get("swap_rollover3days", 3)),
             trade_mode=int(data.get("trade_mode", 2)),
-            is_trading_allowed=bool(data.get("is_trading_allowed", True))
+            is_trading_allowed=bool(data.get("is_trading_allowed", True)),
+            volume_step_lattice=data.get("volume_step_lattice")
         )
