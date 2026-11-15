@@ -16,7 +16,7 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. 121 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md`. Phase 5 Next. |
+| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5.2 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. Remediated in Step 5.2 with deterministic calibrated loader and direction-specific counterfactual M1 quote replay. 133 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (v2.0). Phase 5 Next. |
 | **Phase 5** | Signal & Risk Engine | **NEXT (Ready to Start)** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
@@ -25,7 +25,37 @@
 
 ---
 
-## Phase 4 Step 5: Institutional Realistic Backtester & Strategy Evaluation (PHASE 4 COMPLETE)
+## Phase 4 Step 5.2: Backtester Remediation, Counterfactual Execution Replay & Final Strategy Evaluation (PHASE 4 COMPLETE)
+
+### 1. Remediated Execution Engine & Methodological Hardening
+- **Deterministic Calibrated Prediction Loading**: Replaced silent raw fallback with `load_walk_forward_predictions`, ingesting true forward-chained temperature-scaled calibrated probabilities from `data/predictions/walk_forward/calibrated/{model_id}/oof_predictions_calibrated_pooled.parquet`. Verified 1-to-1 match check and hard failure on missing predictions or duplicate keys.
+- **Direction-Specific Counterfactual M1 Quote-Bar Replay**: Completely decoupled execution simulation from target labels. `simulate_counterfactual_trade` executes causal M1 quote replay using Dukascopy bid/ask M1 bars strictly $< 2026-01-01$ UTC (`data/parquet/XAUUSD/XAUUSD_M1.parquet`). Long entries enter at Ask and exit at Bid; Short entries enter at Bid and exit at Ask. Intrabar collisions where both TP and SL are touched within the same M1 bar are strictly resolved to adverse Stop-Loss first. Weekend/session gaps $>15$ minutes trigger immediate gap exit at the prior close.
+- **Continuous Cross-Fold Position Locking**: Positions initiated near fold transitions remain locked across fold boundaries until natural M1 exit, eliminating artificial boundary resets.
+- **DST-Aware Rollover Break Exclusion**: Filtered the daily 17:00–18:00 America/New_York rollover break dynamically adapting between EDT (21:00-22:00 UTC) and EST (22:00-23:00 UTC).
+- **Disjoint Cost Sensitivity Framework**: Separated friction analysis into (1) Fixed-trade-set sensitivity (identical trades across scenarios, isolating friction drag) and (2) Scenario-aware gating sensitivity (EV hurdle incorporates scenario friction).
+
+### 2. Remediated Strategy Performance Findings (2024–2025 Walk-Forward Out-of-Fold, Conservative Friction: $0.15/oz)
+- **LightGBM Multi-Class Candidate (Calibrated)**: 504 trades (251 Long / 253 Short); 36.51% win rate; Profit Factor 0.78; Net Loss -$371.19; Max DD $442.26 (0.44%); Sharpe -1.67; Sortino -2.53.
+- **LightGBM Multi-Class Candidate (Raw)**: 832 trades (446 Long / 386 Short); 34.74% win rate; Profit Factor 0.74; Net Loss -$792.84; Max DD $865.34 (0.86%); Sharpe -2.67; Sortino -3.94.
+- **Operational Value of Calibration**: Temperature scaling eliminated 328 low-conviction trades, reduced net loss by 53.2% (-$371.19 vs -$792.84), improved win rate (+1.77%), and nearly halved max drawdown (0.44% vs 0.86%).
+- **Multinomial Logistic Regression (Calibrated)**: 814 trades (407 Long / 407 Short); 35.75% win rate; Profit Factor 0.92; Net Loss -$254.00; Max DD $451.83 (0.45%); Sharpe -0.72.
+- **Prior Dummy Baseline**: 0 trades executed ($0.00 Net PnL).
+- **Fixed-Trade-Set Friction Drag (LightGBM Calibrated, 504 Trades)**:
+  - Zero Cost (Spread Only): Net -$295.60 | PF 0.82 | Friction $0.00
+  - Baseline ECN ($0.085/oz): Net -$338.55 | PF 0.80 | Friction $42.84
+  - Conservative Spot Gold ($0.150/oz): Net -$371.20 | PF 0.78 | Friction $75.60
+  - Stress Test Extreme ($0.320/oz): Net -$456.88 | PF 0.74 | Friction $161.28
+
+### 3. Deliverables & Preservation
+- **Version 2.0 Reports**: Published at `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v2.md` and `reports/backtest/phase4_strategy_evaluation_v2.json`.
+- **Historical v1 Preservation**: Historical Step 5 reports (`XAUUSD_PHASE4_STRATEGY_REPORT.md` and `phase4_strategy_evaluation.json`) remain strictly untouched and preserved.
+- **Final Closeout Report**: Updated with Version 2.0 Addendum at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md`.
+- **Holdout Status**: 2026 sealed holdout remains 100% unaccessed and preserved.
+- **Test Suite Status**: 133 automated regression tests passing with 100% pass rate.
+
+---
+
+## Phase 4 Step 5: Institutional Realistic Backtester & Strategy Evaluation (SUPERSEDED BY STEP 5.2)
 
 ### 1. Realistic Execution Engine & Spread Accounting
 - **Executable Quote Simulation**: In all backtests, Long entries occur at Ask, Long exits at Bid; Short entries at Bid, Short exits at Ask. The bid-ask spread is natively reflected in price differences and is strictly **not double-subtracted**.

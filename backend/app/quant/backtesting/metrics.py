@@ -8,7 +8,7 @@ Computes comprehensive hedge-fund grade performance statistics:
 - Gross and Net Returns with exact friction accounting
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 import numpy as np
 
@@ -31,13 +31,15 @@ class PerformanceMetrics:
     max_drawdown_usd: float
     max_drawdown_pct: float
     max_drawdown_duration_bars: int
-    annualized_sharpe_ratio: float
-    annualized_sortino_ratio: float
-    calmar_ratio: float
-    market_exposure_pct: float
-    total_commission_usd: float
-    total_slippage_usd: float
-    total_friction_usd: float
+    max_drawdown_duration_trades: int = 0
+    annualized_sharpe_ratio: float = 0.0
+    annualized_sortino_ratio: float = 0.0
+    calmar_ratio: float = 0.0
+    market_exposure_pct: float = 0.0
+    total_commission_usd: float = 0.0
+    total_slippage_usd: float = 0.0
+    total_friction_usd: float = 0.0
+    exit_reason_counts: Dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -52,6 +54,7 @@ def calculate_performance_metrics(
     initial_capital: float = 100_000.0,
     annual_trading_days: int = 252,
     bars_per_day: int = 288,  # M5 bars per 24h
+    exit_reasons: Optional[List[str]] = None,
 ) -> PerformanceMetrics:
     """
     Calculate institutional performance and risk statistics from a sequence of trade returns.
@@ -65,6 +68,7 @@ def calculate_performance_metrics(
         initial_capital: Notional starting account capital in USD.
         annual_trading_days: Assumed trading days per calendar year (default 252).
         bars_per_day: Decision bars per day (288 for 5-minute bars).
+        exit_reasons: Optional list of trade exit reason strings.
     """
     N = len(net_pnls)
     if N == 0:
@@ -84,6 +88,7 @@ def calculate_performance_metrics(
             max_drawdown_usd=0.0,
             max_drawdown_pct=0.0,
             max_drawdown_duration_bars=0,
+            max_drawdown_duration_trades=0,
             annualized_sharpe_ratio=0.0,
             annualized_sortino_ratio=0.0,
             calmar_ratio=0.0,
@@ -91,6 +96,7 @@ def calculate_performance_metrics(
             total_commission_usd=0.0,
             total_slippage_usd=0.0,
             total_friction_usd=0.0,
+            exit_reason_counts={},
         )
 
     pnls = np.array(net_pnls, dtype=np.float64)
@@ -175,6 +181,12 @@ def calculate_performance_metrics(
     total_comm = float(np.sum(commissions)) if commissions else 0.0
     total_slip = float(np.sum(slippages)) if slippages else 0.0
 
+    # Calculate exit reason distribution
+    reason_counts: Dict[str, int] = {}
+    if exit_reasons:
+        for r in exit_reasons:
+            reason_counts[r] = reason_counts.get(r, 0) + 1
+
     return PerformanceMetrics(
         total_trades=N,
         winning_trades=n_wins,
@@ -191,6 +203,7 @@ def calculate_performance_metrics(
         max_drawdown_usd=round(max_dd_usd, 2),
         max_drawdown_pct=round(max_dd_pct, 2),
         max_drawdown_duration_bars=max_dd_duration,
+        max_drawdown_duration_trades=max_dd_duration,
         annualized_sharpe_ratio=round(sharpe, 4),
         annualized_sortino_ratio=round(sortino, 4),
         calmar_ratio=calmar,
@@ -198,4 +211,5 @@ def calculate_performance_metrics(
         total_commission_usd=round(total_comm, 2),
         total_slippage_usd=round(total_slip, 2),
         total_friction_usd=round(total_comm + total_slip, 2),
+        exit_reason_counts=reason_counts,
     )

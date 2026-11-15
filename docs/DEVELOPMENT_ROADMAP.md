@@ -82,16 +82,22 @@
 - [x] Production candidate: LightGBM Multi-Class GBDT Classifier ($P(\text{SELL}), P(\text{WAIT}), P(\text{BUY})$). (Step 4 COMPLETED)
 - [x] Probability calibration: Chronologically safe forward-chaining Multiclass Temperature Scaling. (Step 4 COMPLETED)
 - [x] Independent model audits, categorical vocabulary isolation verification, ECE reconciliation & research pipeline hardening (safe manifest defaults, explicit probability evaluator, per-class OvR reliability diagnostics, `ConvergenceStatus` enum, and final metric reconciliation). (Step 4.1, 4.2, 4.3 & 4.3.2 COMPLETED)
-- [x] Institutional Backtester with realistic execution (Step 5 COMPLETED):
+- [x] Institutional Backtester with realistic execution (Step 5 COMPLETED, superseded by Step 5.2):
   - Dynamic bid/ask spread deduction (embedded natively in executable Ask/Bid quotes without double subtraction).
   - Realistic slippage and commissions modeled independently via `ExecutionCostModel`.
   - Expected Value ($EV_{net}$) threshold gating and sequential single-position locking.
-- [x] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score, and cost sensitivity matrix across all 8 folds (`reports/backtest/`). (Step 5 COMPLETED)
+- [x] Step 5.1 Audit & Step 5.2 Backtester Remediation & Counterfactual Execution Replay (Step 5.2 COMPLETED):
+  - Deterministic calibrated prediction loading from pooled forward-chained parquet (`load_walk_forward_predictions`) with 1-to-1 match check and hard failure on missing artifacts.
+  - Causal counterfactual M1 quote-bar replay (`simulate_counterfactual_trade`) decoupling trade simulation from target label proxy columns.
+  - Continuous cross-fold position locking across walk-forward quarterly boundaries.
+  - US DST-aware rollover break filtering (17:00–18:00 America/New_York local time).
+  - Disjoint cost sensitivity analysis: fixed-trade-set sensitivity (pure friction drag) vs scenario-aware gating sensitivity.
+- [x] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score, and cost sensitivity matrix across all 8 folds (`reports/backtest/phase4_strategy_evaluation_v2.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v2.md`). (Step 5.2 COMPLETED)
 
 **Acceptance Criteria & Phase Status**:
-- Development out-of-fold walk-forward validation & backtesting: PASSED (141,551 bars, 8 quarters, full cost scenarios).
+- Development out-of-fold walk-forward validation & counterfactual backtesting: PASSED (141,551 bars, 8 quarters, full cost scenarios, 133 regression tests passing).
 - Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing to strictly maintain holdout secrecy.
-- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md`.
+- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 2.0).
 - Next: Phase 5 (Intelligent Signal & Risk Management Engine).
 
 ---

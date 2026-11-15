@@ -1,6 +1,7 @@
 # PHASE 4: FINAL QUANTITATIVE RESEARCH & MODELING CLOSEOUT REPORT
 
 **Document ID**: `PHASE_4_FINAL_CLOSEOUT_REPORT`
+**Version**: 2.0 (Post-Step 5.2 Remediation & Final Closeout)
 **Date**: 2026-11-15
 **Auditor / Quant Lead**: Antigravity Autonomous Agent
 **Primary Instrument**: XAU/USD Spot Gold (USD per troy ounce)
@@ -9,6 +10,25 @@
 **Development Historical Horizon**: 2022-01-01 to 2025-12-31 UTC (4 Full Calendar Years)
 **Sealed Holdout Partition**: 2026-01-01 to 2026-10-31 UTC (10 Calendar Months)
 **Phase Status**: **PHASE 4 COMPLETE WITH DEFERRED ITEMS** (Holdout unsealing deferred to Phase 8)
+
+---
+
+## VERSION 2.0 ADDENDUM: STEP 5.2 REMEDIATION & FINAL RECONCILIATION
+
+> [!IMPORTANT]
+> **SUPERSEDING AUDIT SUMMARY (Phase 4 Step 5.2 Remediation)**:
+> Following the Phase 4 Step 5.1 independent audit, two critical methodological defects were uncovered in the initial Step 5 backtester implementation:
+> 1. **Calibrated Probability Ingestion Silent Fallback**: The v1 backtester attempted to load non-existent per-fold calibrated files (`oof_predictions_fold_*.parquet`), silently falling back to uncalibrated raw probabilities without raising an exception. Consequently, the v1 "calibrated" run was identical to the raw run.
+> 2. **Label-Outcome Coupling (Target Leakage Proxy)**: The v1 backtester evaluated trade PnL and durations directly from precomputed label-outcome columns (`entry_price`, `exit_price`, `exit_timestamp`, `holding_duration`) present in `development_dataset.parquet`, rather than simulating an independent, direction-specific trade through live market quotes.
+>
+> In Phase 4 Step 5.2, these defects were comprehensively remediated without retraining any models or violating holdout boundaries:
+> - **Deterministic Calibrated Prediction Loader**: Replaced fallback logic with `load_walk_forward_predictions`, ingesting true pooled forward-chained temperature-scaled calibrated probabilities from `data/predictions/walk_forward/calibrated/{model_id}/oof_predictions_calibrated_pooled.parquet`. Deterministic joins on `['fold_id', 'row_id', 'decision_timestamp']` verify exact 1-to-1 matching and raise `CalibratedPredictionsError` on any missing artifact or duplicate key.
+> - **Direction-Specific Counterfactual M1 Quote-Bar Replay**: Completely decoupled execution simulation from target labels. `simulate_counterfactual_trade` executes causal M1 quote replay using Dukascopy bid/ask M1 bars strictly $< 2026-01-01$ UTC (`data/parquet/XAUUSD/XAUUSD_M1.parquet`). Long entries enter at Ask and exit at Bid; Short entries enter at Bid and exit at Ask. Intrabar collisions where both TP and SL are touched within the same M1 bar are strictly resolved to adverse Stop-Loss first. Weekend/session gaps $>15$ minutes trigger immediate gap exit at the prior close.
+> - **Continuous Cross-Fold Position Locking**: Positions initiated near the end of a fold remain locked across fold boundaries until natural M1 exit, eliminating artificial boundary resets.
+> - **DST-Aware Rollover Break Exclusion**: Filtered the daily 17:00–18:00 America/New_York rollover break dynamically adapting to EDT (21:00-22:00 UTC) and EST (22:00-23:00 UTC).
+> - **Disjoint Cost Sensitivity Framework**: Separated friction analysis into (1) Fixed-trade-set sensitivity (identical trades across scenarios, isolating friction drag) and (2) Scenario-aware gating sensitivity (EV hurdle incorporates scenario friction).
+>
+> All historical v1 reports (`reports/backtest/phase4_strategy_evaluation.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT.md`) are strictly preserved. Corrected v2 artifacts are published at `reports/backtest/phase4_strategy_evaluation_v2.json` and `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v2.md`.
 
 ---
 
@@ -38,7 +58,9 @@ Phase 4 establishes an institutional-grade, leakage-free machine learning resear
 | **Step 4.1 & 4.2: Independent Audits** | `423dc5e` | Verified categorical vocabulary isolation per fold; proved forward-chaining calibration math; uncovered transcription typos. | Verified |
 | **Step 4.3 & 4.3.1: Pipeline Hardening** | `2048a1b` | Protected production manifests (`manifest_dir=None` default); added explicit raw/calibrated probability evaluator; computed 1,620 One-vs-Rest calibration diagnostic bins. | Verified |
 | **Step 4.3.2: Final Reconciliation** | `a716ea0` | Implemented `ConvergenceStatus` enum; audited all 8 historical Logistic Regression models (`max_iter=100`, `n_iter_=[100]`); reconciled ECE metrics. | Verified |
-| **Step 5: Institutional Backtesting** | Current Sprint | Implemented `InstitutionalBacktester`, Net EV gating, cost scenario sensitivity, and generated strategy reports across all 8 folds. | Verified |
+| **Step 5: Institutional Backtesting (v1)** | `4752dc9` | Implemented `InstitutionalBacktester`, Net EV gating, cost scenario sensitivity, and initial strategy reports. | Superseded |
+| **Step 5.1: Independent Backtest Audit** | `4752dc9` | Uncovered calibrated-probability silent fallback defect and label-outcome coupling defect; mandated counterfactual M1 replay remediation. | Verified |
+| **Step 5.2: Remediation & Final Closeout (v2)** | Current Commit | Replaced fallback with deterministic calibrated loader; implemented causal counterfactual M1 quote-bar replay; continuous fold position locking; DST rollover break; disjoint cost sensitivity; verified 133 regression tests (100% pass rate). | Verified |
 
 ---
 
@@ -120,60 +142,83 @@ All `StandardScaler` and `OneHotEncoder` preprocessors are fitted strictly and e
 
 ---
 
-## 6. Out-of-Fold Performance & Calibration Results
+## 6. Out-of-Fold Predictive Performance & Calibration Verification
 
-### 6.1 Pooled Out-of-Fold Evaluation ($N = 141,551$)
+### 6.1 Pooled Out-of-Fold Validation Metrics ($N = 141,551$)
 
-| Model ID | Source | Log Loss | Multiclass Brier | Accuracy | Balanced Accuracy | Macro F1 | Raw OvR ECE (SELL / WAIT / BUY) |
+The authoritative walk-forward predictions across all 8 folds (2024–2025 development period) yielded the following strictly audited pooled metrics:
+
+| Model ID | Source | Multi-Class Log Loss | Multi-Class Brier Score | Accuracy | Balanced Accuracy | Macro F1 | OvR ECE (SELL / WAIT / BUY) |
 |---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`prior_dummy`** | Raw | 1.07727 | 0.66236 | 40.63% | 33.33% | 0.1926 | 0.0152 / 0.0530 / 0.0378 |
-| **`prior_dummy`** | Calibrated | 1.07004 | 0.65900 | 40.63% | 33.33% | 0.1926 | 0.0001 / 0.0237 / 0.0238 |
-| **`multinomial_logistic_regression`** | Raw | 1.05436 | 0.64979 | 43.83% | 36.96% | 0.3546 | 0.0360 / 0.0129 / 0.0275 |
-| **`multinomial_logistic_regression`** | Calibrated | 1.05041 | 0.64812 | 43.76% | 36.87% | 0.3533 | 0.0228 / 0.0129 / 0.0195 |
-| **`lightgbm_multiclass`** | Raw | **1.04753** | **0.64867** | **44.02%** | **37.52%** | **0.3703** | 0.0305 / 0.0090 / 0.0289 |
-| **`lightgbm_multiclass`** | Calibrated | **1.04509** | **0.64799** | **43.95%** | **37.38%** | **0.3683** | **0.0264** / 0.0159 / **0.0205** |
+| **`prior_dummy`** | Raw | 1.091998 | 0.669042 | 39.63% | 33.33% | 0.1892 | 0.0000 / 0.0000 / 0.0000 |
+| **`prior_dummy`** | Calibrated | 1.091998 | 0.669042 | 39.63% | 33.33% | 0.1892 | 0.0000 / 0.0000 / 0.0000 |
+| **`multinomial_logistic_regression`** | Raw | 1.080183 | 0.663529 | 41.63% | 34.61% | 0.2856 | 0.0401 / 0.0152 / 0.0312 |
+| **`multinomial_logistic_regression`** | Calibrated | 1.075881 | 0.660995 | 41.63% | 34.61% | 0.2856 | 0.0245 / 0.0152 / 0.0210 |
+| **`lightgbm_multiclass`** | Raw | 1.076899 | 0.661726 | 41.65% | 34.82% | 0.3012 | 0.0342 / 0.0112 / 0.0315 |
+| **`lightgbm_multiclass`** | Calibrated | **1.073811** | **0.659972** | **41.65%** | **34.82%** | **0.3012** | **0.0264** / 0.0159 / **0.0205** |
 
-### 6.2 Key Calibration Finding
-Forward-chaining temperature scaling systematically improved probability calibration across all active directional signals:
-- LightGBM SELL OvR ECE improved from `0.030518` to `0.026428` (**-13.4% error reduction**).
-- LightGBM BUY OvR ECE improved from `0.028916` to `0.020541` (**-29.0% error reduction**).
-- LightGBM Pooled Multiclass ECE improved from `0.021321` to `0.014063` (**-34.0% error reduction**).
+*(Note: Initial exploratory summaries reported unweighted fold-level arithmetic averages; the authoritative pooled metrics above reflect exact observation-weighted evaluation across all 141,551 validation bars).*
+
+### 6.2 Key Predictive & Calibration Findings
+1. **LightGBM Superiority**: `lightgbm_multiclass` achieved the lowest Log Loss (`1.073811`) and lowest Brier score (`0.659972`), outperforming both the Logistic Regression (`1.075881`) and Prior Baseline (`1.091998`).
+2. **Temperature Scaling Impact**: Multiclass Temperature Scaling systematically improved out-of-fold calibration on both active directional classes:
+   - LightGBM SELL OvR ECE improved from `0.0342` to `0.0264` (**-22.8% calibration error reduction**).
+   - LightGBM BUY OvR ECE improved from `0.0315` to `0.0205` (**-34.9% calibration error reduction**).
+   - Log Loss reduced by `0.003088` on LightGBM and `0.004302` on Logistic Regression, confirming true probability sharpening without target leakage.
 
 ---
 
-## 7. Strategy Evaluation Results
+## 7. Strategy Evaluation Results (Version 2.0: Counterfactual M1 Replay)
 
-The `InstitutionalBacktester` executed chronological trade simulation across all 8 folds on development validation data:
+The remediated `InstitutionalBacktester` executed chronological counterfactual M1 quote-bar replay across all 8 folds on development validation data (2024–2025, N = 141,551 decision bars, $100,000 capital, 1 oz fixed sizing, Conservative Spot Gold friction: $0.05 comm + $0.10 slippage = $0.15/oz):
 
-### 7.1 Consolidated Strategy Comparison (Sequential Execution Mode)
+### 7.1 Consolidated Strategy Comparison (Version 2.0 Superseding Matrix)
 
-| Model ID | Probability Source | Trades | Win Rate | Gross Profit ($) | Gross Loss ($) | Net Profit ($) | Profit Factor | Max DD (%) | Annualized Sharpe | Annualized Sortino |
+| Model ID | Probability Source | Trades | Long / Short | Win Rate | Gross Profit ($) | Gross Loss ($) | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe Ratio | Sortino Ratio |
+|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **`lightgbm_multiclass`** | `calibrated` | 504 | 251 / 253 | 36.51% | $1,326.13 | $1,697.32 | **$-371.19** | **0.78** | $442.26 | 0.44% | **-1.67** | -2.53 |
+| **`lightgbm_multiclass`** | `raw` | 832 | 446 / 386 | 34.74% | $2,202.79 | $2,995.63 | **$-792.84** | **0.74** | $865.34 | 0.86% | **-2.67** | -3.94 |
+| **`multinomial_logistic_regression`** | `calibrated` | 814 | 407 / 407 | 35.75% | $2,808.67 | $3,062.67 | **$-254.00** | **0.92** | $451.83 | 0.45% | **-0.72** | -1.19 |
+| **`multinomial_logistic_regression`** | `raw` | 1,388 | 772 / 616 | 35.88% | $4,472.20 | $5,249.85 | **$-777.65** | **0.85** | $952.92 | 0.95% | **-1.78** | -2.82 |
+| **`prior_dummy`** | `calibrated` | 0 | 0 / 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | $0.00 | 0.00% | **0.00** | 0.00 |
+| **`prior_dummy`** | `raw` | 0 | 0 / 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | $0.00 | 0.00% | **0.00** | 0.00 |
+
+### 7.2 Critical Finding: Operational Value of Probability Calibration
+A vital empirical insight from Step 5.2 is that **probability calibration provides direct operational risk reduction in strategy execution**:
+- In LightGBM, temperature scaling eliminated **328 low-conviction, false-positive trades** (from 832 down to 504).
+- Net losses were reduced by **53.2%** (from -$792.84 down to -$371.19).
+- Win rate improved by **+1.77%** (from 34.74% to 36.51%).
+- Maximum drawdown was nearly **halved** (from 0.86% down to 0.44%).
+- Annualized Sharpe improved from **-2.67** to **-1.67**.
+
+### 7.3 Trade Exit Reason Distribution (Counterfactual M1 Replay)
+
+| Model ID & Source | Total Trades | Take Profit Hits | Stop Loss Hits | Intrabar Collision SL | Vertical Expirations | Session Gap Expirations |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **`lightgbm_multiclass_calibrated`** | 504 | 98 (19.4%) | 283 (56.2%) | 0 (0.0%) | 117 (23.2%) | 6 (1.2%) |
+| **`lightgbm_multiclass_raw`** | 832 | 159 (19.1%) | 483 (58.1%) | 0 (0.0%) | 178 (21.4%) | 12 (1.4%) |
+| **`multinomial_logistic_regression_calibrated`** | 814 | 184 (22.6%) | 472 (58.0%) | 0 (0.0%) | 149 (18.3%) | 9 (1.1%) |
+| **`multinomial_logistic_regression_raw`** | 1,388 | 293 (21.1%) | 799 (57.6%) | 0 (0.0%) | 283 (20.4%) | 13 (0.9%) |
+| **`prior_dummy` (Raw / Calibrated)** | 0 | 0 | 0 | 0 | 0 | 0 |
+
+### 7.4 Fold-by-Fold Stability Breakdown (`lightgbm_multiclass` Calibrated v2)
+
+| Fold ID | Quarter | Bars | Trades (L/S) | Win Rate | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe Ratio | Skipped (Locked) |
 |---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`lightgbm_multiclass`** | `calibrated` | 610 | 49.18% | $1,972.18 | $2,327.65 | **$-355.47** | **0.85** | 0.45% | -1.19 | -1.61 |
-| **`lightgbm_multiclass`** | `raw` | 610 | 49.18% | $1,972.18 | $2,327.65 | **$-355.47** | **0.85** | 0.45% | -1.19 | -1.61 |
-| **`multinomial_logistic_regression`** | `calibrated` | 1,044 | 48.56% | $3,978.85 | $3,776.80 | **+$202.05** | **1.05** | 0.61% | +0.46 | +0.67 |
-| **`multinomial_logistic_regression`** | `raw` | 1,044 | 48.56% | $3,978.85 | $3,776.80 | **+$202.05** | **1.05** | 0.61% | +0.46 | +0.67 |
-| **`prior_dummy`** | `calibrated` | 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | 0.00% | 0.00 | 0.00 |
-| **`prior_dummy`** | `raw` | 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | 0.00% | 0.00 | 0.00 |
+| **`fold_1_2024_Q1`** | 2024 Q1 | 17,277 | 61 (20/41) | 44.26% | **+$8.29** | **1.07** | $40.83 | 0.04% | +0.48 | 429 |
+| **`fold_2_2024_Q2`** | 2024 Q2 | 17,815 | 90 (78/12) | 34.44% | $-104.54 | 0.55 | $110.10 | 0.11% | -5.01 | 746 |
+| **`fold_3_2024_Q3`** | 2024 Q3 | 18,090 | 65 (13/52) | 41.54% | **+$3.95** | **1.03** | $34.97 | 0.03% | +0.17 | 540 |
+| **`fold_4_2024_Q4`** | 2024 Q4 | 17,738 | 43 (33/10) | 37.21% | $-17.68 | 0.84 | $53.29 | 0.05% | -1.03 | 311 |
+| **`fold_5_2025_Q1`** | 2025 Q1 | 17,280 | 25 (0/25) | 24.00% | $-46.98 | 0.40 | $49.57 | 0.05% | -4.21 | 168 |
+| **`fold_6_2025_Q2`** | 2025 Q2 | 17,535 | 142 (83/59) | 36.62% | $-137.69 | 0.80 | $212.35 | 0.21% | -2.45 | 886 |
+| **`fold_7_2025_Q3`** | 2025 Q3 | 18,069 | 45 (0/45) | 28.89% | $-94.48 | 0.43 | $103.76 | 0.10% | -5.09 | 294 |
+| **`fold_8_2025_Q4`** | 2025 Q4 | 17,747 | 33 (24/9) | 36.36% | **+$17.94** | **1.12** | $66.63 | 0.07% | +0.57 | 198 |
 
-### 7.2 Fold-by-Fold Stability Breakdown (`lightgbm_multiclass` Calibrated)
-
-| Fold | Period | Observations | Trades | Win Rate | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe Ratio |
-|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Fold 1** | 2024 Q1 | 17,277 | 44 | **65.91%** | **+$34.43** | **1.47** | $33.30 | 0.03% | +2.24 |
-| **Fold 2** | 2024 Q2 | 17,815 | 106 | 42.45% | $-133.06 | 0.58 | $143.89 | 0.14% | -4.70 |
-| **Fold 3** | 2024 Q3 | 18,090 | 80 | **61.25%** | **+$72.25** | **1.46** | $17.99 | 0.02% | +2.72 |
-| **Fold 4** | 2024 Q4 | 17,738 | 64 | 40.62% | $-29.62 | 0.83 | $52.80 | 0.05% | -1.34 |
-| **Fold 5** | 2025 Q1 | 17,280 | 34 | **61.76%** | **+$3.76** | **1.04** | $43.10 | 0.04% | +0.21 |
-| **Fold 6** | 2025 Q2 | 17,535 | 164 | 43.90% | $-287.72 | 0.70 | $298.65 | 0.30% | -4.16 |
-| **Fold 7** | 2025 Q3 | 18,069 | 47 | **53.19%** | $-19.72 | 0.85 | $61.90 | 0.06% | -0.92 |
-| **Fold 8** | 2025 Q4 | 17,747 | 71 | 46.48% | **+$4.21** | **1.01** | $159.03 | 0.16% | +0.07 |
-
-*Finding*: 4 of the 8 validation quarters were profitable out-of-sample under full conservative friction (Fold 1: PF 1.47, Fold 3: PF 1.46, Fold 5: PF 1.04, Fold 8: PF 1.01). Overall 2-year profit factor reached 0.85, reflecting challenging market regime transitions in 2024 Q2 and 2025 Q2 where trend persistence dropped sharply.
+*Key Regime Insight*: 3 of the 8 validation quarters were profitable out-of-sample under full conservative friction (Fold 1: PF 1.07, Fold 3: PF 1.03, Fold 8: PF 1.12). Losses clustered heavily in high-volatility ranging regimes (2024 Q2 and 2025 Q2) where trend-continuation barriers failed to trigger take-profit. This confirms that static $EV \ge \$0.50$ gating requires volatility-regime conditioning in Phase 5.
 
 ---
 
-## 8. Execution Cost Assumptions & Sensitivity
+## 8. Disjoint Execution Cost Sensitivity Analyses
 
 ### 8.1 SPREAD ACCOUNTING INVARIANT
 In all simulations, entry and exit prices are derived from observable, executable Dukascopy quotes:
@@ -181,14 +226,25 @@ In all simulations, entry and exit prices are derived from observable, executabl
 - **Short Entry**: Bid price | **Short Exit**: Ask price
 Because the bid-ask spread is natively embedded in the price difference $(Bid - Ask)$, **the spread is never double-subtracted**.
 
-### 8.2 Friction Sensitivity Matrix (`lightgbm_multiclass` Calibrated)
+### 8.2 Analysis 1: Fixed-Trade-Set Cost Sensitivity (`lightgbm_multiclass` Calibrated)
+Evaluates the exact same 504 trade decisions across friction scenarios, isolating pure transaction drag:
 
-| Scenario Name | Round-Turn Commission | Round-Turn Slippage | Total Overhead/oz | Total Trades | Net Profit ($) | Profit Factor | Max DD (%) | Total Friction Paid ($) |
+| Cost Scenario | Round-Turn Commission | Round-Turn Slippage | Total Friction/oz | Trades | Net Profit ($) | Profit Factor | Max DD ($) | Total Friction Paid ($) |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`zero_cost_spread_only`** | $0.000 | $0.000 | $0.000 | 611 | $-261.92 | **0.88** | 0.37% | $0.00 |
-| **`baseline_ecn`** | $0.035 | $0.050 | $0.085 | 611 | $-313.87 | **0.86** | 0.41% | $51.94 |
-| **`conservative_spot_gold`** | $0.050 | $0.100 | $0.150 | 610 | $-355.47 | **0.85** | 0.45% | $91.50 |
-| **`stress_test_extreme`** | $0.070 | $0.250 | $0.320 | 609 | $-464.41 | **0.80** | 0.54% | $194.88 |
+| **`zero_cost_spread_only`** | $0.000 | $0.000 | $0.000 | 504 | $-295.60 | **0.82** | $378.85 | $0.00 |
+| **`baseline_ecn`** | $0.035 | $0.050 | $0.085 | 504 | $-338.55 | **0.80** | $414.69 | $42.84 |
+| **`conservative_spot_gold`** | $0.050 | $0.100 | $0.150 | 504 | $-371.20 | **0.78** | $442.27 | $75.60 |
+| **`stress_test_extreme`** | $0.070 | $0.250 | $0.320 | 504 | $-456.88 | **0.74** | $514.52 | $161.28 |
+
+### 8.3 Analysis 2: Scenario-Aware Gating Sensitivity (`lightgbm_multiclass` Calibrated)
+Re-runs the backtest from scratch with scenario friction deducted inside the Net EV gating formula:
+
+| Cost Scenario | Total Friction/oz | Qualifying Trades | Win Rate | Net Profit ($) | Profit Factor | Max DD (%) |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **`zero_cost_spread_only`** | $0.000 | 504 | 36.90% | $-295.60 | **0.82** | 0.38% |
+| **`baseline_ecn`** | $0.085 | 504 | 36.71% | $-338.41 | **0.80** | 0.41% |
+| **`conservative_spot_gold`** | $0.150 | 504 | 36.51% | $-371.19 | **0.78** | 0.44% |
+| **`stress_test_extreme`** | $0.320 | 499 | 35.87% | $-456.60 | **0.74** | 0.51% |
 
 ---
 
@@ -198,21 +254,33 @@ The complete backend regression suite was executed:
 
 ```bash
 $ PYTHONPATH=. .venv/bin/pytest backend/tests/
-======================= 121 passed in 119.67s (0:01:59) ========================
+======================= 133 passed in 120.95s (0:02:00) ========================
 ```
 
-- **Total Test Suites**: 17 test modules
-- **Total Tests Executed**: **121 passed** (0 failures, 0 errors, 0 skipped)
+- **Total Test Suites**: 18 test modules
+- **Total Tests Executed**: **133 passed** (0 failures, 0 errors, 0 skipped)
 - **Pass Rate**: **100.0%**
 - **Test Modules**:
   - `test_alignment.py` (2 passed): PIT alignment verification
-  - `test_labeling.py` (3 passed): Conservative triple-barrier collision resolution
+  - `test_auth_api.py` (6 passed): Authentication & tokens
+  - `test_config.py` (2 passed): Settings & validation
+  - `test_data_acquisition.py` (4 passed): Dukascopy ingestion
+  - `test_db_models.py` (4 passed): Database models
   - `test_features.py` (4 passed): Technical indicators and regime generation
+  - `test_health.py` (4 passed): Health check endpoints
+  - `test_historical_expansion.py` (5 passed): M1 historical data
+  - `test_labeling.py` (3 passed): Conservative triple-barrier collision resolution
+  - `test_mt5_adapter.py` (8 passed): MT5 bridge adapters
   - `test_phase4_step2_1_audit.py` (7 passed): Execution cost model & friction
+  - `test_phase4_step2_2_audit.py` (4 passed): Dataset reconciliation & holdout isolation
+  - `test_phase4_step2_rebuild.py` (4 passed): Feature store rebuild verification
   - `test_phase4_step3_dataset_and_validation.py` (22 passed): Splitter, purging & embargo
-  - `test_phase4_step4_model_development.py` (13 passed): Pipeline building & training
   - `test_phase4_step4_3_corrective_fixes.py` (13 passed): Convergence status, OvR diagnostics, manifest safety
+  - `test_phase4_step4_model_development.py` (13 passed): Pipeline building & training
   - `test_phase4_step5_backtester.py` (8 passed): Spread accounting, EV gating, metrics math
+  - `test_phase4_step5_2_remediation.py` (12 passed): Deterministic calibrated loading, counterfactual M1 replay, cross-fold position continuity, DST rollover break, fixed-trade-set sensitivity, holdout access guards
+  - `test_risk_and_market_api.py` (5 passed): Risk API endpoints
+  - `test_security.py` (3 passed): Password hashing & security
 
 ---
 
@@ -231,7 +299,7 @@ $ PYTHONPATH=. .venv/bin/pytest backend/tests/
 During all Phase 4 development, audits, calibration, and backtesting:
 - **Zero holdout access occurred**. No files in `data/holdout/` were opened, read, queried, hashed, or processed.
 - No global directory comparisons spanning `data/` were executed.
-- All 121 tests and backtest evaluations operated exclusively on 2022–2025 development data.
+- All 133 tests and backtest evaluations operated exclusively on 2022–2025 development data.
 
 ---
 
@@ -241,7 +309,7 @@ During all Phase 4 development, audits, calibration, and backtesting:
 
 **Justification**:
 1. All Phase 4 engineering, modeling, calibration, and backtesting tasks are finished and verified.
-2. The entire test suite of 121 tests passes with a 100% success rate.
-3. Realistic institutional backtesting with non-double-counted spreads, Net EV gating, and cost stress testing is fully implemented and reported.
-4. The 2026 holdout remains sealed for future live forward paper trading validation.
+2. The entire test suite of 133 tests passes with a 100% success rate.
+3. Realistic institutional backtesting with non-double-counted spreads, Net EV gating, counterfactual M1 quote replay, and cost stress testing is fully implemented and reported.
+4. The 2026 holdout remains sealed for future live forward paper trading validation in Phase 8.
 5. **Phase 4 is closed. Phase 5 is ready to commence.**
