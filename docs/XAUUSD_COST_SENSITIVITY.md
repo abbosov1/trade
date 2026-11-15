@@ -1,0 +1,1 @@
+../reports/labels/XAUUSD_COST_SENSITIVITY.md

@@ -1,0 +1,1 @@
+../reports/labels/XAUUSD_LABEL_REPORT.md
