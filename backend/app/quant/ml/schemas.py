@@ -8,7 +8,7 @@ Enforces strict structural separation preventing future labels, barrier outcomes
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Sequence, Set, Tuple, List
+from typing import Sequence, Set, Tuple, List, Dict
 import pandas as pd
 
 
@@ -839,6 +839,16 @@ class TargetSchema:
 TARGET_SCHEMA = TargetSchema()
 TARGET_COLUMNS: Tuple[str, ...] = TARGET_SCHEMA.column_names
 TARGET_COLUMNS_SET: Set[str] = set(TARGET_COLUMNS)
+
+# Canonical class ordering and label mappings for 3-class triple barrier
+CLASS_ORDER_RAW: Tuple[int, ...] = (-1, 0, 1)
+CLASS_NAMES: Tuple[str, ...] = ("SELL", "WAIT", "BUY")
+RAW_TO_CLASS_NAME: Dict[int, str] = {-1: "SELL", 0: "WAIT", 1: "BUY"}
+CLASS_NAME_TO_RAW: Dict[str, int] = {"SELL": -1, "WAIT": 0, "BUY": 1}
+RAW_TO_INDEX: Dict[int, int] = {-1: 0, 0: 1, 1: 2}
+INDEX_TO_RAW: Dict[int, int] = {0: -1, 1: 0, 2: 1}
+INDEX_TO_CLASS_NAME: Dict[int, str] = {0: "SELL", 1: "WAIT", 2: "BUY"}
+PROBABILITY_COLUMNS: Tuple[str, ...] = ("prob_sell", "prob_wait", "prob_buy")
 
 # ---------------------------------------------------------
 # 5. METADATA SCHEMA SPECIFICATION

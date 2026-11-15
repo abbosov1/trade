@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 3.2 Completed: Fold Reconciliation, Warmup Integrity & Validation Population Audit)
-**Last Updated**: 2026-11-15T15:45:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 4 Completed: Controlled Model Development, Walk-Forward Evaluation & Calibration)
+**Last Updated**: 2026-11-15T17:45:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,56 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3.2 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1 & 3.2 Complete: Development dataset builder verified (273,713 usable rows, 376 causal features, 14 targets, 5 metadata cols, 395 total cols, SHA-256 `5c6584b5...`), warmup cutoff enforced (2022-02-16 08:00 UTC, 0 warmup in splits), exact arithmetic identity proven ($132,162 + 141,551 = 273,713$, 0 discrepancy), 100% of purged/gap observations restored across folds, holding duration feed gaps analyzed (99.31% exact match, 0.69% positive feed gaps), 87 automated tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2 & 4 Complete: Prior baseline, Multinomial Logistic Regression, and LightGBM Multi-Class GBDT trained across 8 expanding walk-forward folds ($N=141,551$ OOF validation observations). LightGBM achieves superior log loss (1.07381 vs 1.09200 prior), Brier score (0.64867 vs 0.66236 prior), and Macro F1 (0.3619 vs 0.1926 prior). Forward-chaining multiclass temperature scaling reduces calibration error (ECE) by 29.8% across Folds 2–8. 100 automated tests passing. Step 5 (Institutional Realistic Backtester) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 4 Verification: Controlled Model Training, Walk-Forward Evaluation & Calibration
+
+### 1. Controlled Model Development & 8-Fold Walk-Forward Training
+- **Dataset Partitioning**: 8 expanding walk-forward folds ($N=141,551$ validation observations, 2024Q1 to 2025Q4).
+- **Features Used**: Strictly restricted to 376 causal features from `FEATURE_ALLOWLIST` (368 numeric, 8 categorical).
+- **Zero Target Leakage**: Validated schema disjointness. No target, barrier outcome, future price, or event-end field entered feature matrices.
+- **Per-Fold Preprocessing Isolation**: `StandardScaler` and `OneHotEncoder` fit exclusively on training sets. Zero cross-fold contamination.
+- **Models Evaluated**:
+  1. `prior_dummy` (DummyClassifier strategy="prior"): Uninformed baseline.
+  2. `multinomial_logistic_regression` (StandardScaler + OneHotEncoder + L-BFGS): Linear baseline.
+  3. `lightgbm_multiclass` (LightGBM GBDT, 100 trees, 8 CPU threads, native categorical handling): Nonlinear production candidate.
+
+### 2. Pooled Out-of-Fold Evaluation Metrics ($N = 141,551$)
+- **Log Loss**:
+  - Prior Baseline: `1.09200`
+  - Logistic Regression: `1.07588` (-0.01612 vs prior)
+  - LightGBM Candidate: **`1.07381`** (-0.01819 vs prior, best overall)
+- **Multiclass Brier Score**:
+  - Prior Baseline: `0.66236`
+  - Logistic Regression: `0.64980` (-0.01256 vs prior)
+  - LightGBM Candidate: **`0.64867`** (-0.01369 vs prior, best overall)
+- **Macro F1 Score**:
+  - Prior Baseline: `0.1926`
+  - Logistic Regression: `0.3596`
+  - LightGBM Candidate: **`0.3619`** (best overall)
+- **Directional Support & Predictions**:
+  - LightGBM actively predicts all three classes with balanced coverage: SELL (28,385), WAIT (87,040), BUY (26,126).
+  - Outperformed prior baseline on **8 of 8 individual walk-forward folds**.
+
+### 3. Chronologically Safe Forward-Chaining Probability Calibration
+- **Protocol**: Calibrator for Fold $k$ is fit exclusively on prior out-of-fold validation predictions (Folds $1 \dots k-1$). Fold 1 left uncalibrated (0 prior OOF periods).
+- **Method**: Multiclass Temperature Scaling ($T > 0$) optimizing cross-entropy. Preserves argmax class ranking.
+- **Results on Folds 2–8 ($N = 124,274$)**:
+  - Raw Log Loss: `1.07877` $\to$ Calibrated Log Loss: **`1.07741`**
+  - Raw Brier Score: `0.65221` $\to$ Calibrated Brier Score: **`0.65144`**
+  - Expected Calibration Error (ECE): `0.02395` $\to$ **`0.01680`** (**29.8% reduction in calibration error**)
+  - Optimal temperatures $T \in [1.118, 1.229]$ stably correct tree overconfidence on 100% of forward folds.
+
+### 4. Automated Regression Test Suite
+- **100 tests passed in 159.43s (100% pass rate)**, including 13 dedicated Phase 4 Step 4 tests in [`test_phase4_step4_model_development.py`](file:///home/abbosov/work/trade/backend/tests/test_phase4_step4_model_development.py).
+- Detailed audit published at [`docs/PHASE_4_STEP_4_MODEL_DEVELOPMENT_AND_EVALUATION.md`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_4_MODEL_DEVELOPMENT_AND_EVALUATION.md).
 
 ---
 

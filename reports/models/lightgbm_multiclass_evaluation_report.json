@@ -1,0 +1,707 @@
+{
+  "model_id": "lightgbm_multiclass",
+  "pooled_oof_metrics": {
+    "evaluation_id": "lightgbm_multiclass_pooled_oof",
+    "fold_id": "pooled_oof",
+    "model_id": "lightgbm_multiclass",
+    "sample_count": 141551,
+    "log_loss": 1.073811,
+    "brier_score": 0.64867,
+    "accuracy": 0.413243,
+    "balanced_accuracy": 0.378513,
+    "macro_f1": 0.361941,
+    "per_class_metrics": {
+      "SELL": {
+        "class_name": "SELL",
+        "class_label": -1,
+        "support": 40166,
+        "precision": 0.318408,
+        "recall": 0.225016,
+        "f1": 0.263687,
+        "mean_predicted_prob": 0.305874,
+        "predicted_count": 28385,
+        "predicted_share": 0.200528
+      },
+      "WAIT": {
+        "class_name": "WAIT",
+        "class_label": 0,
+        "support": 57510,
+        "precision": 0.460731,
+        "recall": 0.697305,
+        "f1": 0.554853,
+        "mean_predicted_prob": 0.397611,
+        "predicted_count": 87040,
+        "predicted_share": 0.614902
+      },
+      "BUY": {
+        "class_name": "BUY",
+        "class_label": 1,
+        "support": 43875,
+        "precision": 0.358072,
+        "recall": 0.213219,
+        "f1": 0.267282,
+        "mean_predicted_prob": 0.296515,
+        "predicted_count": 26126,
+        "predicted_share": 0.18457
+      }
+    },
+    "confusion_matrix": [
+      [
+        9038,
+        22368,
+        8760
+      ],
+      [
+        9397,
+        40102,
+        8011
+      ],
+      [
+        9950,
+        24570,
+        9355
+      ]
+    ],
+    "confusion_matrix_labels": [
+      "SELL",
+      "WAIT",
+      "BUY"
+    ],
+    "predicted_distribution": {
+      "SELL": 28385,
+      "WAIT": 87040,
+      "BUY": 26126
+    },
+    "mean_predicted_probabilities": {
+      "SELL": 0.305874,
+      "WAIT": 0.397611,
+      "BUY": 0.296515
+    }
+  },
+  "fold_metrics": [
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_1_2024_Q1",
+      "fold_id": "fold_1_2024_Q1",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17277,
+      "log_loss": 1.038156,
+      "brier_score": 0.623208,
+      "accuracy": 0.471436,
+      "balanced_accuracy": 0.386656,
+      "macro_f1": 0.353172,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 4270,
+          "precision": 0.330815,
+          "recall": 0.246136,
+          "f1": 0.282261,
+          "mean_predicted_prob": 0.287547,
+          "predicted_count": 3177,
+          "predicted_share": 0.183886
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 8067,
+          "precision": 0.512554,
+          "recall": 0.824966,
+          "f1": 0.632274,
+          "mean_predicted_prob": 0.454979,
+          "predicted_count": 12984,
+          "predicted_share": 0.751519
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 4940,
+          "precision": 0.393369,
+          "recall": 0.088866,
+          "f1": 0.14498,
+          "mean_predicted_prob": 0.257474,
+          "predicted_count": 1116,
+          "predicted_share": 0.064595
+        }
+      },
+      "confusion_matrix": [
+        [
+          1051,
+          2879,
+          340
+        ],
+        [
+          1075,
+          6655,
+          337
+        ],
+        [
+          1051,
+          3450,
+          439
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 3177,
+        "WAIT": 12984,
+        "BUY": 1116
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.287547,
+        "WAIT": 0.454979,
+        "BUY": 0.257474
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_2_2024_Q2",
+      "fold_id": "fold_2_2024_Q2",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17815,
+      "log_loss": 1.075911,
+      "brier_score": 0.650256,
+      "accuracy": 0.413809,
+      "balanced_accuracy": 0.384147,
+      "macro_f1": 0.367681,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 5216,
+          "precision": 0.335813,
+          "recall": 0.173121,
+          "f1": 0.228463,
+          "mean_predicted_prob": 0.289747,
+          "predicted_count": 2689,
+          "predicted_share": 0.15094
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 7100,
+          "precision": 0.459509,
+          "recall": 0.676901,
+          "f1": 0.547412,
+          "mean_predicted_prob": 0.383518,
+          "predicted_count": 10459,
+          "predicted_share": 0.58709
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5499,
+          "precision": 0.356332,
+          "recall": 0.302419,
+          "f1": 0.327169,
+          "mean_predicted_prob": 0.326735,
+          "predicted_count": 4667,
+          "predicted_share": 0.26197
+        }
+      },
+      "confusion_matrix": [
+        [
+          903,
+          2731,
+          1582
+        ],
+        [
+          872,
+          4806,
+          1422
+        ],
+        [
+          914,
+          2922,
+          1663
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 2689,
+        "WAIT": 10459,
+        "BUY": 4667
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.289747,
+        "WAIT": 0.383518,
+        "BUY": 0.326735
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_3_2024_Q3",
+      "fold_id": "fold_3_2024_Q3",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 18090,
+      "log_loss": 1.072233,
+      "brier_score": 0.647505,
+      "accuracy": 0.416915,
+      "balanced_accuracy": 0.373918,
+      "macro_f1": 0.324661,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 4589,
+          "precision": 0.287006,
+          "recall": 0.29745,
+          "f1": 0.292135,
+          "mean_predicted_prob": 0.31757,
+          "predicted_count": 4756,
+          "predicted_share": 0.262908
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 7616,
+          "precision": 0.465937,
+          "recall": 0.766019,
+          "f1": 0.579431,
+          "mean_predicted_prob": 0.417431,
+          "predicted_count": 12521,
+          "predicted_share": 0.69215
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5885,
+          "precision": 0.421894,
+          "recall": 0.058284,
+          "f1": 0.102419,
+          "mean_predicted_prob": 0.264999,
+          "predicted_count": 813,
+          "predicted_share": 0.044942
+        }
+      },
+      "confusion_matrix": [
+        [
+          1365,
+          2980,
+          244
+        ],
+        [
+          1556,
+          5834,
+          226
+        ],
+        [
+          1835,
+          3707,
+          343
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 4756,
+        "WAIT": 12521,
+        "BUY": 813
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.31757,
+        "WAIT": 0.417431,
+        "BUY": 0.264999
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_4_2024_Q4",
+      "fold_id": "fold_4_2024_Q4",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17738,
+      "log_loss": 1.070291,
+      "brier_score": 0.646557,
+      "accuracy": 0.415887,
+      "balanced_accuracy": 0.369785,
+      "macro_f1": 0.34057,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 5152,
+          "precision": 0.350396,
+          "recall": 0.111607,
+          "f1": 0.169292,
+          "mean_predicted_prob": 0.278357,
+          "predicted_count": 1641,
+          "predicted_share": 0.092513
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 7383,
+          "precision": 0.457212,
+          "recall": 0.73886,
+          "f1": 0.564875,
+          "mean_predicted_prob": 0.40722,
+          "predicted_count": 11931,
+          "predicted_share": 0.672624
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5203,
+          "precision": 0.323332,
+          "recall": 0.258889,
+          "f1": 0.287544,
+          "mean_predicted_prob": 0.314423,
+          "predicted_count": 4166,
+          "predicted_share": 0.234863
+        }
+      },
+      "confusion_matrix": [
+        [
+          575,
+          3092,
+          1485
+        ],
+        [
+          594,
+          5455,
+          1334
+        ],
+        [
+          472,
+          3384,
+          1347
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 1641,
+        "WAIT": 11931,
+        "BUY": 4166
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.278357,
+        "WAIT": 0.40722,
+        "BUY": 0.314423
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_5_2025_Q1",
+      "fold_id": "fold_5_2025_Q1",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17280,
+      "log_loss": 1.06275,
+      "brier_score": 0.640214,
+      "accuracy": 0.431771,
+      "balanced_accuracy": 0.365738,
+      "macro_f1": 0.310373,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 4379,
+          "precision": 0.293095,
+          "recall": 0.265586,
+          "f1": 0.278663,
+          "mean_predicted_prob": 0.314669,
+          "predicted_count": 3968,
+          "predicted_share": 0.22963
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 7656,
+          "precision": 0.478928,
+          "recall": 0.80303,
+          "f1": 0.60001,
+          "mean_predicted_prob": 0.430252,
+          "predicted_count": 12837,
+          "predicted_share": 0.742882
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5245,
+          "precision": 0.315789,
+          "recall": 0.028599,
+          "f1": 0.052448,
+          "mean_predicted_prob": 0.255078,
+          "predicted_count": 475,
+          "predicted_share": 0.027488
+        }
+      },
+      "confusion_matrix": [
+        [
+          1163,
+          3045,
+          171
+        ],
+        [
+          1354,
+          6148,
+          154
+        ],
+        [
+          1451,
+          3644,
+          150
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 3968,
+        "WAIT": 12837,
+        "BUY": 475
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.314669,
+        "WAIT": 0.430252,
+        "BUY": 0.255078
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_6_2025_Q2",
+      "fold_id": "fold_6_2025_Q2",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17535,
+      "log_loss": 1.099518,
+      "brier_score": 0.666854,
+      "accuracy": 0.365498,
+      "balanced_accuracy": 0.361533,
+      "macro_f1": 0.359496,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 5533,
+          "precision": 0.319644,
+          "recall": 0.265859,
+          "f1": 0.290281,
+          "mean_predicted_prob": 0.325097,
+          "predicted_count": 4602,
+          "predicted_share": 0.262447
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 6380,
+          "precision": 0.41198,
+          "recall": 0.442006,
+          "f1": 0.426465,
+          "mean_predicted_prob": 0.340317,
+          "predicted_count": 6845,
+          "predicted_share": 0.390362
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5622,
+          "precision": 0.347898,
+          "recall": 0.376734,
+          "f1": 0.361742,
+          "mean_predicted_prob": 0.334586,
+          "predicted_count": 6088,
+          "predicted_share": 0.347191
+        }
+      },
+      "confusion_matrix": [
+        [
+          1471,
+          2083,
+          1979
+        ],
+        [
+          1569,
+          2820,
+          1991
+        ],
+        [
+          1562,
+          1942,
+          2118
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 4602,
+        "WAIT": 6845,
+        "BUY": 6088
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.325097,
+        "WAIT": 0.340317,
+        "BUY": 0.334586
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_7_2025_Q3",
+      "fold_id": "fold_7_2025_Q3",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 18069,
+      "log_loss": 1.077426,
+      "brier_score": 0.651081,
+      "accuracy": 0.416736,
+      "balanced_accuracy": 0.365788,
+      "macro_f1": 0.323971,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 5169,
+          "precision": 0.296146,
+          "recall": 0.239311,
+          "f1": 0.264712,
+          "mean_predicted_prob": 0.311449,
+          "predicted_count": 4177,
+          "predicted_share": 0.231169
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 7530,
+          "precision": 0.458411,
+          "recall": 0.780212,
+          "f1": 0.577509,
+          "mean_predicted_prob": 0.414677,
+          "predicted_count": 12816,
+          "predicted_share": 0.709281
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 5370,
+          "precision": 0.388476,
+          "recall": 0.07784,
+          "f1": 0.129693,
+          "mean_predicted_prob": 0.273874,
+          "predicted_count": 1076,
+          "predicted_share": 0.05955
+        }
+      },
+      "confusion_matrix": [
+        [
+          1237,
+          3563,
+          369
+        ],
+        [
+          1366,
+          5875,
+          289
+        ],
+        [
+          1574,
+          3378,
+          418
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 4177,
+        "WAIT": 12816,
+        "BUY": 1076
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.311449,
+        "WAIT": 0.414677,
+        "BUY": 0.273874
+      }
+    },
+    {
+      "evaluation_id": "lightgbm_multiclass_fold_8_2025_Q4",
+      "fold_id": "fold_8_2025_Q4",
+      "model_id": "lightgbm_multiclass",
+      "sample_count": 17747,
+      "log_loss": 1.093232,
+      "brier_score": 0.662975,
+      "accuracy": 0.375218,
+      "balanced_accuracy": 0.374111,
+      "macro_f1": 0.365162,
+      "per_class_metrics": {
+        "SELL": {
+          "class_name": "SELL",
+          "class_label": -1,
+          "support": 5858,
+          "precision": 0.377185,
+          "recall": 0.21731,
+          "f1": 0.27575,
+          "mean_predicted_prob": 0.322254,
+          "predicted_count": 3375,
+          "predicted_share": 0.190173
+        },
+        "WAIT": {
+          "class_name": "WAIT",
+          "class_label": 0,
+          "support": 5778,
+          "precision": 0.377464,
+          "recall": 0.434233,
+          "f1": 0.403863,
+          "mean_predicted_prob": 0.333552,
+          "predicted_count": 6647,
+          "predicted_share": 0.374542
+        },
+        "BUY": {
+          "class_name": "BUY",
+          "class_label": 1,
+          "support": 6111,
+          "precision": 0.372427,
+          "recall": 0.47079,
+          "f1": 0.415872,
+          "mean_predicted_prob": 0.344194,
+          "predicted_count": 7725,
+          "predicted_share": 0.435285
+        }
+      },
+      "confusion_matrix": [
+        [
+          1273,
+          1995,
+          2590
+        ],
+        [
+          1011,
+          2509,
+          2258
+        ],
+        [
+          1091,
+          2143,
+          2877
+        ]
+      ],
+      "confusion_matrix_labels": [
+        "SELL",
+        "WAIT",
+        "BUY"
+      ],
+      "predicted_distribution": {
+        "SELL": 3375,
+        "WAIT": 6647,
+        "BUY": 7725
+      },
+      "mean_predicted_probabilities": {
+        "SELL": 0.322254,
+        "WAIT": 0.333552,
+        "BUY": 0.344194
+      }
+    }
+  ]
+}

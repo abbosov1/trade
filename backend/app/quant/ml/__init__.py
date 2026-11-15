@@ -9,6 +9,14 @@ from backend.app.quant.ml.schemas import (
     CATEGORICAL_FEATURES,
     TARGET_SCHEMA,
     METADATA_SCHEMA,
+    CLASS_ORDER_RAW,
+    CLASS_NAMES,
+    RAW_TO_CLASS_NAME,
+    CLASS_NAME_TO_RAW,
+    RAW_TO_INDEX,
+    INDEX_TO_RAW,
+    INDEX_TO_CLASS_NAME,
+    PROBABILITY_COLUMNS,
     compute_schema_hash,
     validate_feature_columns,
     validate_target_columns,
@@ -23,6 +31,25 @@ from backend.app.quant.ml.walk_forward import (
     WalkForwardFold,
     WalkForwardManifest,
 )
+from backend.app.quant.ml.model_trainer import (
+    ModelConfig,
+    APPROVED_MODEL_CONFIGS,
+    FoldTrainingResult,
+    WalkForwardModelTrainer,
+    build_model_pipeline,
+)
+from backend.app.quant.ml.evaluator import (
+    ClassMetrics,
+    EvaluationMetrics,
+    WalkForwardEvaluator,
+    calculate_multiclass_brier_score,
+)
+from backend.app.quant.ml.calibrator import (
+    FoldCalibrationReport,
+    MulticlassTemperatureScaler,
+    ChronologicalWalkForwardCalibrator,
+    calculate_expected_calibration_error,
+)
 
 __all__ = [
     "FEATURE_ALLOWLIST",
@@ -30,6 +57,14 @@ __all__ = [
     "CATEGORICAL_FEATURES",
     "TARGET_SCHEMA",
     "METADATA_SCHEMA",
+    "CLASS_ORDER_RAW",
+    "CLASS_NAMES",
+    "RAW_TO_CLASS_NAME",
+    "CLASS_NAME_TO_RAW",
+    "RAW_TO_INDEX",
+    "INDEX_TO_RAW",
+    "INDEX_TO_CLASS_NAME",
+    "PROBABILITY_COLUMNS",
     "compute_schema_hash",
     "validate_feature_columns",
     "validate_target_columns",
@@ -39,4 +74,17 @@ __all__ = [
     "PurgedWalkForwardSplitter",
     "WalkForwardFold",
     "WalkForwardManifest",
+    "ModelConfig",
+    "APPROVED_MODEL_CONFIGS",
+    "FoldTrainingResult",
+    "WalkForwardModelTrainer",
+    "build_model_pipeline",
+    "ClassMetrics",
+    "EvaluationMetrics",
+    "WalkForwardEvaluator",
+    "calculate_multiclass_brier_score",
+    "FoldCalibrationReport",
+    "MulticlassTemperatureScaler",
+    "ChronologicalWalkForwardCalibrator",
+    "calculate_expected_calibration_error",
 ]
