@@ -2,7 +2,7 @@
 Feature and Target Schema Definitions for XAU/USD ML Pipeline.
 
 Implements strict causal feature allowlist and mutually exclusive target separation.
-Guarantees zero leakage of future labels, barrier outcomes, or trade returns into features.
+Enforces strict structural separation preventing future labels, barrier outcomes, or trade returns from entering feature sets.
 """
 
 import hashlib

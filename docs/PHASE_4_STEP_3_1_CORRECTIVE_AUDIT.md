@@ -15,7 +15,7 @@
 - **Baseline Checkpoint**: Phase 4 Step 3 implementation commit [`28bfe32`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_3_DATASET_AND_VALIDATION_AUDIT.md).
 - **Prior Checkpoint**: Phase 4 Step 2.2 commit [`890eef5`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_2_2_AUDIT.md).
 - **Working Tree**: Checked and verified. All modifications in Step 3.1 are strictly scoped to execution semantics, label availability timestamps, feature schema reconciliation, and walk-forward verification.
-- **Sealed Holdout Partition**: [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet) has an immutable SHA-256 checksum of `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. It remains untouched, uninspected, and physically quarantined.
+- **Sealed Holdout Partition**: [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet) has an immutable SHA-256 checksum of `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. Isolation is enforced via a separate filesystem directory (`data/holdout/`) and programmatic loader controls (`HoldoutAccessViolationError` and timestamp boundary enforcement). Raw file bytes were streamed strictly for cryptographic SHA-256 calculation; Parquet table structures, schemas, and columns were neither opened nor decoded; target and outcome data were never read, sliced, aggregated, or inspected.
 
 ---
 
@@ -119,13 +119,14 @@ In Marcos López de Prado's framework, cross-validation for overlapping financia
    - Any training observation whose label resolution ($t_{\text{label\_available\_at}}$) overlaps into the validation period ($[T_{\text{val\_start}}, T_{\text{val\_end}}]$) must be removed:
      $$\text{Purged Condition: } t_{\text{decision}} < T_{\text{val\_start}} \quad \text{AND} \quad t_{\text{label\_available\_at}} \ge T_{\text{val\_start}}$$
    - Because $t_{\text{label\_available\_at}} > t_{\text{event\_end}}$, filtering by $t_{\text{label\_available\_at}} \ge T_{\text{val\_start}}$ is strictly conservative and guarantees that no label outcome could be known at or after $T_{\text{val\_start}}$.
-2. **Pre-Validation Training Gap ($T_{\text{val\_start}} - \Delta t_{\text{gap}}$)**:
+2. **80-Minute Wall-Clock Pre-Validation Training Gap ($T_{\text{val\_start}} - \Delta t_{\text{gap}}$)**:
    - The maximum holding period of the triple-barrier labeling engine is $H_{\max} = 80\text{ minutes}$ (16 M5 bars).
    - Any trade entered at or after $T_{\text{val\_start}} - 80\text{ min}$ could have an event ending at or after $T_{\text{val\_start}}$.
-   - Therefore, the window $[T_{\text{val\_start}} - 80\text{ min}, T_{\text{val\_start}})$ defines the **Pre-Validation Training Gap**.
+   - Therefore, the window $[T_{\text{val\_start}} - 80\text{ min}, T_{\text{val\_start}})$ defines the **80-minute wall-clock pre-validation training gap**.
+   - This corresponds to 16 M5 intervals under continuous trading conditions, but is not a universal guarantee of 16 eligible observations when the market is closed or feed data is missing.
    - Training bars within this gap that were not already purged by an earlier barrier hit are quarantined.
-3. **Embargo (Post-Validation Autoregressive Buffer)**:
-   - In expanding-window walk-forward validation where validation is at the end of the timeline ($T_{\text{val\_start}} \to T_{\text{val\_end}}$), no training data exists after $T_{\text{val\_end}}$. Thus, post-validation embargo applies if training folds follow validation folds (e.g. K-fold CV). For expanding-window walk-forward validation, the pre-validation gap prevents future information from bleeding backwards.
+3. **Distinction from Post-Validation Embargo**:
+   - In expanding-window walk-forward validation where validation is terminal ($T_{\text{val\_start}} \to T_{\text{val\_end}}$), no training data exists after $T_{\text{val\_end}}$. For expanding-window walk-forward validation, the pre-validation gap prevents future information from bleeding backwards, rather than acting as a post-validation embargo.
 
 ---
 
@@ -136,18 +137,21 @@ Expanding window configuration:
 - Validation window: 3 months per fold (Q1 2024 through Q4 2025).
 - Holding duration: maximum 80 minutes (16 M5 bars).
 
-| Fold | Quarter | Train Decision Start | Train Decision End | Max Train Label Avail UTC | Val Decision Start | Val Decision End | Train Bars | Val Bars | Purged Bars | Gap Bars | Overlap Status |
+| Fold | Quarter | Train Decision Start | Train Decision End | Max Train Label Avail UTC | Val Decision Start | Val Decision End | Train Bars | Val Bars | Purged Bars | Gap Bars | Event Overlap Status |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Fold 1** | 2024-Q1 | 2022-02-16 08:00 | 2023-12-29 21:55 | **2023-12-29 21:59:00.100** | 2024-01-01 23:05 | 2024-03-31 23:55 | 132,162 | 17,277 | 0 | 0 | **ZERO LEAKAGE** |
-| **Fold 2** | 2024-Q2 | 2022-02-16 08:00 | 2024-03-31 22:35 | **2024-03-31 23:45:00.100** | 2024-04-01 00:00 | 2024-06-30 23:55 | 149,423 | 17,815 | 5 | 11 | **ZERO LEAKAGE** |
-| **Fold 3** | 2024-Q3 | 2022-02-16 08:00 | 2024-06-30 22:35 | **2024-06-30 23:56:00.100** | 2024-07-01 00:00 | 2024-09-30 23:55 | 167,238 | 18,090 | 11 | 5 | **ZERO LEAKAGE** |
-| **Fold 4** | 2024-Q4 | 2022-02-16 08:00 | 2024-09-30 22:35 | **2024-09-30 23:56:00.100** | 2024-10-01 00:00 | 2024-12-31 21:55 | 185,328 | 17,738 | 15 | 1 | **ZERO LEAKAGE** |
-| **Fold 5** | 2025-Q1 | 2022-02-16 08:00 | 2024-12-31 21:55 | **2024-12-31 21:59:00.100** | 2025-01-01 23:05 | 2025-03-31 23:55 | 203,082 | 17,280 | 0 | 0 | **ZERO LEAKAGE** |
-| **Fold 6** | 2025-Q2 | 2022-02-16 08:00 | 2025-03-31 22:35 | **2025-03-31 23:46:00.100** | 2025-04-01 00:00 | 2025-06-30 23:55 | 220,346 | 17,535 | 2 | 14 | **ZERO LEAKAGE** |
-| **Fold 7** | 2025-Q3 | 2022-02-16 08:00 | 2025-06-30 22:35 | **2025-06-30 22:52:00.100** | 2025-07-01 00:00 | 2025-09-30 23:55 | 237,881 | 18,069 | 13 | 3 | **ZERO LEAKAGE** |
-| **Fold 8** | 2025-Q4 | 2022-02-16 08:00 | 2025-09-30 22:35 | **2025-09-30 23:56:00.100** | 2025-10-01 00:00 | 2025-12-31 21:55 | 255,950 | 17,747 | 16 | 0 | **ZERO LEAKAGE** |
+| **Fold 1** | 2024-Q1 | 2022-02-16 08:00 | 2023-12-29 21:55 | **2023-12-29 21:59:00.100** | 2024-01-01 23:05 | 2024-03-31 23:55 | 132,162 | 17,277 | 0 | 0 | No Overlap Detected |
+| **Fold 2** | 2024-Q2 | 2022-02-16 08:00 | 2024-03-31 22:35 | **2024-03-31 23:45:00.100** | 2024-04-01 00:00 | 2024-06-30 23:55 | 149,423 | 17,815 | 5 | 11 | No Overlap Detected |
+| **Fold 3** | 2024-Q3 | 2022-02-16 08:00 | 2024-06-30 22:35 | **2024-06-30 23:56:00.100** | 2024-07-01 00:00 | 2024-09-30 23:55 | 167,238 | 18,090 | 11 | 5 | No Overlap Detected |
+| **Fold 4** | 2024-Q4 | 2022-02-16 08:00 | 2024-09-30 22:35 | **2024-09-30 23:56:00.100** | 2024-10-01 00:00 | 2024-12-31 21:55 | 185,328 | 17,738 | 15 | 1 | No Overlap Detected |
+| **Fold 5** | 2025-Q1 | 2022-02-16 08:00 | 2024-12-31 21:55 | **2024-12-31 21:59:00.100** | 2025-01-01 23:05 | 2025-03-31 23:55 | 203,082 | 17,280 | 0 | 0 | No Overlap Detected |
+| **Fold 6** | 2025-Q2 | 2022-02-16 08:00 | 2025-03-31 22:35 | **2025-03-31 23:46:00.100** | 2025-04-01 00:00 | 2025-06-30 23:55 | 220,346 | 17,535 | 2 | 14 | No Overlap Detected |
+| **Fold 7** | 2025-Q3 | 2022-02-16 08:00 | 2025-06-30 22:35 | **2025-06-30 22:52:00.100** | 2025-07-01 00:00 | 2025-09-30 23:55 | 237,881 | 18,069 | 13 | 3 | No Overlap Detected |
+| **Fold 8** | 2025-Q4 | 2022-02-16 08:00 | 2025-09-30 22:35 | **2025-09-30 23:56:00.100** | 2025-10-01 00:00 | 2025-12-31 21:55 | 255,950 | 17,747 | 16 | 0 | No Overlap Detected |
 
-### Leakage-Free Invariants Verified for All 8 Folds
+> [!NOTE]
+> **Event Separation Qualification**: No event overlap was detected under the documented event-end and label-availability timestamp model ($\max(t_{\text{label\_available\_at}}(\text{train})) < \min(t_{\text{decision}}(\text{val}))$).
+
+### Event Separation Invariants Verified Under Model for All 8 Folds
 1. $\max(t_{\text{label\_available\_at}}(\text{train})) < \min(t_{\text{decision\_timestamp}}(\text{val}))$: **True (100%)**
 2. $\max(t_{\text{event\_end\_timestamp}}(\text{train})) < \min(t_{\text{decision\_timestamp}}(\text{val}))$: **True (100%)**
 3. $\max(t_{\text{decision\_timestamp}}(\text{train})) < \min(t_{\text{decision\_timestamp}}(\text{val}))$: **True (100%)**
@@ -157,11 +161,12 @@ Expanding window configuration:
 
 ## 8. Holdout Integrity Verification
 
-The sealed holdout partition remains completely quarantined:
-- **File**: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`
-- **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`
+Holdout isolation is maintained through separate filesystem storage and programmatic loader controls:
+- **Filesystem Location**: [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet), isolated from training and feature search paths.
+- **Programmatic Controls**: `load_development_labeled_dataset()` enforces strict path guards and rejects any file path containing `data/holdout/` (raising `HoldoutAccessViolationError`) or decision timestamps $\ge 2026-01-01\text{ UTC}$ (raising `HoldoutTimestampLeakageError`).
+- **Cryptographic Verification**: Raw binary file bytes were streamed strictly for cryptographic SHA-256 calculation (`hashlib.sha256`). Parquet table structures, schemas, and columns were neither opened nor decoded. Target and outcome data were never read, sliced, aggregated, or inspected.
+- **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`.
 - **Integrity**: Exact match with Phase 4 Step 2.1 and Step 2.2 audit records.
-- **Access Control**: No holdout file was opened, read, sliced, or loaded during Step 3.1. All dataset building and split generation operated exclusively on `data/datasets/XAUUSD/development_dataset.parquet`.
 
 ---
 

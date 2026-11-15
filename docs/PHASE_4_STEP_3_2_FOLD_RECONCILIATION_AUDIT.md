@@ -17,7 +17,7 @@
   - Phase 4 Step 3: [`28bfe32`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_3_DATASET_AND_VALIDATION_AUDIT.md)
   - Phase 4 Step 2.2: [`890eef5`](file:///home/abbosov/work/trade/docs/PHASE_4_STEP_2_2_AUDIT.md)
 - **Working Tree**: Verified clean at start of Step 3.2 audit.
-- **Sealed Holdout Partition**: [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet) has an immutable SHA-256 checksum of `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. It remains untouched, uninspected, and physically quarantined.
+- **Sealed Holdout Partition**: [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet) has an immutable SHA-256 checksum of `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. Isolation is enforced via a separate filesystem directory (`data/holdout/`) and programmatic loader controls (`HoldoutAccessViolationError` and timestamp boundary enforcement). Raw file bytes were streamed strictly for cryptographic SHA-256 calculation; Parquet table structures, schemas, and columns were neither opened nor decoded; target and outcome data were never read, sliced, aggregated, or inspected.
 
 ---
 
@@ -103,16 +103,19 @@ $$\text{Raw Train Candidates}_{k+1} = \text{Raw Train Candidates}_k \cup \text{V
 Therefore:
 $$\text{Initial Train Count}_{k+1} = \text{Initial Train Count}_k + \text{Val Count}_k$$
 
-| Fold | Quarter | Initial Train | Purged Rows | Pre-Val Gap | Final Train | Validation | Max Train Label Avail UTC | Min Val Decision UTC | Overlap Status |
+| Fold | Quarter | Initial Train | Purged Rows | Pre-Val Gap | Final Train | Validation | Max Train Label Avail UTC | Min Val Decision UTC | Event Overlap Status |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Fold 1** | 2024Q1 | 132,162 | 0 | 0 | 132,162 | 17,277 | 2023-12-29 21:59:00.100 | 2024-01-01 23:05:00 | **ZERO LEAKAGE** |
-| **Fold 2** | 2024Q2 | 149,439 | 5 | 11 | 149,423 | 17,815 | 2024-03-31 23:45:00.100 | 2024-04-01 00:00:00 | **ZERO LEAKAGE** |
-| **Fold 3** | 2024Q3 | 167,254 | 11 | 5 | 167,238 | 18,090 | 2024-06-30 23:56:00.100 | 2024-07-01 00:00:00 | **ZERO LEAKAGE** |
-| **Fold 4** | 2024Q4 | 185,344 | 15 | 1 | 185,328 | 17,738 | 2024-09-30 23:56:00.100 | 2024-10-01 00:00:00 | **ZERO LEAKAGE** |
-| **Fold 5** | 2025Q1 | 203,082 | 0 | 0 | 203,082 | 17,280 | 2024-12-31 21:59:00.100 | 2025-01-01 23:05:00 | **ZERO LEAKAGE** |
-| **Fold 6** | 2025Q2 | 220,362 | 2 | 14 | 220,346 | 17,535 | 2025-03-31 23:46:00.100 | 2025-04-01 00:00:00 | **ZERO LEAKAGE** |
-| **Fold 7** | 2025Q3 | 237,897 | 13 | 3 | 237,881 | 18,069 | 2025-06-30 22:52:00.100 | 2025-07-01 00:00:00 | **ZERO LEAKAGE** |
-| **Fold 8** | 2025Q4 | 255,966 | 16 | 0 | 255,950 | 17,747 | 2025-09-30 23:56:00.100 | 2025-10-01 00:00:00 | **ZERO LEAKAGE** |
+| **Fold 1** | 2024Q1 | 132,162 | 0 | 0 | 132,162 | 17,277 | 2023-12-29 21:59:00.100 | 2024-01-01 23:05:00 | No Overlap Detected |
+| **Fold 2** | 2024Q2 | 149,439 | 5 | 11 | 149,423 | 17,815 | 2024-03-31 23:45:00.100 | 2024-04-01 00:00:00 | No Overlap Detected |
+| **Fold 3** | 2024Q3 | 167,254 | 11 | 5 | 167,238 | 18,090 | 2024-06-30 23:56:00.100 | 2024-07-01 00:00:00 | No Overlap Detected |
+| **Fold 4** | 2024Q4 | 185,344 | 15 | 1 | 185,328 | 17,738 | 2024-09-30 23:56:00.100 | 2024-10-01 00:00:00 | No Overlap Detected |
+| **Fold 5** | 2025Q1 | 203,082 | 0 | 0 | 203,082 | 17,280 | 2024-12-31 21:59:00.100 | 2025-01-01 23:05:00 | No Overlap Detected |
+| **Fold 6** | 2025Q2 | 220,362 | 2 | 14 | 220,346 | 17,535 | 2025-03-31 23:46:00.100 | 2025-04-01 00:00:00 | No Overlap Detected |
+| **Fold 7** | 2025Q3 | 237,897 | 13 | 3 | 237,881 | 18,069 | 2025-06-30 22:52:00.100 | 2025-07-01 00:00:00 | No Overlap Detected |
+| **Fold 8** | 2025Q4 | 255,966 | 16 | 0 | 255,950 | 17,747 | 2025-09-30 23:56:00.100 | 2025-10-01 00:00:00 | No Overlap Detected |
+
+> [!NOTE]
+> **Event Separation Qualification**: No event overlap was detected under the documented event-end and label-availability timestamp model ($\max(t_{\text{label\_available\_at}}(\text{train})) < \min(t_{\text{decision}}(\text{val}))$). This confirms structural mathematical consistency within the discrete historical observation framework, rather than an unconstrained guarantee of zero physical market latency in live execution.
 
 ### Transition Audit and Restoration Proof
 - **Fold 1 $\to$ Fold 2**:
@@ -180,28 +183,29 @@ What causes the mismatch in the remaining 0.69%?
 
 ---
 
-## 7. Verification of the 16-M5-Bar Pre-Validation Gap
+## 7. Verification of the 80-Minute Wall-Clock Pre-Validation Training Gap
 
 ### Selection Method
-The implementation defines the pre-validation gap via:
+The implementation defines the pre-validation training gap via:
 ```python
-embargo_start = val_start - self.embargo_timedelta  # 80 minutes
+embargo_start = val_start - self.embargo_timedelta  # 80 minutes wall-clock
 embargo_mask = raw_train_mask & (~purged_mask) & (t_decision >= embargo_start)
 ```
-- **Interval**: A wall-clock interval $[T_{\text{val\_start}} - 80\text{ minutes}, T_{\text{val\_start}})$.
-- **Continuous Trading Folds (Folds 2, 3, 4, 6, 7, 8)**:
-  - During continuous market hours, 80 minutes contains **exactly 16 eligible M5 bars** (`22:40, 22:45, ..., 23:55`).
-  - All 16 bars are quarantined from training.
-- **Weekend / Holiday Fold Boundaries (Fold 1 and Fold 5)**:
-  - Fold 1 (`val_start = 2024-01-01 00:00:00 UTC`): Market closed Friday `2023-12-29 21:55 UTC` and reopened Monday `2024-01-01 23:05 UTC`.
-  - The physical gap between the last training bar and the first validation bar was **3 days, 1 hour, 10 minutes** ($> 73\text{ hours}$).
-  - During the wall-clock window $[2023-12-31\ 22:40, 2024-01-01\ 00:00)$, zero bars exist.
-  - Fold 5 (`val_start = 2025-01-01 00:00:00 UTC`): Market closed Tuesday `2024-12-31 21:55 UTC` and reopened Wednesday `2025-01-01 23:05 UTC` (physical gap of $> 25\text{ hours}$). During the 80-minute window, zero bars exist.
+- **Definition**: The buffer is strictly an **80-minute wall-clock pre-validation training gap** ($[T_{\text{val\_start}} - 80\text{ minutes}, T_{\text{val\_start}})$).
+- **Continuous Trading Conditions (Folds 2, 3, 4, 6, 7, 8)**:
+  - During uninterrupted market operations, 80 wall-clock minutes corresponds to **exactly 16 eligible M5 intervals** (`22:40, 22:45, ..., 23:55`).
+  - All 16 observations are quarantined from model training.
+- **Weekend / Holiday Non-Trading Conditions (Fold 1 and Fold 5)**:
+  - The 80-minute window is a wall-clock construct, not a universal guarantee of 16 eligible bars when the exchange is closed.
+  - Fold 1 (`val_start = 2024-01-01 00:00:00 UTC`): Trading closed Friday `2023-12-29 21:55 UTC` and reopened Monday `2024-01-01 23:05 UTC`.
+  - The physical separation between the final training observation and the first validation observation was **3 days, 1 hour, 10 minutes** ($> 73\text{ hours}$). Zero trading bars occurred in $[2023-12-31\ 22:40, 2024-01-01\ 00:00)$.
+  - Fold 5 (`val_start = 2025-01-01 00:00:00 UTC`): Trading closed Tuesday `2024-12-31 21:55 UTC` and reopened Wednesday `2025-01-01 23:05 UTC` (physical separation $> 25\text{ hours}$). Zero trading bars occurred in the 80-minute wall-clock window.
 - **Single Primary Exclusion Reason**:
   - `EVENT_PURGED`: Sample has $t_{\text{label\_available\_at}} \ge T_{\text{val\_start}}$.
   - `PRE_VALIDATION_GAP`: Sample has $t_{\text{label\_available\_at}} < T_{\text{val\_start}}$ but $t_{\text{decision}} \ge T_{\text{val\_start}} - 80\text{m}$.
   - Mutual exclusivity guaranteed: `purged_mask & embargo_mask == False` everywhere (zero double counting).
   - In continuous folds: $\text{purged\_count} + \text{embargoed\_count} \equiv 16\text{ bars}$.
+- **Distinction from Post-Validation Embargo**: This buffer operates strictly *prior* to validation to prevent pre-validation label overlap and serial correlation. In expanding-window walk-forward validation where validation is terminal, no post-validation training exists; thus, it is not a general post-validation embargo.
 
 ---
 
@@ -240,11 +244,15 @@ Across all 8 walk-forward folds:
 
 ## 10. Holdout Integrity Verification
 
-The sealed holdout partition remains completely quarantined:
-- **File**: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`
-- **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`
-- **Integrity**: Exact match with Phase 4 Step 2.1, 2.2, and 3.1 audit records.
-- **Zero Outcome Inspection**: Outcome and return columns remain uninspected.
+Holdout isolation is maintained through separate filesystem storage and programmatic loader controls:
+- **Filesystem Location**: The holdout dataset resides exclusively at [`data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`](file:///home/abbosov/work/trade/data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet), isolated from training and feature search paths.
+- **Programmatic Controls**: [`load_development_labeled_dataset()`](file:///home/abbosov/work/trade/backend/app/quant/data/training_loader.py#L38) enforces strict path guards and rejects any file path containing `data/holdout/` (raising `HoldoutAccessViolationError`) or decision timestamps $\ge 2026-01-01\text{ UTC}$ (raising `HoldoutTimestampLeakageError`).
+- **Cryptographic Verification**:
+  - Raw binary file bytes were streamed strictly for cryptographic SHA-256 calculation (`hashlib.sha256`).
+  - Parquet table structures, schemas, and columns were neither opened nor decoded.
+  - Target and outcome data were never read, sliced, aggregated, or inspected.
+  - Verified SHA-256 Checksum: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`.
+- **Integrity**: Exact match across Phase 4 Step 2.1, 2.2, 3, 3.1, and 3.2 audit records.
 
 ---
 
@@ -256,8 +264,14 @@ PYTHONPATH=. .venv/bin/pytest backend/tests/ -q
 ```
 
 ### Actual Test Suite Output
-- **87 passed in 184.22s (100% pass rate)**.
-- Dedicated Step 3 / 3.1 / 3.2 suite: 22 passed in 157.79s (`backend/tests/test_phase4_step3_dataset_and_validation.py`).
+```
+........................................................................ [ 82%]
+...............                                                          [100%]
+87 passed in 177.75s (0:02:57)
+```
+
+- **Dedicated Step 3 / 3.1 / 3.2 suite**: 22 passed in 156.91s ([`backend/tests/test_phase4_step3_dataset_and_validation.py`](file:///home/abbosov/work/trade/backend/tests/test_phase4_step3_dataset_and_validation.py)).
+- **All 87 platform tests passed (100% pass rate)**.
 
 ---
 
