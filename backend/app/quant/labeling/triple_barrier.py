@@ -104,6 +104,15 @@ class TripleBarrierLabeler:
                     "short_exit_price": np.nan,
                     "long_net_pnl": np.nan,
                     "short_net_pnl": np.nan,
+                    "long_net_pnl_ideal": np.nan,
+                    "short_net_pnl_ideal": np.nan,
+                    "label_ideal": 0,
+                    "long_net_pnl_baseline": np.nan,
+                    "short_net_pnl_baseline": np.nan,
+                    "label_baseline": 0,
+                    "long_net_pnl_stress": np.nan,
+                    "short_net_pnl_stress": np.nan,
+                    "label_stress": 0,
                     "label": 0,
                     "label_status": "WARMUP_OR_UNAVAILABLE" if is_warm else "ENTRY_UNAVAILABLE",
                     "barrier_hit": "NONE",
@@ -216,8 +225,26 @@ class TripleBarrierLabeler:
             long_net_pnl = self.cost_model.calculate_net_pnl("BUY", long_entry, long_exit_p)
             short_net_pnl = self.cost_model.calculate_net_pnl("SELL", short_entry, short_exit_p)
 
-            # Mutually Exclusive 3-Class Decision Policy
+            # Mutually Exclusive 3-Class Decision Policy Threshold
             threshold = self.config.net_profit_threshold_usd
+
+            # Experimental Cost Scenarios Sensitivity Calculation
+            cost_ideal = COST_SCENARIOS["zero_cost_ideal"]
+            cost_baseline = COST_SCENARIOS["baseline_ecn"]
+            cost_stress = COST_SCENARIOS["stress_test_extreme"]
+
+            long_pnl_ideal = cost_ideal.calculate_net_pnl("BUY", long_entry, long_exit_p)
+            short_pnl_ideal = cost_ideal.calculate_net_pnl("SELL", short_entry, short_exit_p)
+            label_ideal = 1 if (long_pnl_ideal > threshold and short_pnl_ideal <= threshold) else (-1 if (short_pnl_ideal > threshold and long_pnl_ideal <= threshold) else 0)
+
+            long_pnl_baseline = cost_baseline.calculate_net_pnl("BUY", long_entry, long_exit_p)
+            short_pnl_baseline = cost_baseline.calculate_net_pnl("SELL", short_entry, short_exit_p)
+            label_baseline = 1 if (long_pnl_baseline > threshold and short_pnl_baseline <= threshold) else (-1 if (short_pnl_baseline > threshold and long_pnl_baseline <= threshold) else 0)
+
+            long_pnl_stress = cost_stress.calculate_net_pnl("BUY", long_entry, long_exit_p)
+            short_pnl_stress = cost_stress.calculate_net_pnl("SELL", short_entry, short_exit_p)
+            label_stress = 1 if (long_pnl_stress > threshold and short_pnl_stress <= threshold) else (-1 if (short_pnl_stress > threshold and long_pnl_stress <= threshold) else 0)
+
             long_profitable = (long_net_pnl > threshold)
             short_profitable = (short_net_pnl > threshold)
 
@@ -264,6 +291,15 @@ class TripleBarrierLabeler:
                 "short_exit_price": round(short_exit_p, 3),
                 "long_net_pnl": long_net_pnl,
                 "short_net_pnl": short_net_pnl,
+                "long_net_pnl_ideal": long_pnl_ideal,
+                "short_net_pnl_ideal": short_pnl_ideal,
+                "label_ideal": label_ideal,
+                "long_net_pnl_baseline": long_pnl_baseline,
+                "short_net_pnl_baseline": short_pnl_baseline,
+                "label_baseline": label_baseline,
+                "long_net_pnl_stress": long_pnl_stress,
+                "short_net_pnl_stress": short_pnl_stress,
+                "label_stress": label_stress,
                 "label": label,
                 "label_status": label_status,
                 "barrier_hit": primary_hit,
@@ -278,4 +314,4 @@ class TripleBarrierLabeler:
             })
 
         df_labels = pd.DataFrame(records, index=df_features_m5.index)
-        return pd.concat([df_features_m5, df_labels.drop(columns=["decision_timestamp"])], axis=1)
+        return pd.concat([df_features_m5, df_labels], axis=1)

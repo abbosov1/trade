@@ -95,9 +95,13 @@ class FeaturePipeline:
         }
         df_m5_aligned = self.aligner.align(df_m5_feat, htf_data)
 
-        # Warm-up indicator
-        df_m5_aligned["is_warmup"] = 0
-        df_m5_aligned.loc[: self.warmup_bars - 1, "is_warmup"] = 1
+        # Causal Warm-up tagging based on longest indicator dependency (200 H4 bars)
+        if len(df_h4_feat) >= 200:
+            h4_warmup_cutoff = df_h4_feat["timestamp"].iloc[200]
+            df_m5_aligned["is_warmup"] = (df_m5_aligned["timestamp"] < h4_warmup_cutoff).astype(int)
+        else:
+            df_m5_aligned["is_warmup"] = 0
+            df_m5_aligned.loc[: self.warmup_bars - 1, "is_warmup"] = 1
 
         # Save final master dataset
         out_path = self._save_parquet(df_m5_aligned, "XAUUSD_M5_features.parquet")

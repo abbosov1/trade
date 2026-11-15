@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 1 Completed: Multi-Year Historical Data Expansion)
-**Last Updated**: 2026-11-15T04:53:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 2 Completed: Rebuild Feature & Triple-Barrier Datasets on Multi-Year Archive)
+**Last Updated**: 2026-11-15T05:10:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,63 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 1 Done)** | Step 1 Complete: 1,713,493 M1 bars (2022-01 to 2026-11 UTC) + 6,548,513 ticks across 5 regimes validated & consolidated. Step 2 (Feature/Label Rebuild) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2 Done)** | Step 1 Complete (1.71M M1 bars, 6.55M ticks); Step 2 Complete: 342,799 M5 features (380 cols), dynamic H4 warmup (8,891 quarantined, 333,908 usable with 0 nulls), triple-barrier labels, 4 cost scenarios, sealed 2026 holdout (SHA-256 verified). Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 2 Verification & Acceptance Audit
+
+### 1. Multi-Year Feature Store Rebuild
+- **Dataset Scope**: Full multi-year span (January 2022 through October 2026 UTC, 342,799 M5 candles).
+- **Feature Space**: 380 total columns (OHLCV, return lags, volatility estimators, Parkinson/Garman-Klass, Choppiness Index, session flags, LBMA fixing markers, 10 primary regimes, 9 boolean condition flags, MTF aligned indicators from M15, H1, H4).
+- **Dynamic H4 Warmup Quarantine**:
+  - Minimum lookback calculated dynamically from 200 completed H4 bars ($200 \times 4\text{ hours} = 800\text{ hours} \approx 33.3\text{ trading days}$).
+  - Warmup cutoff timestamp: `2022-02-16 08:00:00+00:00` (M5 bar 8,891).
+  - Quarantined warmup rows: **8,891 rows** (`is_warmup = 1`).
+  - Production usable rows: **333,908 rows** (`is_warmup = 0`).
+  - Missingness / NaN on usable rows: **EXACTLY 0 (0.00%)**.
+- **Archive Preservation**: Phase 3 Q2 2024 features and labels archived permanently in `data/archive/q2_2024/`.
+
+### 2. Triple-Barrier Labeling & Cost Sensitivity
+- **Path-Dependent Execution Simulation**: Evaluated on high-resolution M1 bid/ask quote paths.
+- **Parameters**: $TP = 2.2 \times ATR_{14}$, $SL = 1.2 \times ATR_{14}$, $H = 16$ M5 bars (80 minutes).
+- **Intrabar Collision Policy**: Simultaneous TP & SL hit inside the same 1-minute candle strictly resolves as Stop-Loss first (`SL_HIT`).
+- **Cost Scenarios Evaluated**:
+  1. `zero_cost_ideal`: $0.00 friction (theoretical upper bound).
+  2. `baseline_ecn`: Spread + $0.035 commission + $0.05 slippage ($0.085/oz overhead).
+  3. `conservative_spot_gold` (Primary): Spread + $0.05 commission + $0.10 slippage ($0.15/oz overhead).
+  4. `stress_test_extreme`: Spread + $0.07 commission + $0.25 slippage ($0.32/oz overhead).
+
+### 3. Dataset Partitioning & Final Sealed Holdout Protection
+- **Master Labeled Store**: `data/labels/XAUUSD/XAUUSD_M5_labeled.parquet` (342,799 rows, 309.8 MB).
+- **Development Partition (2022-01-01 to 2025-12-31 UTC)**:
+  - File: `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet` (283,676 rows, 273,713 usable post-warmup).
+  - Class Distribution (Conservative Friction):
+    - WAIT (0): 119,983 (43.83%)
+    - BUY (+1): 78,184 (28.56%)
+    - SELL (-1): 75,546 (27.60%)
+  - Barrier Hit Distribution: NO_EDGE 43.83%, UPPER_TAKE_PROFIT 39.66%, VERTICAL_EXPIRY 16.50%.
+- **Final Sealed Holdout Partition (2026-01-01 to 2026-10-31 UTC)**:
+  - File: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` (59,123 rows).
+  - **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`.
+  - **Integrity Status**: Strictly isolated, write-locked, outcome distributions uninspected.
+  - Policy: Unsealing forbidden until model architecture, feature allowlist, hyperparameters, probability calibrators, and decision thresholds are permanently committed.
+
+### 4. Published Reports
+- `reports/features/XAUUSD_FEATURE_REPORT.md`: Comprehensive 380-feature schema, warmup isolation, and summary distributions.
+- `reports/features/XAUUSD_FEATURE_CORRELATION.md`: Multicollinearity analysis, correlation matrix, and collinear cluster groupings.
+- `reports/features/XAUUSD_ALIGNMENT_AUDIT.md`: Causal point-in-time timestamp proof and forward-looking immunity audit.
+- `reports/labels/XAUUSD_LABEL_REPORT.md`: Development set barrier hit rates, return distributions, and holdout protection metadata.
+- `reports/labels/XAUUSD_COST_SENSITIVITY.md`: Detailed sensitivity transition analysis across four friction regimes.
+
+### 5. Automated Unit Tests
+- New Test Module: `backend/tests/test_phase4_step2_rebuild.py` (Feature dimensions, warmup zero-null invariants, label mutually exclusive coding, holdout file existence & SHA-256 verification).
+- Total Test Suite: **54 passed in 6.36s (100% pass rate)**.
 
 ---
 
