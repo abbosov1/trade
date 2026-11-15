@@ -21,6 +21,7 @@ from backend.app.quant.ml.evaluator import (
 )
 from backend.app.quant.ml.model_trainer import (
     APPROVED_MODEL_CONFIGS,
+    ConvergenceStatus,
     ModelConfig,
     WalkForwardModelTrainer,
 )
@@ -67,6 +68,19 @@ def synthetic_dev_df() -> pd.DataFrame:
             data[col] = 0
 
     return pd.DataFrame(data)
+
+
+class CustomEstimatorWithoutIterationMetadata:
+    """Estimator that lacks n_iter_ and best_iteration_ metadata."""
+    def __init__(self):
+        self.classes_ = np.array([-1, 0, 1])
+
+    def fit(self, X, y):
+        return self
+
+    def predict_proba(self, X):
+        N = len(X)
+        return np.ones((N, 3)) / 3.0
 
 
 # =========================================================================
@@ -118,6 +132,7 @@ def test_logistic_regression_convergence_failure_reporting(synthetic_dev_df, tmp
 
     # Invariants verification
     assert result.converged is False, "Model must not be reported as converged when max_iter=1 is reached"
+    assert result.convergence_status == ConvergenceStatus.FAILED.value
     assert result.convergence_warning_detected is True, "ConvergenceWarning must be detected"
     assert result.actual_iterations == 1, "Actual iterations must be recorded as 1"
     assert result.max_iterations == 1, "Configured max iterations must be recorded as 1"
@@ -169,10 +184,188 @@ def test_logistic_regression_converged_reporting(synthetic_dev_df, tmp_path):
 
     # Invariants verification
     assert result.converged is True, "Model must report converged=True when optimizer converges"
+    assert result.convergence_status == ConvergenceStatus.CONVERGED.value
     assert result.convergence_warning_detected is False, "No ConvergenceWarning should be detected"
     assert result.actual_iterations is not None
     assert result.actual_iterations < 500, "Actual iterations must be strictly less than max_iter"
     assert result.max_iterations == 500
+
+
+def test_convergence_iteration_limit_reached(synthetic_dev_df, tmp_path):
+    """
+    Verifies that when actual_iterations >= max_iterations, converged=False and
+    convergence_status='failed' are reported.
+    """
+    fold_cfg = WalkForwardFoldConfig(
+        fold_id="test_fold_limit",
+        val_name="test_val_limit",
+        val_start_utc="2024-01-01 12:00:00+00:00",
+        val_end_utc="2024-01-01 23:55:00+00:00",
+    )
+    splitter = PurgedWalkForwardSplitter(
+        embargo_bars=4,
+        bar_duration_minutes=5,
+        folds_config=[fold_cfg],
+        manifest_dir=tmp_path / "manifests",
+    )
+    splits = splitter.generate_splits(synthetic_dev_df)
+    fold = splits[0]
+
+    config = ModelConfig(
+        model_id="test_lr_limit",
+        display_name="Test LR Limit",
+        model_family="linear",
+        random_state=42,
+        hyperparameters={
+            "solver": "lbfgs",
+            "max_iter": 5,
+            "tol": 1e-15,
+            "C": 1.0,
+            "random_state": 42,
+        },
+    )
+
+    trainer = WalkForwardModelTrainer(
+        models_dir=tmp_path / "models",
+        predictions_dir=tmp_path / "preds",
+    )
+
+    _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
+
+    assert result.converged is False
+    assert result.convergence_status == ConvergenceStatus.FAILED.value
+    assert result.actual_iterations is not None
+    assert result.max_iterations is not None
+    assert result.actual_iterations >= result.max_iterations
+
+
+def test_missing_iteration_metadata_without_warning(synthetic_dev_df, tmp_path, monkeypatch):
+    """
+    Verifies that when an estimator lacks iteration metadata (n_iter_) and emits no warning,
+    converged=None and convergence_status='unknown' are reported (NOT True).
+    """
+    fold_cfg = WalkForwardFoldConfig(
+        fold_id="test_fold_unknown",
+        val_name="test_val_unknown",
+        val_start_utc="2024-01-01 12:00:00+00:00",
+        val_end_utc="2024-01-01 23:55:00+00:00",
+    )
+    splitter = PurgedWalkForwardSplitter(
+        embargo_bars=4,
+        bar_duration_minutes=5,
+        folds_config=[fold_cfg],
+        manifest_dir=tmp_path / "manifests",
+    )
+    splits = splitter.generate_splits(synthetic_dev_df)
+    fold = splits[0]
+
+    config = ModelConfig(
+        model_id="test_custom_unknown",
+        display_name="Test Custom Unknown",
+        model_family="custom_iterative",
+        random_state=42,
+        hyperparameters={},
+    )
+
+    monkeypatch.setattr(
+        "backend.app.quant.ml.model_trainer.build_model_pipeline",
+        lambda cfg: CustomEstimatorWithoutIterationMetadata(),
+    )
+
+    trainer = WalkForwardModelTrainer(
+        models_dir=tmp_path / "models",
+        predictions_dir=tmp_path / "preds",
+    )
+
+    _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
+
+    # Missing iteration evidence must produce explicit unknown state, NOT True
+    assert result.converged is None, "Missing metadata without warning must NOT be reported as converged=True"
+    assert result.convergence_status == ConvergenceStatus.UNKNOWN.value
+    assert result.actual_iterations is None
+    assert result.convergence_warning_detected is False
+
+
+def test_baseline_model_convergence_behavior(synthetic_dev_df, tmp_path):
+    """
+    Verifies that baseline models (DummyClassifier) are explicitly identified as not applicable
+    (converged=None, convergence_status='not_applicable') rather than numerically converged.
+    """
+    fold_cfg = WalkForwardFoldConfig(
+        fold_id="test_fold_baseline",
+        val_name="test_val_baseline",
+        val_start_utc="2024-01-01 12:00:00+00:00",
+        val_end_utc="2024-01-01 23:55:00+00:00",
+    )
+    splitter = PurgedWalkForwardSplitter(
+        embargo_bars=4,
+        bar_duration_minutes=5,
+        folds_config=[fold_cfg],
+        manifest_dir=tmp_path / "manifests",
+    )
+    splits = splitter.generate_splits(synthetic_dev_df)
+    fold = splits[0]
+
+    config = APPROVED_MODEL_CONFIGS["prior_dummy"]
+
+    trainer = WalkForwardModelTrainer(
+        models_dir=tmp_path / "models",
+        predictions_dir=tmp_path / "preds",
+    )
+
+    _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
+
+    assert result.converged is None, "Baseline model must not be described as numerically converged"
+    assert result.convergence_status == ConvergenceStatus.NOT_APPLICABLE.value
+    assert result.convergence_warning_detected is False
+
+
+def test_tree_estimator_numerical_convergence_not_applicable(synthetic_dev_df, tmp_path):
+    """
+    Verifies that estimators for which numerical convergence is not applicable (e.g. LightGBM GBDT)
+    report converged=None and convergence_status='not_applicable'.
+    """
+    fold_cfg = WalkForwardFoldConfig(
+        fold_id="test_fold_tree",
+        val_name="test_val_tree",
+        val_start_utc="2024-01-01 12:00:00+00:00",
+        val_end_utc="2024-01-01 23:55:00+00:00",
+    )
+    splitter = PurgedWalkForwardSplitter(
+        embargo_bars=4,
+        bar_duration_minutes=5,
+        folds_config=[fold_cfg],
+        manifest_dir=tmp_path / "manifests",
+    )
+    splits = splitter.generate_splits(synthetic_dev_df)
+    fold = splits[0]
+
+    config = ModelConfig(
+        model_id="test_lgb_tree",
+        display_name="Test LGB Tree",
+        model_family="tree",
+        random_state=42,
+        hyperparameters={
+            "objective": "multiclass",
+            "num_class": 3,
+            "n_estimators": 5,
+            "learning_rate": 0.1,
+            "random_state": 42,
+            "verbose": -1,
+            "n_jobs": 1,
+        },
+    )
+
+    trainer = WalkForwardModelTrainer(
+        models_dir=tmp_path / "models",
+        predictions_dir=tmp_path / "preds",
+    )
+
+    _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
+
+    assert result.converged is None, "Tree boosting without early stopping is not numerically converged"
+    assert result.convergence_status == ConvergenceStatus.NOT_APPLICABLE.value
+    assert result.convergence_warning_detected is False
 
 
 # =========================================================================

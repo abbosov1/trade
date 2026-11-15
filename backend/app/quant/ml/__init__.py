@@ -35,6 +35,7 @@ from backend.app.quant.ml.walk_forward import (
 from backend.app.quant.ml.model_trainer import (
     ModelConfig,
     APPROVED_MODEL_CONFIGS,
+    ConvergenceStatus,
     FoldTrainingResult,
     WalkForwardModelTrainer,
     build_model_pipeline,
@@ -82,6 +83,7 @@ __all__ = [
     "WalkForwardManifest",
     "ModelConfig",
     "APPROVED_MODEL_CONFIGS",
+    "ConvergenceStatus",
     "FoldTrainingResult",
     "WalkForwardModelTrainer",
     "build_model_pipeline",

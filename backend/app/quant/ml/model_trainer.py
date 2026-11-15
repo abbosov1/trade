@@ -15,6 +15,7 @@ import time
 import warnings as warnings_lib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 
@@ -112,6 +113,14 @@ APPROVED_MODEL_CONFIGS: Dict[str, ModelConfig] = {
 }
 
 
+class ConvergenceStatus(str, Enum):
+    """Explicit numerical optimization convergence state."""
+    CONVERGED = "converged"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "not_applicable"
+
+
 @dataclass
 class FoldTrainingResult:
     """Execution metadata and performance summary for a single trained fold."""
@@ -123,16 +132,20 @@ class FoldTrainingResult:
     val_class_distribution: Dict[str, int]
     fit_duration_seconds: float
     predict_duration_seconds: float
-    converged: bool
+    converged: Optional[bool]
     warnings: List[str]
     model_artifact_path: str
     predictions_artifact_path: str
     actual_iterations: Optional[int] = None
     max_iterations: Optional[int] = None
     convergence_warning_detected: bool = False
+    convergence_status: str = ConvergenceStatus.UNKNOWN.value
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        if isinstance(self.convergence_status, Enum):
+            d["convergence_status"] = self.convergence_status.value
+        return d
 
 
 class LightGBMWrapper:
@@ -267,24 +280,50 @@ class WalkForwardModelTrainer:
         if hasattr(pipeline, "named_steps") and "classifier" in pipeline.named_steps:
             clf = pipeline.named_steps["classifier"]
 
-        if hasattr(clf, "n_iter_"):
-            actual_iterations = int(np.max(clf.n_iter_))
-            max_iterations = int(getattr(clf, "max_iter", config.hyperparameters.get("max_iter", 0)))
-        elif hasattr(clf, "best_iteration_") and clf.best_iteration_ is not None and clf.best_iteration_ > 0:
-            actual_iterations = int(clf.best_iteration_)
+        # Extract optimizer iteration evidence
+        actual_iterations: Optional[int] = None
+        max_iterations: Optional[int] = None
+
+        if config.model_family == "baseline" or isinstance(clf, DummyClassifier):
+            # Analytical baseline has no iterative solver
+            actual_iterations = None
+            max_iterations = None
+            convergence_status = ConvergenceStatus.NOT_APPLICABLE
+            converged = None
+        elif config.model_family in ("tree", "gradient_boosting", "ensemble") or isinstance(clf, (LGBMClassifier, LightGBMWrapper)):
+            # Tree-based boosting models build fixed trees (numerical convergence not applicable without early stopping)
+            if hasattr(clf, "n_iter_"):
+                actual_iterations = int(np.max(clf.n_iter_))
+            elif hasattr(clf, "best_iteration_") and clf.best_iteration_ is not None and clf.best_iteration_ > 0:
+                actual_iterations = int(clf.best_iteration_)
+            else:
+                actual_iterations = int(config.hyperparameters.get("n_estimators", 0))
             max_iterations = int(config.hyperparameters.get("n_estimators", 0))
 
-        # Derive convergence status strictly from optimizer evidence
-        if convergence_warning_detected:
-            converged = False
-        elif max_iterations is not None and actual_iterations is not None and actual_iterations >= max_iterations:
-            converged = False
-        elif hasattr(clf, "n_iter_"):
-            converged = True
-        elif config.model_family == "baseline":
-            converged = True
+            convergence_status = ConvergenceStatus.NOT_APPLICABLE
+            converged = None
         else:
-            converged = not convergence_warning_detected
+            # Iterative numerical optimizers (e.g. LogisticRegression / L-BFGS)
+            if hasattr(clf, "n_iter_"):
+                actual_iterations = int(np.max(clf.n_iter_))
+                max_iterations = int(getattr(clf, "max_iter", config.hyperparameters.get("max_iter", 0)))
+            elif hasattr(clf, "best_iteration_") and clf.best_iteration_ is not None and clf.best_iteration_ > 0:
+                actual_iterations = int(clf.best_iteration_)
+                max_iterations = int(config.hyperparameters.get("n_estimators", 0))
+
+            # Derive convergence status strictly from optimizer evidence
+            if convergence_warning_detected:
+                convergence_status = ConvergenceStatus.FAILED
+                converged = False
+            elif max_iterations is not None and actual_iterations is not None and actual_iterations >= max_iterations:
+                convergence_status = ConvergenceStatus.FAILED
+                converged = False
+            elif hasattr(clf, "n_iter_") and max_iterations is not None and actual_iterations is not None and actual_iterations < max_iterations:
+                convergence_status = ConvergenceStatus.CONVERGED
+                converged = True
+            else:
+                convergence_status = ConvergenceStatus.UNKNOWN
+                converged = None
 
         # 4. Predict probabilities on validation fold
         t_pred_start = time.perf_counter()
@@ -379,6 +418,7 @@ class WalkForwardModelTrainer:
             actual_iterations=actual_iterations,
             max_iterations=max_iterations,
             convergence_warning_detected=convergence_warning_detected,
+            convergence_status=convergence_status.value if isinstance(convergence_status, Enum) else str(convergence_status),
         )
 
         return pipeline, preds_df, result
