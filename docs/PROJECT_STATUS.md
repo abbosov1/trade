@@ -1,7 +1,7 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 5 Milestone 2 & 2.1 COMPLETED (Dynamic ATR Triple-Barrier Adaptation & Remediation; Milestone 3 Pending Authorization)
+**Current Phase**: Phase 5 Milestone 3 COMPLETED (Volatility-Adjusted Position Sizing & Margin Budgeting; Milestone 4 Pending Authorization)
 **Last Updated**: 2026-11-16T00:00:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
@@ -17,7 +17,7 @@
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
 | **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
-| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestones 1, 2 & 2.1 Complete)** | Milestone 1 (3D Market Regime Conditioning & Causal MTF Confirmation, 60 tests), Milestone 2 (Dynamic ATR Triple-Barrier Adaptation, 54 tests), and Milestone 2.1 (Broker Stop Distance, Quote-Side Provenance & Price Unit Remediation, 71 tests total) completed with synthetic proofs. Milestones 3–6 pending authorization. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`. |
+| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestones 1, 2, 2.1 & 3 Complete)** | Milestone 1 (3D Regime & MTF, 60 tests), Milestone 2/2.1 (Dynamic ATR Barriers & Remediation, 71 tests), and Milestone 3 (Institutional Volatility-Adjusted Position Sizing & Margin Budgeting, 57 tests) completed with synthetic proofs. Milestones 4–6 pending authorization. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_3_IMPLEMENTATION_REPORT.md`. |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
@@ -599,9 +599,34 @@
 - **Implementation Report**: Published at [`docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md).
 
 ### 2. Verification Summary
-- **Phase 5 Milestone 2 Tests**: 54 passed in 0.18s.
-- **Full Safe Regression Test Suite**: 163 passed in 3.21s.
+- **Phase 5 Milestone 2 & 2.1 Tests**: 71 passed in 0.20s.
+- **Full Safe Regression Test Suite**: 180 passed in 3.15s.
 - **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+
+---
+
+## Phase 5 Milestone 3: Institutional Volatility-Adjusted Position Sizing & Margin Risk Budgeting (COMPLETED)
+
+### 1. Deliverables Implemented
+- **Risk Package**: Created [`backend/app/quant/risk/`](file:///home/abbosov/work/trade/backend/app/quant/risk/).
+- **Position Sizing Engine**: [`backend/app/quant/risk/position_sizer.py`](file:///home/abbosov/work/trade/backend/app/quant/risk/position_sizer.py).
+  - Deterministic monetary risk budgeting: $\text{Account Equity} \times \text{Requested Risk Fraction}$ bounded strictly by policy ceiling (1.0% default).
+  - Contract-size aware loss modeling: Converts per-unit stop loss (USD/oz) to monetary loss per standard lot via `spec.contract_size`, incorporating observable spread without double counting and adding round-turn friction.
+  - Causal point-in-time FX conversion: Point-in-time `CurrencyConversionRate` with causal ordering ($\text{observed\_at} \le \text{available\_at} \le \text{decision\_timestamp}$) and staleness checks.
+  - Downward volume-step quantization: Truncates raw lots to integer multiples of `spec.volume_step` (`ROUND_FLOOR`), capping at `volume_max` and failing closed with `RISK_BUDGET_TOO_SMALL_FOR_MIN_VOLUME` if below `volume_min` (never rounding up).
+  - Post-rounding risk invariant: Recalculates exact risk after volume quantization, enforcing $\text{actual\_stop\_loss\_account} \le \text{risk\_budget\_account}$.
+  - Margin requirement & allocation ceilings: Independently checks broker available margin and institutional margin ceiling (50% default). Excess margin never enlarges position; restrictive margin safely scales down volume or fails closed.
+  - Rejection taxonomy: Exhaustive typed enumeration (`PositionSizerRejectionReason`) with 20 distinct codes.
+- **Unit Test Suite**: Created [`backend/tests/test_phase5_milestone3_position_sizer.py`](file:///home/abbosov/work/trade/backend/tests/test_phase5_milestone3_position_sizer.py).
+  - 57 synthetic unit tests, zero protected data access.
+- **Implementation Report**: Published at [`docs/PHASE_5_MILESTONE_3_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_5_MILESTONE_3_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Phase 5 Milestone 3 Tests**: 57 passed in 0.15s.
+- **Full Safe Regression Test Suite**: 237 passed in 3.27s.
+- **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+
 
 
