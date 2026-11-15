@@ -123,6 +123,7 @@
 - [x] Milestone 1: Three-dimensional market regime evaluation (`TrendState`, `VolatilityState`, `MarketQuality` with deterministic hysteresis and fail-closed trade eligibility).
 - [x] Milestone 1: Causal multi-timeframe confirmation (M5, M15, H1, H4 strictly causal point-in-time, no-lookahead mathematically proven).
 - [x] Milestone 2: Dynamic ATR triple-barrier adaptation & regime-conditioned barrier profiles (executable-side Ask/Bid pricing, structural pivot anchoring, decimal tick rounding).
+- [x] Milestone 2.1: Dynamic barrier unit, quote-side & broker distance remediation (broker stop distance validated from market exit quotes, structural pivot quote-side provenance, direct price unit renaming to `_price`, canonical SHA-256 fingerprinting).
 - [ ] Milestone 3: Institutional volatility-adjusted position sizing & margin risk budgeting.
 - [ ] Milestone 4: Portfolio risk circuit breakers (daily loss limit, consecutive loss cooldown, emergency killswitch).
 - [ ] Milestone 5: High-impact economic news blackout enforcement.
