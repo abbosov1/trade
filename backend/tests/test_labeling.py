@@ -97,9 +97,10 @@ def test_intrabar_collision_conservative_stop_first():
     labeled = labeler.label_dataset(df_m5, df_m1)
     row = labeled.iloc[0]
 
-    # Conservative resolution requires STOP_LOSS_FIRST
+    # Conservative resolution requires STOP_LOSS_FIRST:
+    # Long stop-loss is LOWER barrier; Short stop-loss is UPPER barrier
     assert row["long_barrier_hit"] == "LOWER_STOP_LOSS"
-    assert row["short_barrier_hit"] == "LOWER_STOP_LOSS"
+    assert row["short_barrier_hit"] == "UPPER_STOP_LOSS"
     assert row["label_status"] == "STOPPED_OUT"
     assert row["label"] == 0  # Both stopped out -> WAIT (0)
 

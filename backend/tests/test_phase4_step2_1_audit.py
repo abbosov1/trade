@@ -196,9 +196,9 @@ def test_dual_touch_collision_and_stop_priority():
     long_cols = df_dev[df_dev["long_collision"] == True]
     assert (long_cols["long_barrier_hit"] == "LOWER_STOP_LOSS").all()
 
-    # If short had a collision, short_barrier_hit MUST be LOWER_STOP_LOSS
+    # If short had a collision, short_barrier_hit MUST be UPPER_STOP_LOSS (adverse barrier above entry)
     short_cols = df_dev[df_dev["short_collision"] == True]
-    assert (short_cols["short_barrier_hit"] == "LOWER_STOP_LOSS").all()
+    assert (short_cols["short_barrier_hit"] == "UPPER_STOP_LOSS").all()
 
 
 def test_barrier_outcome_and_label_mutual_exclusivity():

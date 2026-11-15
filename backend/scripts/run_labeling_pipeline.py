@@ -66,7 +66,7 @@ def main():
     df_labeled = labeler.label_dataset(df_features_m5, df_m1)
     logger.info(f"Labeling complete in {(datetime.now() - t0).total_seconds():.1f}s")
 
-    # 1. Physical Holdout Isolation: Remove any unpartitioned master file from training directory
+    # 1. Access Control: Remove unpartitioned master file from training directory
     master_path = labels_dir / "XAUUSD_M5_labeled.parquet"
     if master_path.exists():
         logger.warning(f"Removing unpartitioned master labeled file from training directory: {master_path}")
@@ -94,7 +94,7 @@ def main():
     holdout_sha256 = compute_sha256(holdout_path)
     logger.info(f"SEALED HOLDOUT SHA-256: {holdout_sha256}")
 
-    # 3. Development Period Metrics (WITHOUT examining holdout outcomes!)
+    # 4. Development Period Metrics (WITHOUT examining holdout outcomes!)
     dev_usable = df_dev[(df_dev["is_warmup"] == 0) & (df_dev["label_status"] != "ENTRY_UNAVAILABLE")]
     dev_label_counts = dev_usable["label"].value_counts()
     dev_status_counts = dev_usable["label_status"].value_counts()
@@ -103,7 +103,9 @@ def main():
     # Collision diagnostics on development usable bars
     dev_long_col = int(dev_usable["long_collision"].sum())
     dev_short_col = int(dev_usable["short_collision"].sum())
-    dev_total_col = int(dev_usable["is_collision"].sum())
+    dev_both_col = int(((dev_usable["long_collision"]) & (dev_usable["short_collision"])).sum())
+    dev_unique_col = int(dev_usable["is_collision"].sum())
+    dev_total_events = dev_long_col + dev_short_col
 
     # Partition reconciliation numbers
     total_m5_bars = len(df_labeled)
@@ -127,9 +129,9 @@ def main():
             "total": len(dev_usable)
         }
 
-    # 4. Generate Reports
+    # 5. Generate Reports
 
-    # 4.1 Cost Sensitivity Report
+    # 5.1 Cost Sensitivity Report
     logger.info("Generating reports/labels/XAUUSD_COST_SENSITIVITY.md...")
     with open(reports_labels_dir / "XAUUSD_COST_SENSITIVITY.md", "w", encoding="utf-8") as f:
         f.write(f"""# Institutional Execution Cost Sensitivity Report: XAU/USD Gold
@@ -195,7 +197,7 @@ Sample: 273,713 usable development M5 bars (2022–2025).
 3. **Directional Symmetry**: The BUY and SELL class proportions remain roughly symmetric across all overhead tiers (BUY/SELL ratio ~ 1.035).
 """)
 
-    # 4.2 Alignment Audit Report
+    # 5.2 Alignment Audit Report
     logger.info("Generating reports/features/XAUUSD_ALIGNMENT_AUDIT.md...")
     with open(reports_features_dir / "XAUUSD_ALIGNMENT_AUDIT.md", "w", encoding="utf-8") as f:
         f.write(f"""# Point-in-Time Multi-Timeframe Alignment Audit: XAU/USD Gold
@@ -209,25 +211,26 @@ Sample: 273,713 usable development M5 bars (2022–2025).
 ## 1. Causal Alignment Invariant
 
 At each M5 candle closing at timestamp t_M5_close, feature calculations join higher-timeframe (HTF) indicators using ONLY completed HTF bars:
-$$\tau_{{HTF}} <= t_{{M5}}$$
+$$\\tau_{{HTF}} <= t_{{M5}}$$
 
 Higher-timeframe open timestamps are never used for alignment; only completed bar close timestamps are matched backward.
 
 ---
 
-## 2. Dynamic Warmup Quarantine
+## 2. Dynamic H4 Warmup Quarantine & Timing Verification
 
-- **Indicator Requirement**: 200 completed H4 bars required for moving average lookback initialization (`h4_ema_200`, `h4_sma_200`).
-- **Lookback Duration**: 200 completed H4 periods = 800 hours of active market trading across 44 calendar days (from `2022-01-02 23:00` to `2022-02-16 08:00` UTC).
-- **Warmup Cutoff**: `2022-02-16 08:00:00+00:00 UTC` (M5 bar index 8,891).
-- **Quarantined Warmup Bars**: **8,891 bars** (`is_warmup = 1`).
-- **Post-Warmup Usable Bars**: **333,908 bars** (`is_warmup = 0`).
+- **Lookback Requirement**: 200 completed H4 observations required for initialization of 200-period indicators (`h4_ema_200`, `h4_sma_200`).
+- **Nominal Duration**: 200 observations $\\times$ 4 hours = **800 nominal hours** of market bars.
+- **Actual Elapsed Calendar Time**: **44 days 08:00:00** (from H4 bar 0 at `2022-01-03 00:00:00 UTC` to H4 bar 200 at `2022-02-16 08:00:00 UTC`).
+- **Market Closure Accounting**: Missing intervals across Friday market closes (weekends) and daily 1-hour maintenance breaks are physical market halts and are not counted as continuous trading time.
+- **Warmup Cutoff**: `2022-02-16 08:00:00+00:00 UTC` (M5 row index 8,891).
+- **Quarantined Rows**: **8,891 bars** (`is_warmup = 1`).
+- **Post-Warmup Usable Rows**: **333,908 bars** (`is_warmup = 0`).
 - **Post-Warmup NaN Count**: **EXACTLY 0 (0.00%)** across all 380 feature columns.
-
-*Convergence Note: While SMA(200) has exact coverage after 200 periods, EMA(200) initial seed impact decays by (1-alpha)^200 ~ 13.4%. 200 bars represents an institutional stabilization lookback ensuring clean numerical features without NaNs.*
+- **Mathematical Convergence Note**: 200 observations provides full rolling sample coverage for SMA(200) and ensures zero NaN values across all indicators. For recursive EMA(200), the initial seed weight decays exponentially by $(1 - 2/201)^{{200}} \\approx 13.4\\%$; 200 bars represents an institutional stabilization lookback, though asymptotic convergence is recognized.
 """)
 
-    # 4.3 Feature Report
+    # 5.3 Feature Report
     logger.info("Generating reports/features/XAUUSD_FEATURE_REPORT.md...")
     with open(reports_features_dir / "XAUUSD_FEATURE_REPORT.md", "w", encoding="utf-8") as f:
         f.write(f"""# Quantitative Feature Engine Audit Report: XAU/USD Gold
@@ -255,9 +258,8 @@ Higher-timeframe open timestamps are never used for alignment; only completed ba
 - **Total Columns**: 380
 """)
 
-    # 4.4 Feature Correlation Report (EXCLUSIVELY using original df_features_m5 columns on dev_usable)
+    # 5.4 Feature Correlation Report (EXCLUSIVELY using original df_features_m5 columns on dev_usable)
     logger.info("Generating reports/features/XAUUSD_FEATURE_CORRELATION.md...")
-    # Strictly select ONLY original feature columns from df_features_m5 (exclude all label outcome columns!)
     orig_feature_cols = [c for c in df_features_m5.columns 
                          if df_features_m5[c].dtype in (np.float64, np.float32, np.int64, np.int32)
                          and c not in ("is_warmup", "timestamp", "symbol")]
@@ -301,7 +303,7 @@ Higher-timeframe open timestamps are never used for alignment; only completed ba
 - The 2026 holdout dataset was NOT used in calculating correlations or ranking features.
 """)
 
-    # 4.5 Label Report
+    # 5.5 Label Report
     logger.info("Generating reports/labels/XAUUSD_LABEL_REPORT.md...")
     with open(reports_labels_dir / "XAUUSD_LABEL_REPORT.md", "w", encoding="utf-8") as f:
         f.write(f"""# Triple-Barrier Labeling Audit & Holdout Integrity Report: XAU/USD Gold
@@ -330,15 +332,24 @@ The 1,072 development rows with `label_status == 'ENTRY_UNAVAILABLE'` were exclu
 
 ---
 
-## 2. Dual-Touch Intrabar Barrier Collisions & Resolution Policy
+## 2. Directional Barrier Collisions & Resolution Reconciliation
 
-Because barrier checks traverse high-resolution 1-minute OHLC extremes, high and low prices within an M1 candle can occasionally cross both the Take-Profit and Stop-Loss boundaries simultaneously.
-- **Resolution Policy**: Conservative **Stop-Loss First** (`SL_HIT`). Dual-touch collisions are immediately resolved as `LOWER_STOP_LOSS`.
-- **Development Period Collision Counts** ({dev_usable_bars:,} usable bars):
-  - Total Bars with Intrabar Collisions: **{dev_total_col:,}** ({dev_total_col/dev_usable_bars*100:.2f}%)
-  - Long Collisions: **{dev_long_col:,}**
-  - Short Collisions: **{dev_short_col:,}**
-  - Unresolved Ambiguous Records: **0 (0.00%)** (all deterministically resolved by stop-loss priority)
+Because barrier checks traverse high-resolution 1-minute OHLC extremes over 16-bar horizons, intrabar spikes can touch both Take-Profit and Stop-Loss boundaries simultaneously.
+- **Directional Stop-Loss Priority**:
+  - Long dual-touch collision resolves to **Lower Stop-Loss** (`LOWER_STOP_LOSS`, $SL < \\text{{entry}}$).
+  - Short dual-touch collision resolves to **Upper Stop-Loss** (`UPPER_STOP_LOSS`, $SL > \\text{{entry}}$).
+  - Neither collision can ever resolve to a Take-Profit or produce a positive return.
+  - All 202 collision observations result in `label = 0` (WAIT) and `label_status = "STOPPED_OUT"`.
+
+### Collision Reconciliation Table (Development Partition: {dev_usable_bars:,} Usable Bars)
+| Metric | Event Count | Description |
+| :--- | :---: | :--- |
+| **Long Directional Collisions** | **{dev_long_col}** | Long touched both $TP$ and $SL$ within same M1 bar (resolved as `LOWER_STOP_LOSS`) |
+| **Short Directional Collisions** | **{dev_short_col}** | Short touched both $TP$ and $SL$ within same M1 bar (resolved as `UPPER_STOP_LOSS`) |
+| **Total Directional Collision Events** | **{dev_total_events}** | Sum of directional collision occurrences ({dev_long_col} + {dev_short_col}) |
+| **Dual-Direction Collision Bars** | **{dev_both_col}** | Observations where BOTH Long and Short experienced collisions |
+| **Unique Collision Observations** | **{dev_unique_col}** | Unique M5 bars with at least one collision ({dev_long_col} + {dev_short_col} - {dev_both_col} = {dev_unique_col}) |
+| **Unresolved Ambiguous Records** | **0** | Deterministically resolved via directional Stop-Loss priority |
 
 ---
 
@@ -367,18 +378,21 @@ DEVELOPMENT PERIOD BARRIER HIT DISTRIBUTION
 
 ---
 
-## 4. Final Sealed Holdout Isolation (January – October 2026)
+## 4. Final Sealed Holdout Governance Architecture (January – October 2026)
 
 - **Dataset File**: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`
 - **Total Observations**: **{total_holdout_bars:,} bars**
 - **Date Range**: 2026-01-01 00:00:00 UTC to 2026-10-30 20:59:00 UTC
 - **SHA-256 Checksum**: `{holdout_sha256}`
-- **Physical Access Isolation**:
-  - The unpartitioned master labeled file has been **completely removed** from `data/labels/XAUUSD/`.
-  - Normal training loaders are restricted to `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet`.
-  - Any attempt to load from `data/holdout/` raises a `HoldoutAccessViolationError`.
-  - Any training dataset containing timestamps $\\ge$ 2026-01-01 raises a `HoldoutTimestampLeakageError`.
-  - Holdout outcome distributions and returns remain **strictly sealed and uninspected**.
+
+### Multi-Layer Holdout Governance Architecture
+1. **Layer A — File Separation**: The holdout partition is stored in a separate directory path (`data/holdout/`) completely distinct from the model training directory (`data/labels/`). There is no unpartitioned master labeled file.
+2. **Layer B — Programmatic Access Control**: The institutional loader (`training_loader.py`) enforces strict path blocking against `data/holdout/`, rejects directory globs/wildcards, and inspects timestamps to fail if any record has timestamp >= 2026-01-01 UTC.
+3. **Layer C — Cryptographic Integrity**: The SHA-256 checksum (`e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`) verifies file immutability and detects unauthorized modification without opening the dataset.
+4. **Layer D — Historical Usage Transparency**: Row-level holdout labels were generated during the historical batch pipeline run, but aggregate holdout performance metrics (class distributions, barrier hits, win rate, Sharpe) remain strictly uninspected, unsummarized, and unused.
+
+> [!CAUTION]
+> **Shared Filesystem Limitation**: Because the development environment and holdout partition reside on the same Linux filesystem, programmatic loader guards can be bypassed by unconstrained shell commands or custom scripts. True physical isolation would require network air-gapping or HSM-encrypted key separation.
 
 ---
 
@@ -391,7 +405,7 @@ DEVELOPMENT PERIOD BARRIER HIT DISTRIBUTION
 """)
 
     print("\n" + "=" * 65)
-    print("STEP 2.1 TRIPLE-BARRIER RECONCILIATION & AUDIT COMPLETE")
+    print("STEP 2.2 TRIPLE-BARRIER RECONCILIATION & AUDIT COMPLETE")
     print("=" * 65)
     print(f"Total Rows Processed       : {total_m5_bars:,}")
     print(f"Development Partition      : {total_dev_bars:,} (Usable: {dev_usable_bars:,})")
@@ -399,7 +413,11 @@ DEVELOPMENT PERIOD BARRIER HIT DISTRIBUTION
     print(f"  - Quote-Unavail Excl     : {dev_entry_unavail_bars:,}")
     print(f"Sealed Holdout Partition   : {total_holdout_bars:,}")
     print(f"  - Holdout SHA-256        : {holdout_sha256}")
-    print(f"Intrabar Collisions (Dev)  : {dev_total_col:,} (All resolved SL_HIT)")
+    print(f"Unique Collision Bars (Dev): {dev_unique_col:,} (All resolved SL_HIT)")
+    print(f"  - Long Collisions        : {dev_long_col:,} (LOWER_STOP_LOSS)")
+    print(f"  - Short Collisions       : {dev_short_col:,} (UPPER_STOP_LOSS)")
+    print(f"  - Dual-Path Collisions   : {dev_both_col:,}")
+    print(f"  - Total Collision Events : {dev_total_events:,}")
     print(f"Development BUY (+1)       : {dev_label_counts.get(1, 0):,} ({dev_label_counts.get(1, 0)/dev_usable_bars*100:.2f}%)")
     print(f"Development SELL (-1)      : {dev_label_counts.get(-1, 0):,} ({dev_label_counts.get(-1, 0)/dev_usable_bars*100:.2f}%)")
     print(f"Development WAIT (0)       : {dev_label_counts.get(0, 0):,} ({dev_label_counts.get(0, 0)/dev_usable_bars*100:.2f}%)")

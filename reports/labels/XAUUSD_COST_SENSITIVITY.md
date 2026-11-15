@@ -1,7 +1,7 @@
 # Institutional Execution Cost Sensitivity Report: XAU/USD Gold
 **Dataset**: Development Partition (2022-01-02 to 2025-12-31 UTC)  
 **Total Development Usable Observations**: 273,713 M5 bars  
-**Generated**: 2026-11-15 00:30:41 UTC  
+**Generated**: 2026-11-15 00:42:15 UTC  
 **Status**: AUDITED & VALIDATED (Neutral Sensitivity Diagnostic)
 
 ---
