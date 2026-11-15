@@ -264,7 +264,8 @@ class DukascopyHistoricalExpander:
         merged["bid"] = merged["close_bid"]
         merged["ask"] = merged["close_ask"]
         merged["spread"] = np.round(merged["close_ask"] - merged["close_bid"], 3)
-        merged["spread_type"] = "M1_BAR_CLOSE_PROXY"
+        merged["open_spread"] = np.round(merged["open_ask"] - merged["open_bid"], 3)
+        merged["spread_type"] = "DUAL_M1_BID_ASK"
         merged["symbol"] = "XAUUSD"
         merged["data_source"] = "dukascopy"
 
@@ -307,8 +308,10 @@ class DukascopyHistoricalExpander:
         }
 
         canonical_cols = [
-            "timestamp", "symbol", "open", "high", "low", "close",
-            "volume", "bid", "ask", "spread", "spread_type", "data_source"
+            "timestamp", "symbol", "open", "high", "low", "close", "volume",
+            "open_bid", "high_bid", "low_bid", "close_bid",
+            "open_ask", "high_ask", "low_ask", "close_ask",
+            "bid", "ask", "spread", "open_spread", "spread_type", "data_source"
         ]
         return merged[canonical_cols], metrics
 

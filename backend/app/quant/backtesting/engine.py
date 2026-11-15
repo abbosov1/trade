@@ -74,6 +74,50 @@ class M1QuoteCache:
     total_bars: int
     min_timestamp: str
     max_timestamp: str
+    _m1_open_bid: Optional[np.ndarray] = None
+    _m1_high_bid: Optional[np.ndarray] = None
+    _m1_low_bid: Optional[np.ndarray] = None
+    _m1_close_bid: Optional[np.ndarray] = None
+    _m1_open_ask: Optional[np.ndarray] = None
+    _m1_high_ask: Optional[np.ndarray] = None
+    _m1_low_ask: Optional[np.ndarray] = None
+    _m1_close_ask: Optional[np.ndarray] = None
+
+    @property
+    def m1_open_bid(self) -> np.ndarray:
+        return self._m1_open_bid if self._m1_open_bid is not None else (self.m1_open - (self.m1_spread / 2.0))
+
+    @property
+    def m1_high_bid(self) -> np.ndarray:
+        return self._m1_high_bid if self._m1_high_bid is not None else (self.m1_high - (self.m1_spread / 2.0))
+
+    @property
+    def m1_low_bid(self) -> np.ndarray:
+        return self._m1_low_bid if self._m1_low_bid is not None else (self.m1_low - (self.m1_spread / 2.0))
+
+    @property
+    def m1_close_bid(self) -> np.ndarray:
+        return self._m1_close_bid if self._m1_close_bid is not None else self.m1_bid
+
+    @property
+    def m1_open_ask(self) -> np.ndarray:
+        return self._m1_open_ask if self._m1_open_ask is not None else (self.m1_open + (self.m1_spread / 2.0))
+
+    @property
+    def m1_high_ask(self) -> np.ndarray:
+        return self._m1_high_ask if self._m1_high_ask is not None else (self.m1_high + (self.m1_spread / 2.0))
+
+    @property
+    def m1_low_ask(self) -> np.ndarray:
+        return self._m1_low_ask if self._m1_low_ask is not None else (self.m1_low + (self.m1_spread / 2.0))
+
+    @property
+    def m1_close_ask(self) -> np.ndarray:
+        return self._m1_close_ask if self._m1_close_ask is not None else self.m1_ask
+
+    @property
+    def has_independent_bid_ask(self) -> bool:
+        return self._m1_open_bid is not None
 
 
 @dataclass
@@ -177,7 +221,23 @@ def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
 
     dataset = ds.dataset(str(path_resolved), format="parquet")
     filter_cond = ds.field("timestamp") < cutoff_ts
-    columns = ["timestamp", "open", "high", "low", "close", "spread", "bid", "ask"]
+
+    dual_bid_ask_cols = [
+        "open_bid", "high_bid", "low_bid", "close_bid",
+        "open_ask", "high_ask", "low_ask", "close_ask"
+    ]
+    for col in dual_bid_ask_cols:
+        if col not in dataset.schema.names:
+            raise KeyError(
+                f"HARD FAILURE: Missing required dual Bid/Ask column '{col}' in M1 quotes dataset at {path_resolved}. "
+                "Fallback to midpoint proxy is strictly prohibited."
+            )
+
+    columns = [
+        "timestamp", "open", "high", "low", "close", "spread", "bid", "ask",
+        "open_bid", "high_bid", "low_bid", "close_bid",
+        "open_ask", "high_ask", "low_ask", "close_ask"
+    ]
 
     table = dataset.to_table(filter=filter_cond, columns=columns)
     df_m1 = table.to_pandas()
@@ -195,8 +255,19 @@ def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
     if not df_m1["timestamp"].is_monotonic_increasing:
         df_m1 = df_m1.sort_values("timestamp").reset_index(drop=True)
 
+    # Verify zero nulls and positive prices
+    for col in dual_bid_ask_cols:
+        if df_m1[col].isnull().any():
+            raise ValueError(f"HARD FAILURE: Column '{col}' contains NaN values in development M1 quotes.")
+        if (df_m1[col] <= 0).any():
+            raise ValueError(f"HARD FAILURE: Column '{col}' contains non-positive prices in development M1 quotes.")
+
+    # Verify no crossed quotes
+    if (df_m1["close_bid"] > df_m1["close_ask"]).any() or (df_m1["open_bid"] > df_m1["open_ask"]).any():
+        raise ValueError("HARD FAILURE: Crossed quotes detected (Bid > Ask) in development M1 quotes.")
+
     # Pre-allocate contiguous NumPy arrays
-    m1_ts_us = df_m1["timestamp"].values.astype("datetime64[us]")
+    m1_ts_us = df_m1["timestamp"].dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
     m1_open = np.ascontiguousarray(df_m1["open"].to_numpy(dtype=np.float64))
     m1_high = np.ascontiguousarray(df_m1["high"].to_numpy(dtype=np.float64))
     m1_low = np.ascontiguousarray(df_m1["low"].to_numpy(dtype=np.float64))
@@ -204,6 +275,15 @@ def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
     m1_spread = np.ascontiguousarray(df_m1["spread"].to_numpy(dtype=np.float64))
     m1_bid = np.ascontiguousarray(df_m1["bid"].to_numpy(dtype=np.float64))
     m1_ask = np.ascontiguousarray(df_m1["ask"].to_numpy(dtype=np.float64))
+
+    m1_open_bid = np.ascontiguousarray(df_m1["open_bid"].to_numpy(dtype=np.float64))
+    m1_high_bid = np.ascontiguousarray(df_m1["high_bid"].to_numpy(dtype=np.float64))
+    m1_low_bid = np.ascontiguousarray(df_m1["low_bid"].to_numpy(dtype=np.float64))
+    m1_close_bid = np.ascontiguousarray(df_m1["close_bid"].to_numpy(dtype=np.float64))
+    m1_open_ask = np.ascontiguousarray(df_m1["open_ask"].to_numpy(dtype=np.float64))
+    m1_high_ask = np.ascontiguousarray(df_m1["high_ask"].to_numpy(dtype=np.float64))
+    m1_low_ask = np.ascontiguousarray(df_m1["low_ask"].to_numpy(dtype=np.float64))
+    m1_close_ask = np.ascontiguousarray(df_m1["close_ask"].to_numpy(dtype=np.float64))
 
     cache = M1QuoteCache(
         m1_ts_us=m1_ts_us,
@@ -217,6 +297,14 @@ def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
         total_bars=len(df_m1),
         min_timestamp=str(df_m1["timestamp"].min()),
         max_timestamp=str(max_ts),
+        _m1_open_bid=m1_open_bid,
+        _m1_high_bid=m1_high_bid,
+        _m1_low_bid=m1_low_bid,
+        _m1_close_bid=m1_close_bid,
+        _m1_open_ask=m1_open_ask,
+        _m1_high_ask=m1_high_ask,
+        _m1_low_ask=m1_low_ask,
+        _m1_close_ask=m1_close_ask,
     )
     logger.info(f"Loaded {cache.total_bars:,} development M1 bars ({cache.min_timestamp} to {cache.max_timestamp}).")
     return cache
@@ -454,15 +542,13 @@ class InstitutionalBacktester:
             # Entry quote not available at exactly t_decision + 1m (e.g. weekend/holiday gap)
             return None
 
-        # Executable entry quote
-        spread_entry = m1_cache.m1_spread[idx]
-        open_entry = m1_cache.m1_open[idx]
+        # Executable entry quote using independent Bid/Ask series
         if side == "BUY":
-            entry_p = open_entry + (spread_entry / 2.0)
+            entry_p = float(m1_cache.m1_open_ask[idx])
             tp_p = entry_p + (config.tp_multiplier * atr)
             sl_p = entry_p - (config.sl_multiplier * atr)
         else:
-            entry_p = open_entry - (spread_entry / 2.0)
+            entry_p = float(m1_cache.m1_open_bid[idx])
             tp_p = entry_p - (config.tp_multiplier * atr)
             sl_p = entry_p + (config.sl_multiplier * atr)
 
@@ -476,25 +562,39 @@ class InstitutionalBacktester:
         for step in range(max_steps):
             c_idx = idx + step
 
-            # Intraday session gap check (> 15 mins gap)
+            # Intraday / weekend session gap check (> 15 mins gap)
             if step > 0:
                 gap_sec = (m1_cache.m1_ts_us[c_idx] - m1_cache.m1_ts_us[c_idx - 1]).astype("timedelta64[s]").astype(int)
                 if gap_sec > 900:
-                    exit_idx = c_idx - 1
-                    exit_p = m1_cache.m1_bid[exit_idx] if side == "BUY" else m1_cache.m1_ask[exit_idx]
+                    # Next-available-quote liquidation after market gap at c_idx open
+                    exit_p = float(m1_cache.m1_open_bid[c_idx]) if side == "BUY" else float(m1_cache.m1_open_ask[c_idx])
                     exit_reason = "SESSION_GAP_EXPIRY"
-                    exit_ts_us = m1_cache.m1_ts_us[exit_idx]
-                    holding_steps = step
+                    exit_ts_us = m1_cache.m1_ts_us[c_idx]
+                    holding_steps = step + 1
                     break
 
-            # Executable price extremes on bar c_idx
-            sp_cur = m1_cache.m1_spread[c_idx]
-            h_cur = m1_cache.m1_high[c_idx]
-            l_cur = m1_cache.m1_low[c_idx]
+            # Friday pre-close liquidation (16:55 NY time before 17:00 NY maintenance/weekend closure)
+            bar_ts = pd.Timestamp(m1_cache.m1_ts_us[c_idx], tz="UTC").tz_convert("America/New_York")
+            if bar_ts.weekday() == 4 and bar_ts.hour == 16 and bar_ts.minute >= 55:
+                # Pre-defined session-close exit triggered at bar close before known weekend closure
+                exit_p = float(m1_cache.m1_close_bid[c_idx]) if side == "BUY" else float(m1_cache.m1_close_ask[c_idx])
+                exit_reason = "SESSION_GAP_EXPIRY"
+                exit_ts_us = m1_cache.m1_ts_us[c_idx]
+                holding_steps = step + 1
+                break
 
+            # Barrier monitoring on bar c_idx
             if side == "BUY":
-                h_bid = h_cur - (sp_cur / 2.0)
-                l_bid = l_cur - (sp_cur / 2.0)
+                # Check adverse gap-through-stop on open
+                if m1_cache.m1_open_bid[c_idx] <= sl_p:
+                    exit_p = float(m1_cache.m1_open_bid[c_idx])
+                    exit_reason = "STOP_LOSS"
+                    exit_ts_us = m1_cache.m1_ts_us[c_idx]
+                    holding_steps = step + 1
+                    break
+
+                h_bid = float(m1_cache.m1_high_bid[c_idx])
+                l_bid = float(m1_cache.m1_low_bid[c_idx])
                 hit_tp = (h_bid >= tp_p)
                 hit_sl = (l_bid <= sl_p)
 
@@ -520,8 +620,16 @@ class InstitutionalBacktester:
                     break
 
             else:  # SELL
-                h_ask = h_cur + (sp_cur / 2.0)
-                l_ask = l_cur + (sp_cur / 2.0)
+                # Check adverse gap-through-stop on open
+                if m1_cache.m1_open_ask[c_idx] >= sl_p:
+                    exit_p = float(m1_cache.m1_open_ask[c_idx])
+                    exit_reason = "STOP_LOSS"
+                    exit_ts_us = m1_cache.m1_ts_us[c_idx]
+                    holding_steps = step + 1
+                    break
+
+                h_ask = float(m1_cache.m1_high_ask[c_idx])
+                l_ask = float(m1_cache.m1_low_ask[c_idx])
                 hit_tp = (l_ask <= tp_p)
                 hit_sl = (h_ask >= sl_p)
 
@@ -549,7 +657,7 @@ class InstitutionalBacktester:
         # If loop completed without barrier touch, exit at vertical expiration close quote
         if exit_p is None:
             last_idx = idx + max_steps - 1
-            exit_p = m1_cache.m1_bid[last_idx] if side == "BUY" else m1_cache.m1_ask[last_idx]
+            exit_p = float(m1_cache.m1_close_bid[last_idx]) if side == "BUY" else float(m1_cache.m1_close_ask[last_idx])
             exit_reason = "VERTICAL_EXPIRY"
             exit_ts_us = m1_cache.m1_ts_us[last_idx]
             holding_steps = max_steps

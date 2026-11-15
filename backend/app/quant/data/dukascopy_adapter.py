@@ -169,9 +169,10 @@ class DukascopyGoldAdapter:
                 on="timestamp",
                 how="inner"
             )
-            # Explicitly mark that spread is derived from bar close proxy
+            # Explicitly mark that spread is derived from synchronized dual Bid/Ask
             df["bar_close_spread_proxy"] = np.round(df["close_ask"] - df["close_bid"], 3)
-            df["spread_type"] = "M1_BAR_CLOSE_PROXY"
+            df["open_spread"] = np.round(df["open_ask"] - df["open_bid"], 3)
+            df["spread_type"] = "DUAL_M1_BID_ASK"
         else:
             df = df_bid.copy()
             df["open_ask"] = df["open_bid"] + 0.25
@@ -179,6 +180,7 @@ class DukascopyGoldAdapter:
             df["low_ask"] = df["low_bid"] + 0.25
             df["close_ask"] = df["close_bid"] + 0.25
             df["bar_close_spread_proxy"] = 0.25
+            df["open_spread"] = 0.25
             df["spread_type"] = "ESTIMATED_CONSTANT"
 
         # Canonical standard columns (Mid-price based with explicit bid/ask and spread proxy)
@@ -232,8 +234,10 @@ class DukascopyGoldAdapter:
         }
 
         canonical_cols = [
-            "timestamp", "symbol", "open", "high", "low", "close",
-            "volume", "bid", "ask", "spread", "spread_type", "data_source"
+            "timestamp", "symbol", "open", "high", "low", "close", "volume",
+            "open_bid", "high_bid", "low_bid", "close_bid",
+            "open_ask", "high_ask", "low_ask", "close_ask",
+            "bid", "ask", "spread", "open_spread", "spread_type", "data_source"
         ]
         return df[canonical_cols], quality_report
 

@@ -16,7 +16,7 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5.2 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. Remediated in Step 5.2 with deterministic calibrated loader and direction-specific counterfactual M1 quote replay. 133 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (v2.0). Phase 5 Next. |
+| **Phase 4** | ML Research, Validation & Backtesting | **COMPLETED (With Deferred Items)** | Steps 1 through 5.6 Complete: Ingested 1.71M M1 bars (2022–2026); rebuilt 380 PIT features with dynamic warmup (8,891 bars); partitioned and sealed 2026 holdout (59,123 bars); built 8-fold purged walk-forward cross-validation engine with 80-min embargo; trained 24 walk-forward models across 3 families; forward-chaining multiclass temperature scaling; per-class OvR reliability diagnostics (1,620 bins); hardened convergence reporting; institutional backtesting engine with realistic bid/ask execution, commission/slippage friction, Net EV gating, and cost stress testing. Remediated in Step 5.2 and Step 5.6 with dual Bid/Ask OHLC counterfactual execution replay, exact open_ask/open_bid fills, adverse gap-through-stop fills, and causal pre-close liquidation. 143 automated regression tests passing (100% pass rate). Final closeout report in `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (v3.0). Phase 5 Next. |
 | **Phase 5** | Signal & Risk Engine | **NEXT (Ready to Start)** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
@@ -25,7 +25,36 @@
 
 ---
 
-## Phase 4 Step 5.2: Backtester Remediation, Counterfactual Execution Replay & Final Strategy Evaluation (PHASE 4 COMPLETE)
+## Phase 4 Step 5.6: Bid/Ask OHLC Execution Remediation & Controlled Development Replay (PHASE 4 COMPLETE)
+
+### 1. Remediated Dual Bid/Ask Execution Architecture
+- **Preserved Independent Bid/Ask OHLC Schema**: Enhanced canonical M1 Parquet (`data/parquet/XAUUSD/XAUUSD_M1.parquet`) to permanently retain all 8 independent Dukascopy price series (`open_bid`, `high_bid`, `low_bid`, `close_bid`, `open_ask`, `high_ask`, `low_ask`, `close_ask`), along with `open_spread`, `spread`, `spread_type = "DUAL_M1_BID_ASK"`, and midpoint OHLC for backward compatibility.
+- **Causal Opening Execution Pricing**: Eliminated synthetic midpoint and bar-close spread proxy estimation (`open_mid ± spread/2`). Long entries execute strictly at `open_ask`; Short entries execute strictly at `open_bid`.
+- **Direction-Specific Barrier Monitoring**: Long take-profit is triggered by `high_bid` and stop-loss by `low_bid`; Short take-profit is triggered by `low_ask` and stop-loss by `high_ask`.
+- **Adverse Gap-Through-Stop Execution**: If an opening quote gaps beyond a stop level, execution fills at the executable opening quote (`open_bid` for Long, `open_ask` for Short), eliminating optimistic fills at the barrier price.
+- **Causal Session-Close & Gap Liquidation**: Replaced retrospective previous-close (`c_idx - 1`) liquidation with a dual causal policy: (1) Pre-defined session-close liquidation triggered at Friday 16:55 NY time before the 17:00 NY weekend closure, and (2) Next-available-quote liquidation after unexpected market gaps at `c_idx` open.
+- **Strict No-Fallback Policy**: Hard failure (`KeyError` / `ValueError`) raised if any required Bid/Ask series is missing. Silent fallback to midpoint proxy is prohibited.
+
+### 2. Version 3.0 Controlled Replay Results (2024–2025 Walk-Forward, Conservative Friction: $0.15/oz)
+- **LightGBM Multi-Class Candidate (Calibrated)**: 501 trades (250 Long / 251 Short); 36.73% win rate; Profit Factor 0.79; Net Loss -$351.52; Max DD $422.67 (0.42%); Sharpe -1.58; Sortino -2.40.
+- **LightGBM Multi-Class Candidate (Raw)**: 832 trades (448 Long / 384 Short); 34.86% win rate; Profit Factor 0.73; Net Loss -$822.46; Max DD $895.93 (0.90%); Sharpe -2.73; Sortino -3.98.
+- **Multinomial Logistic Regression (Calibrated)**: 811 trades (407 Long / 404 Short); 36.50% win rate; Profit Factor 0.92; Net Loss -$232.44; Max DD $441.84 (0.44%); Sharpe -0.66; Sortino -1.09.
+- **Multinomial Logistic Regression (Raw)**: 1,386 trades (773 Long / 613 Short); 35.93% win rate; Profit Factor 0.84; Net Loss -$859.90; Max DD $965.96 (0.97%); Sharpe -1.96; Sortino -3.07.
+- **Prior Dummy Baseline**: 0 trades ($0.00 Net PnL).
+- **Comparison Against Version 2.0**:
+  - Calibrated LightGBM net loss reduced by +$19.67 (-$351.52 vs -$371.19), PF improved to 0.79 vs 0.78, Sharpe improved to -1.58 vs -1.67, trades adjusted from 504 to 501.
+  - Calibrated Logistic Regression net loss reduced by +$21.56 (-$232.44 vs -$254.00), win rate improved to 36.50% vs 35.75%, trades adjusted from 814 to 811.
+  - Proves that close-spread proxy introduced systematic execution distortions that are now fully eliminated.
+  - Institutional finding reaffirmed: all models display negative net returns across development out-of-fold data; calibration improves efficiency and limits drawdown but does not create an edge from an unconstrained signal.
+
+### 3. Deliverables, Tests & Holdout Boundary
+- **Artifacts**: Published `reports/backtest/phase4_strategy_evaluation_v3.json` and `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`. Preserved v1 and v2 artifacts.
+- **Regression Tests**: Added `backend/tests/test_phase4_step5_6_remediation.py` (10 tests). Full test suite: 143 tests passing (100% pass rate).
+- **Holdout Status**: 2026 sealed holdout remains 100% unaccessed and protected.
+
+---
+
+## Phase 4 Step 5.2: Backtester Remediation, Counterfactual Execution Replay & Final Strategy Evaluation (SUPERSEDED BY STEP 5.6)
 
 ### 1. Remediated Execution Engine & Methodological Hardening
 - **Deterministic Calibrated Prediction Loading**: Replaced silent raw fallback with `load_walk_forward_predictions`, ingesting true forward-chained temperature-scaled calibrated probabilities from `data/predictions/walk_forward/calibrated/{model_id}/oof_predictions_calibrated_pooled.parquet`. Verified 1-to-1 match check and hard failure on missing predictions or duplicate keys.

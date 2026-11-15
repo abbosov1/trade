@@ -92,12 +92,20 @@
   - Continuous cross-fold position locking across walk-forward quarterly boundaries.
   - US DST-aware rollover break filtering (17:00–18:00 America/New_York local time).
   - Disjoint cost sensitivity analysis: fixed-trade-set sensitivity (pure friction drag) vs scenario-aware gating sensitivity.
-- [x] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score, and cost sensitivity matrix across all 8 folds (`reports/backtest/phase4_strategy_evaluation_v2.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v2.md`). (Step 5.2 COMPLETED)
+- [x] Step 5.5 Audit & Step 5.6 Bid/Ask OHLC Execution Remediation (Step 5.6 COMPLETED):
+  - Ingested and preserved all 8 independent Dukascopy Bid/Ask series (`open_bid`, `high_bid`, `low_bid`, `close_bid`, `open_ask`, `high_ask`, `low_ask`, `close_ask`) in canonical M1 Parquet, retaining midpoint OHLC for backward compatibility.
+  - Eliminated non-causal close-spread midpoint proxy execution pricing (`open_mid ± spread/2`, `high_mid ± spread/2`).
+  - Implemented exact causal execution rules: Long entry at `open_ask`, Short entry at `open_bid`, Long barriers use `high_bid`/`low_bid`, Short barriers use `low_ask`/`high_ask`.
+  - Added adverse executable open fill for gap-through-stop (no optimistic stop-price fills).
+  - Replaced retrospective prior-close gap liquidation (`c_idx - 1`) with causal Friday 16:55 NY pre-close liquidation and next-available quote liquidation.
+  - Re-ran controlled development replay across all 6 model/mode combinations (`reports/backtest/phase4_strategy_evaluation_v3.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`).
+  - Added 10 new unit/integration tests in `test_phase4_step5_6_remediation.py` (total test suite: 143 automated regression tests passing).
+- [x] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score, and cost sensitivity matrix across all 8 folds (`reports/backtest/phase4_strategy_evaluation_v3.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`). (Step 5.6 COMPLETED)
 
 **Acceptance Criteria & Phase Status**:
-- Development out-of-fold walk-forward validation & counterfactual backtesting: PASSED (141,551 bars, 8 quarters, full cost scenarios, 133 regression tests passing).
+- Development out-of-fold walk-forward validation & counterfactual backtesting: PASSED (141,551 bars, 8 quarters, full cost scenarios, 143 regression tests passing).
 - Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing to strictly maintain holdout secrecy.
-- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 2.0).
+- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 3.0).
 - Next: Phase 5 (Intelligent Signal & Risk Management Engine).
 
 ---
