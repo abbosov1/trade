@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 2.1 Completed: Dataset Reconciliation, Physical Holdout Isolation & Execution-Cost Audit)
-**Last Updated**: 2026-11-15T05:35:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 2.2 Completed: Final Collision Semantics and Holdout Control Audit)
+**Last Updated**: 2026-11-15T05:45:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,49 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2.1 Done)** | Step 1 & 2 Complete; Step 2.1 Complete: 1,072-row discrepancy reconciled, physical holdout isolation enforced (master labeled file removed from training dir, secure loader with anti-leakage guards), round-turn cost conventions formalized, 202 intrabar collisions resolved SL-first, feature correlation sanitized on dev-only features. 61 tests passing. Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2.2 Done)** | Step 1, 2, 2.1 & 2.2 Complete: Collision arithmetic reconciled ($106 + 106 - 10 = 202$), directional SL semantics formalized (Long $SL < entry \to LOWER\_STOP\_LOSS$, Short $SL > entry \to UPPER\_STOP\_LOSS$), 4-layer holdout governance documented, H4 warmup timing specified (200 completed bars, 800 nominal hours, 44d 08h elapsed). 65 tests passing. Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 2.2 Verification & Acceptance Audit
+
+### 1. Collision Count Reconciliation
+- Across the 273,713 usable development M5 observations:
+  - Long Directional Collisions: 106
+  - Short Directional Collisions: 106
+  - Dual-Path Collisions: 10
+  - Unique Collision Observations: **202** ($106 + 106 - 10 = 202$)
+  - Ambiguous / Unresolved: **0**
+- 100% of the 202 collision observations resolved deterministically to `label = 0` (WAIT) with `label_status = "STOPPED_OUT"` and `barrier_hit = "NO_EDGE"`. Zero collision observations resulted in directional trade signals (`+1` or `-1`).
+
+### 2. Directional Stop-Loss Priority & Barrier Semantics
+- Long Position ($SL < Ask_{entry}$): Adverse exit barrier is **Lower Stop-Loss** (`LOWER_STOP_LOSS`).
+- Short Position ($SL > Bid_{entry}$): Adverse exit barrier is **Upper Stop-Loss** (`UPPER_STOP_LOSS`).
+- Take-Profits: Long is `UPPER_TAKE_PROFIT` (54,330 bars), Short is `LOWER_TAKE_PROFIT` (54,232 bars). Total Take-Profits: 108,562 (39.66%).
+
+### 3. Multi-Layer Holdout Governance Architecture
+- **Layer A**: Directory Separation (`data/holdout/` vs `data/labels/`).
+- **Layer B**: Programmatic Access Control (`training_loader.py` with path & timestamp guards).
+- **Layer C**: Cryptographic Integrity (SHA-256 `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`).
+- **Layer D**: Historical Usage Transparency (batch labeling executed, aggregate outcomes remain uninspected).
+- **Shared Filesystem Limitation**: Resides on local Linux filesystem; not hardware air-gapped or HSM-isolated.
+
+### 4. Precise H4 Warmup Timing
+- 200 completed H4 observations = 800 nominal trading hours.
+- Actual elapsed calendar time: 44 days 08:00:00 (2022-01-03 00:00:00 to 2022-02-16 08:00:00 UTC).
+- Weekend halts and daily 1-hour rollover breaks do not represent continuous trading hours.
+- 8,891 M5 rows quarantined (`is_warmup = 1`), 333,908 usable rows with 0 NaNs.
+
+### 5. Automated Test Suite Execution
+- **65 tests passed in 14.50s (100% pass rate)**.
+- Audit report published at `docs/PHASE_4_STEP_2_2_AUDIT.md`.
+
+---
 
 ---
 

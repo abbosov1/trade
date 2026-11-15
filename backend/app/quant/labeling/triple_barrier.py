@@ -211,20 +211,22 @@ class TripleBarrierLabeler:
 
                 if hit_tp and hit_sl:
                     # Intrabar collision: Conservative Stop-Loss First
-                    short_hit = "LOWER_STOP_LOSS"
+                    # For SHORT, the adverse barrier (stop-loss) is physically UPPER (sl_short > short_entry)
+                    short_hit = "UPPER_STOP_LOSS"
                     short_exit_p = sl_short
                     short_exit_idx = cur_idx
                     short_holding_mins = k + 1
                     short_collision = True
                     break
                 elif hit_sl:
-                    short_hit = "LOWER_STOP_LOSS"
+                    short_hit = "UPPER_STOP_LOSS"
                     short_exit_p = sl_short
                     short_exit_idx = cur_idx
                     short_holding_mins = k + 1
                     break
                 elif hit_tp:
-                    short_hit = "UPPER_TAKE_PROFIT"
+                    # For SHORT, the favorable barrier (take-profit) is physically LOWER (tp_short < short_entry)
+                    short_hit = "LOWER_TAKE_PROFIT"
                     short_exit_p = tp_short
                     short_exit_idx = cur_idx
                     short_holding_mins = k + 1
@@ -259,7 +261,7 @@ class TripleBarrierLabeler:
 
             if long_profitable and not short_profitable:
                 label = 1  # BUY
-                label_status = "HIT_TARGET" if long_hit == "UPPER_TAKE_PROFIT" else "VALID"
+                label_status = "HIT_TARGET" if "TAKE_PROFIT" in long_hit else "VALID"
                 primary_entry_p = long_entry
                 primary_exit_p = long_exit_p
                 primary_hit = long_hit
@@ -267,7 +269,7 @@ class TripleBarrierLabeler:
                 primary_holding = long_holding_mins
             elif short_profitable and not long_profitable:
                 label = -1  # SELL
-                label_status = "HIT_TARGET" if short_hit == "UPPER_TAKE_PROFIT" else "VALID"
+                label_status = "HIT_TARGET" if "TAKE_PROFIT" in short_hit else "VALID"
                 primary_entry_p = short_entry
                 primary_exit_p = short_exit_p
                 primary_hit = short_hit
@@ -277,7 +279,7 @@ class TripleBarrierLabeler:
                 label = 0  # WAIT
                 if long_profitable and short_profitable:
                     label_status = "CONFLICTING"
-                elif long_hit == "LOWER_STOP_LOSS" and short_hit == "LOWER_STOP_LOSS":
+                elif "STOP_LOSS" in long_hit and "STOP_LOSS" in short_hit:
                     label_status = "STOPPED_OUT"
                 else:
                     label_status = "EXPIRED"

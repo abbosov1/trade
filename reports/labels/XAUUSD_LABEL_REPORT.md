@@ -24,15 +24,24 @@ The 1,072 development rows with `label_status == 'ENTRY_UNAVAILABLE'` were exclu
 
 ---
 
-## 2. Dual-Touch Intrabar Barrier Collisions & Resolution Policy
+## 2. Directional Barrier Collisions & Resolution Reconciliation
 
-Because barrier checks traverse high-resolution 1-minute OHLC extremes, high and low prices within an M1 candle can occasionally cross both the Take-Profit and Stop-Loss boundaries simultaneously.
-- **Resolution Policy**: Conservative **Stop-Loss First** (`SL_HIT`). Dual-touch collisions are immediately resolved as `LOWER_STOP_LOSS`.
-- **Development Period Collision Counts** (273,713 usable bars):
-  - Total Bars with Intrabar Collisions: **202** (0.07%)
-  - Long Collisions: **106**
-  - Short Collisions: **106**
-  - Unresolved Ambiguous Records: **0 (0.00%)** (all deterministically resolved by stop-loss priority)
+Because barrier checks traverse high-resolution 1-minute OHLC extremes over 16-bar horizons, intrabar spikes can touch both Take-Profit and Stop-Loss boundaries simultaneously.
+- **Directional Stop-Loss Priority**:
+  - Long dual-touch collision resolves to **Lower Stop-Loss** (`LOWER_STOP_LOSS`, $SL < \text{entry}$).
+  - Short dual-touch collision resolves to **Upper Stop-Loss** (`UPPER_STOP_LOSS`, $SL > \text{entry}$).
+  - Neither collision can ever resolve to a Take-Profit or produce a positive return.
+  - All 202 collision observations result in `label = 0` (WAIT) and `label_status = "STOPPED_OUT"`.
+
+### Collision Reconciliation Table (Development Partition: 273,713 Usable Bars)
+| Metric | Event Count | Description |
+| :--- | :---: | :--- |
+| **Long Directional Collisions** | **106** | Long touched both $TP$ and $SL$ within same M1 bar (resolved as `LOWER_STOP_LOSS`) |
+| **Short Directional Collisions** | **106** | Short touched both $TP$ and $SL$ within same M1 bar (resolved as `UPPER_STOP_LOSS`) |
+| **Total Directional Collision Events** | **212** | Sum of directional collision occurrences (106 + 106) |
+| **Dual-Direction Collision Bars** | **10** | Observations where BOTH Long and Short experienced collisions |
+| **Unique Collision Observations** | **202** | Unique M5 bars with at least one collision (106 + 106 - 10 = 202) |
+| **Unresolved Ambiguous Records** | **0** | Deterministically resolved via directional Stop-Loss priority |
 
 ---
 
@@ -53,25 +62,29 @@ SELL (-1) : 75,546 (27.60%)
 DEVELOPMENT PERIOD BARRIER HIT DISTRIBUTION
 ============================================================
 NO_EDGE               : 119,983 (43.84%)
-UPPER_TAKE_PROFIT     : 108,562 (39.66%)
+UPPER_TAKE_PROFIT     :  54,330 (19.85%)
+LOWER_TAKE_PROFIT     :  54,232 (19.81%)
 VERTICAL_EXPIRY       :  45,168 (16.50%)
 ============================================================
 ```
 
 ---
 
-## 4. Final Sealed Holdout Isolation (January – October 2026)
+## 4. Final Sealed Holdout Governance Architecture (January – October 2026)
 
 - **Dataset File**: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`
 - **Total Observations**: **59,123 bars**
 - **Date Range**: 2026-01-01 00:00:00 UTC to 2026-10-30 20:59:00 UTC
 - **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`
-- **Physical Access Isolation**:
-  - The unpartitioned master labeled file has been **completely removed** from `data/labels/XAUUSD/`.
-  - Normal training loaders are restricted to `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet`.
-  - Any attempt to load from `data/holdout/` raises a `HoldoutAccessViolationError`.
-  - Any training dataset containing timestamps $\ge$ 2026-01-01 raises a `HoldoutTimestampLeakageError`.
-  - Holdout outcome distributions and returns remain **strictly sealed and uninspected**.
+
+### Multi-Layer Holdout Governance Architecture
+1. **Layer A — File Separation**: The holdout partition is stored in a separate directory path (`data/holdout/`) completely distinct from the model training directory (`data/labels/`). There is no unpartitioned master labeled file.
+2. **Layer B — Programmatic Access Control**: The institutional loader (`training_loader.py`) enforces strict path blocking against `data/holdout/`, rejects directory globs/wildcards, and inspects timestamps to fail if any record has timestamp >= 2026-01-01 UTC.
+3. **Layer C — Cryptographic Integrity**: The SHA-256 checksum (`e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`) verifies file immutability and detects unauthorized modification without opening the dataset.
+4. **Layer D — Historical Usage Transparency**: Row-level holdout labels were generated during the historical batch pipeline run, but aggregate holdout performance metrics (class distributions, barrier hits, win rate, Sharpe) remain strictly uninspected, unsummarized, and unused.
+
+> [!CAUTION]
+> **Shared Filesystem Limitation**: Because the development environment and holdout partition reside on the same Linux filesystem, programmatic loader guards can be bypassed by unconstrained shell commands or custom scripts. True physical isolation would require network air-gapping or HSM-encrypted key separation.
 
 ---
 
@@ -79,5 +92,5 @@ VERTICAL_EXPIRY       :  45,168 (16.50%)
 
 | Partition | Path | Rows | Size | SHA-256 Checksum |
 | :--- | :--- | :---: | :---: | :--- |
-| **Development (2022–2025)** | `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet` | 283,676 | 248.70 MB | `0f8eb203a733963558c23ed139821386dd8f949c21bb11902e4f3ba8ebc76ff2` |
-| **Sealed Holdout (2026)** | `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` | 59,123 | 53.40 MB | `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa` |
+| **Development (2022–2025)** | `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet` | 283,676 | 248.72 MB | `bf1816cb818c388af357c29c04ec1aa8af9cc12f07a349766e6fe57672cdd0dd` |
+| **Sealed Holdout (2026)** | `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` | 59,123 | 56.65 MB | `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa` |
