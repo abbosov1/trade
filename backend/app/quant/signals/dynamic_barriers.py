@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from enum import Enum
+import hashlib
+import json
 import math
 from typing import Any, Dict, List, Literal, Optional, Union
 
@@ -29,6 +31,13 @@ from backend.app.quant.signals.regime_evaluator import (
     TrendState,
     VolatilityState,
 )
+
+
+class QuoteSide(str, Enum):
+    """Executable quote side provenance."""
+    BID = "BID"
+    ASK = "ASK"
+    MID = "MID"
 
 
 class PivotType(str, Enum):
@@ -48,6 +57,7 @@ class StructuralPivot:
     pivot_at: datetime
     confirmed_at: datetime
     available_at: datetime
+    quote_side: QuoteSide
     is_confirmed: bool = True
 
 
@@ -77,9 +87,37 @@ class RegimeBarrierProfile:
     regime: VolatilityState
     atr_stop_multiplier: float
     target_rr_multiplier: float
-    structural_buffer_pts: float
+    structural_buffer_price: float
     max_holding_duration: timedelta
     version: str = "v1.0.0"
+
+    def __init__(
+        self,
+        regime: VolatilityState,
+        atr_stop_multiplier: float,
+        target_rr_multiplier: float,
+        structural_buffer_price: Optional[float] = None,
+        max_holding_duration: timedelta = timedelta(hours=2),
+        version: str = "v1.0.0",
+        structural_buffer_pts: Optional[float] = None,
+    ):
+        if structural_buffer_price is not None:
+            buf = structural_buffer_price
+        elif structural_buffer_pts is not None:
+            buf = structural_buffer_pts
+        else:
+            buf = 0.5
+        object.__setattr__(self, "regime", regime)
+        object.__setattr__(self, "atr_stop_multiplier", float(atr_stop_multiplier))
+        object.__setattr__(self, "target_rr_multiplier", float(target_rr_multiplier))
+        object.__setattr__(self, "structural_buffer_price", float(buf))
+        object.__setattr__(self, "max_holding_duration", max_holding_duration)
+        object.__setattr__(self, "version", version)
+
+    @property
+    def structural_buffer_pts(self) -> float:
+        """Deprecated backward-compatible alias for structural_buffer_price."""
+        return self.structural_buffer_price
 
 
 @dataclass(frozen=True)
@@ -93,7 +131,7 @@ class DynamicBarrierConfig:
             regime=VolatilityState.LOW,
             atr_stop_multiplier=1.2,
             target_rr_multiplier=1.8,
-            structural_buffer_pts=0.5,
+            structural_buffer_price=0.5,
             max_holding_duration=timedelta(hours=4),
             version="v1.0.0",
         ),
@@ -101,7 +139,7 @@ class DynamicBarrierConfig:
             regime=VolatilityState.NORMAL,
             atr_stop_multiplier=1.5,
             target_rr_multiplier=1.7,
-            structural_buffer_pts=0.75,
+            structural_buffer_price=0.75,
             max_holding_duration=timedelta(hours=2),
             version="v1.0.0",
         ),
@@ -109,7 +147,7 @@ class DynamicBarrierConfig:
             regime=VolatilityState.EXPANDING,
             atr_stop_multiplier=2.0,
             target_rr_multiplier=1.5,
-            structural_buffer_pts=1.0,
+            structural_buffer_price=1.0,
             max_holding_duration=timedelta(hours=1),
             version="v1.0.0",
         ),
@@ -117,7 +155,90 @@ class DynamicBarrierConfig:
     allow_atr_only_fallback: bool = False
     max_pivot_age_seconds: float = 86400.0          # 24 hours
     max_quote_staleness_seconds: float = 900.0      # 15 minutes
-    max_stop_distance_pts: float = 50.0             # Policy maximum stop distance in USD/oz
+    max_stop_distance_price: float = 50.0           # Policy maximum stop distance in USD/oz
+
+    def __init__(
+        self,
+        version: str = "v1.0.0",
+        profiles: Optional[Dict[VolatilityState, RegimeBarrierProfile]] = None,
+        allow_atr_only_fallback: bool = False,
+        max_pivot_age_seconds: float = 86400.0,
+        max_quote_staleness_seconds: float = 900.0,
+        max_stop_distance_price: Optional[float] = None,
+        max_stop_distance_pts: Optional[float] = None,
+    ):
+        if max_stop_distance_price is not None:
+            max_p = max_stop_distance_price
+        elif max_stop_distance_pts is not None:
+            max_p = max_stop_distance_pts
+        else:
+            max_p = 50.0
+
+        if profiles is None:
+            profiles = {
+                VolatilityState.LOW: RegimeBarrierProfile(
+                    regime=VolatilityState.LOW,
+                    atr_stop_multiplier=1.2,
+                    target_rr_multiplier=1.8,
+                    structural_buffer_price=0.5,
+                    max_holding_duration=timedelta(hours=4),
+                    version="v1.0.0",
+                ),
+                VolatilityState.NORMAL: RegimeBarrierProfile(
+                    regime=VolatilityState.NORMAL,
+                    atr_stop_multiplier=1.5,
+                    target_rr_multiplier=1.7,
+                    structural_buffer_price=0.75,
+                    max_holding_duration=timedelta(hours=2),
+                    version="v1.0.0",
+                ),
+                VolatilityState.EXPANDING: RegimeBarrierProfile(
+                    regime=VolatilityState.EXPANDING,
+                    atr_stop_multiplier=2.0,
+                    target_rr_multiplier=1.5,
+                    structural_buffer_price=1.0,
+                    max_holding_duration=timedelta(hours=1),
+                    version="v1.0.0",
+                ),
+            }
+        object.__setattr__(self, "version", version)
+        object.__setattr__(self, "profiles", profiles)
+        object.__setattr__(self, "allow_atr_only_fallback", allow_atr_only_fallback)
+        object.__setattr__(self, "max_pivot_age_seconds", float(max_pivot_age_seconds))
+        object.__setattr__(self, "max_quote_staleness_seconds", float(max_quote_staleness_seconds))
+        object.__setattr__(self, "max_stop_distance_price", float(max_p))
+
+    @property
+    def max_stop_distance_pts(self) -> float:
+        """Deprecated backward-compatible alias for max_stop_distance_price."""
+        return self.max_stop_distance_price
+
+    @property
+    def config_fingerprint(self) -> str:
+        """
+        Deterministic canonical SHA-256 fingerprint across all material configuration parameters.
+        Returns a 16-character hexadecimal digest.
+        """
+        canonical_dict = {
+            "version": self.version,
+            "allow_atr_only_fallback": self.allow_atr_only_fallback,
+            "max_pivot_age_seconds": float(self.max_pivot_age_seconds),
+            "max_quote_staleness_seconds": float(self.max_quote_staleness_seconds),
+            "max_stop_distance_price": float(self.max_stop_distance_price),
+            "profiles": {
+                regime.value: {
+                    "regime": profile.regime.value,
+                    "atr_stop_multiplier": float(profile.atr_stop_multiplier),
+                    "target_rr_multiplier": float(profile.target_rr_multiplier),
+                    "structural_buffer_price": float(profile.structural_buffer_price),
+                    "max_holding_duration_seconds": float(profile.max_holding_duration.total_seconds()),
+                    "version": profile.version,
+                }
+                for regime, profile in sorted(self.profiles.items(), key=lambda item: item[0].value)
+            },
+        }
+        canonical_json = json.dumps(canonical_dict, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -131,16 +252,39 @@ class DynamicBarrierOutput:
     stop_loss_price: float
     take_profit_price: float
     vertical_barrier_at: datetime
-    stop_distance_pts: float
-    target_distance_pts: float
+    trade_stop_risk_price: float                    # USD/oz (P_entry - P_stop for BUY, P_stop - P_entry for SELL)
+    trade_target_reward_price: float                # USD/oz (P_target - P_entry for BUY, P_entry - P_target for SELL)
+    broker_sl_placement_distance_price: float       # USD/oz (P_exit_quote - P_stop for BUY, P_stop - P_exit_quote for SELL)
+    broker_tp_placement_distance_price: float       # USD/oz (P_target - P_exit_quote for BUY, P_exit_quote - P_target for SELL)
     round_turn_friction_usd: float
     gross_reward_to_risk: float
     cost_adjusted_reward_to_risk: Optional[float]
     tick_rounding_details: Dict[str, Any]
     volatility_regime: VolatilityState
     profile_version: str
+    config_fingerprint: str
     rejection_reasons: List[str]
     provenance: Dict[str, Any]
+
+    @property
+    def stop_distance_price(self) -> float:
+        """Alias for trade_stop_risk_price in USD/oz."""
+        return self.trade_stop_risk_price
+
+    @property
+    def target_distance_price(self) -> float:
+        """Alias for trade_target_reward_price in USD/oz."""
+        return self.trade_target_reward_price
+
+    @property
+    def stop_distance_pts(self) -> float:
+        """Deprecated backward-compatible alias for trade_stop_risk_price."""
+        return self.trade_stop_risk_price
+
+    @property
+    def target_distance_pts(self) -> float:
+        """Deprecated backward-compatible alias for trade_target_reward_price."""
+        return self.trade_target_reward_price
 
 
 class DynamicBarrierCalculator:
@@ -292,6 +436,7 @@ class DynamicBarrierCalculator:
             provenance["pivot_price"] = pivot.price
             provenance["pivot_at"] = pivot.pivot_at.isoformat() if pivot.pivot_at and pivot.pivot_at.tzinfo else None
             provenance["pivot_confirmed_at"] = pivot.confirmed_at.isoformat() if pivot.confirmed_at and pivot.confirmed_at.tzinfo else None
+            provenance["pivot_quote_side"] = getattr(pivot.quote_side, "value", str(pivot.quote_side))
 
             # Timezone awareness
             for ts in (pivot.pivot_at, pivot.confirmed_at, pivot.available_at):
@@ -320,6 +465,14 @@ class DynamicBarrierCalculator:
             elif norm_dir == "SELL" and pivot.pivot_type != PivotType.SWING_HIGH:
                 rejection_reasons.append("STRUCTURE_DIRECTION_MISMATCH")
 
+            # Executable quote side provenance match
+            if norm_dir == "BUY":
+                if pivot.quote_side != QuoteSide.BID:
+                    rejection_reasons.append("STRUCTURE_QUOTE_SIDE_MISMATCH")
+            elif norm_dir == "SELL":
+                if pivot.quote_side != QuoteSide.ASK:
+                    rejection_reasons.append("STRUCTURE_QUOTE_SIDE_MISMATCH")
+
         # 7. Validate Transaction Costs
         round_turn_cost: float = 0.0
         if round_turn_cost_override is not None:
@@ -345,14 +498,17 @@ class DynamicBarrierCalculator:
                 stop_loss_price=0.0,
                 take_profit_price=0.0,
                 vertical_barrier_at=dummy_ts,
-                stop_distance_pts=0.0,
-                target_distance_pts=0.0,
+                trade_stop_risk_price=0.0,
+                trade_target_reward_price=0.0,
+                broker_sl_placement_distance_price=0.0,
+                broker_tp_placement_distance_price=0.0,
                 round_turn_friction_usd=round_turn_cost,
                 gross_reward_to_risk=0.0,
                 cost_adjusted_reward_to_risk=None,
                 tick_rounding_details={},
                 volatility_regime=vol_regime,
                 profile_version=profile.version if profile else self.config.version,
+                config_fingerprint=self.config.config_fingerprint,
                 rejection_reasons=rejection_reasons,
                 provenance=provenance,
             )
@@ -373,7 +529,7 @@ class DynamicBarrierCalculator:
             raw_atr_stop = entry_price - (quote.atr_14 * profile.atr_stop_multiplier)
 
             if pivot is not None and not used_atr_only_fallback:
-                raw_struct_stop = pivot.price - profile.structural_buffer_pts
+                raw_struct_stop = pivot.price - profile.structural_buffer_price
                 if raw_struct_stop >= entry_price:
                     rejection_reasons.append("STRUCTURE_INVALID_PRICE")
                 # Conservative stop respects both ATR distance and structural protection
@@ -390,7 +546,7 @@ class DynamicBarrierCalculator:
             raw_atr_stop = entry_price + (quote.atr_14 * profile.atr_stop_multiplier)
 
             if pivot is not None and not used_atr_only_fallback:
-                raw_struct_stop = pivot.price + profile.structural_buffer_pts
+                raw_struct_stop = pivot.price + profile.structural_buffer_price
                 if raw_struct_stop <= entry_price:
                     rejection_reasons.append("STRUCTURE_INVALID_PRICE")
                 # Conservative stop respects both ATR distance and structural resistance
@@ -430,11 +586,15 @@ class DynamicBarrierCalculator:
 
         # 10. Post-Rounding Recalculation & Boundary Validation
         if norm_dir == "BUY":
-            stop_distance = round(entry_price - rounded_stop, spec.digits)
-            target_distance = round(rounded_target - entry_price, spec.digits)
-        else:
-            stop_distance = round(rounded_stop - entry_price, spec.digits)
-            target_distance = round(entry_price - rounded_target, spec.digits)
+            trade_stop_risk = round(entry_price - rounded_stop, spec.digits)
+            trade_target_reward = round(rounded_target - entry_price, spec.digits)
+            broker_sl_dist = round(quote.bid - rounded_stop, spec.digits)
+            broker_tp_dist = round(rounded_target - quote.bid, spec.digits)
+        else:  # SELL
+            trade_stop_risk = round(rounded_stop - entry_price, spec.digits)
+            trade_target_reward = round(entry_price - rounded_target, spec.digits)
+            broker_sl_dist = round(rounded_stop - quote.ask, spec.digits)
+            broker_tp_dist = round(quote.ask - rounded_target, spec.digits)
 
         tick_rounding_details = {
             "tick_size": spec.tick_size,
@@ -443,28 +603,42 @@ class DynamicBarrierCalculator:
             "pre_round_target": raw_target,
             "rounded_stop": rounded_stop,
             "rounded_target": rounded_target,
+            "trade_stop_risk_price": trade_stop_risk,
+            "trade_target_reward_price": trade_target_reward,
+            "broker_sl_placement_distance_price": broker_sl_dist,
+            "broker_tp_placement_distance_price": broker_tp_dist,
         }
 
-        # Validate stop distance bounds
-        if stop_distance <= 0:
+        min_broker_dist = spec.min_broker_stop_distance_usd
+
+        # Validate trade stop risk bounds
+        if trade_stop_risk <= 0:
             rejection_reasons.append("STOP_DISTANCE_INVALID")
-        elif stop_distance < spec.min_broker_stop_distance_usd:
-            rejection_reasons.append("STOP_DISTANCE_BELOW_MINIMUM")
-        elif stop_distance > self.config.max_stop_distance_pts:
+        elif trade_stop_risk > self.config.max_stop_distance_price:
             rejection_reasons.append("STOP_DISTANCE_EXCEEDS_POLICY")
 
-        if target_distance <= 0:
+        # Validate trade target reward bounds
+        if trade_target_reward <= 0:
             rejection_reasons.append("TARGET_DISTANCE_INVALID")
+
+        # Validate broker placement distances against broker stops_level
+        if broker_sl_dist <= 0 or broker_sl_dist < min_broker_dist:
+            if "STOP_DISTANCE_BELOW_MINIMUM" not in rejection_reasons:
+                rejection_reasons.append("STOP_DISTANCE_BELOW_MINIMUM")
+
+        if broker_tp_dist <= 0 or broker_tp_dist < min_broker_dist:
+            if "TARGET_DISTANCE_BELOW_MINIMUM" not in rejection_reasons:
+                rejection_reasons.append("TARGET_DISTANCE_BELOW_MINIMUM")
 
         # 11. Reward-to-Risk Calculations
         gross_rr: float = 0.0
         cost_adjusted_rr: Optional[float] = None
 
-        if stop_distance > 0 and target_distance > 0:
-            gross_rr = round(target_distance / stop_distance, 4)
+        if trade_stop_risk > 0 and trade_target_reward > 0:
+            gross_rr = round(trade_target_reward / trade_stop_risk, 4)
 
-            net_reward = target_distance - round_turn_cost
-            net_risk = stop_distance + round_turn_cost
+            net_reward = trade_target_reward - round_turn_cost
+            net_risk = trade_stop_risk + round_turn_cost
 
             if net_reward <= 0 or net_risk <= 0:
                 rejection_reasons.append("NONPOSITIVE_NET_REWARD")
@@ -481,14 +655,17 @@ class DynamicBarrierCalculator:
             stop_loss_price=rounded_stop,
             take_profit_price=rounded_target,
             vertical_barrier_at=vertical_barrier_at,
-            stop_distance_pts=stop_distance,
-            target_distance_pts=target_distance,
+            trade_stop_risk_price=trade_stop_risk,
+            trade_target_reward_price=trade_target_reward,
+            broker_sl_placement_distance_price=broker_sl_dist,
+            broker_tp_placement_distance_price=broker_tp_dist,
             round_turn_friction_usd=round_turn_cost,
             gross_reward_to_risk=gross_rr,
             cost_adjusted_reward_to_risk=cost_adjusted_rr,
             tick_rounding_details=tick_rounding_details,
             volatility_regime=vol_regime,
             profile_version=profile.version,
+            config_fingerprint=self.config.config_fingerprint,
             rejection_reasons=rejection_reasons,
             provenance=provenance,
         )

@@ -28,6 +28,7 @@ from backend.app.quant.signals.dynamic_barriers import (
     DynamicBarrierOutput,
     ExecutableQuote,
     PivotType,
+    QuoteSide,
     RegimeBarrierProfile,
     StructuralPivot,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "MTFConfirmationConfig",
     "MTFConfirmationOutput",
     "CausalMultiTimeframeConfirmationEvaluator",
+    "QuoteSide",
     "PivotType",
     "StructuralPivot",
     "ExecutableQuote",

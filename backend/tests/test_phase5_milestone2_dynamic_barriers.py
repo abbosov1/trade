@@ -11,6 +11,7 @@ No reliance on real or quarantined data lakes.
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import math
+from typing import Optional
 import pytest
 
 from backend.app.quant.models.cost_model import ExecutionCostModel
@@ -21,6 +22,7 @@ from backend.app.quant.signals.dynamic_barriers import (
     DynamicBarrierOutput,
     ExecutableQuote,
     PivotType,
+    QuoteSide,
     RegimeBarrierProfile,
     StructuralPivot,
 )
@@ -116,15 +118,19 @@ def make_test_pivot(
     pivot_at: datetime = datetime(2025, 6, 1, 10, 30, tzinfo=timezone.utc),
     confirmed_at: datetime = datetime(2025, 6, 1, 10, 45, tzinfo=timezone.utc),
     available_at: datetime = datetime(2025, 6, 1, 10, 45, 0, 100000, tzinfo=timezone.utc),
+    quote_side: Optional[QuoteSide] = None,
     is_confirmed: bool = True,
 ) -> StructuralPivot:
     """Creates a causally confirmed point-in-time structural swing pivot."""
+    if quote_side is None:
+        quote_side = QuoteSide.BID if pivot_type == PivotType.SWING_LOW else QuoteSide.ASK
     return StructuralPivot(
         pivot_type=pivot_type,
         price=price,
         pivot_at=pivot_at,
         confirmed_at=confirmed_at,
         available_at=available_at,
+        quote_side=quote_side,
         is_confirmed=is_confirmed,
     )
 
@@ -744,4 +750,302 @@ class TestFailClosedAudits:
         out = self.calculator.calculate_barriers("BUY", self.decision_at, self.quote, self.regime, bad_spec, self.pivot)
         assert out.is_accepted is False
         assert "INVALID_INSTRUMENT_SPECIFICATION" in out.rejection_reasons
+
+
+# ===========================================================================
+# 8. MILESTONE 2.1 REMEDIATION TESTS
+# ===========================================================================
+
+class TestMilestone21BrokerDistanceValidation:
+    """
+    Remediation tests for broker stop distance validation measured from current
+    market exit quotes (Bid for BUY, Ask for SELL) and separation from trade risk.
+    """
+
+    def setup_method(self):
+        self.calculator = DynamicBarrierCalculator()
+        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        self.regime_buy = make_test_regime(trend=TrendState.BULLISH)
+        self.regime_sell = make_test_regime(trend=TrendState.BEARISH)
+
+    def test_buy_stop_passes_from_entry_ask_but_fails_from_market_bid(self):
+        """
+        Critical audit case:
+        Entry = Ask (2350.50), Market exit = Bid (2350.00), spread = 0.50.
+        Broker stops_level = 100 points = 1.00 USD/oz.
+        Stop price = 2349.30.
+        Trade stop risk = 2350.50 - 2349.30 = 1.20 USD >= 1.00 USD (would pass if measured from entry).
+        Broker placement distance = 2350.00 - 2349.30 = 0.70 USD < 1.00 USD (FAILS broker rule).
+        Must be rejected with STOP_DISTANCE_BELOW_MINIMUM.
+        """
+        spec = make_test_spec(digits=2, tick_size=0.01, stops_level=100)
+        # Use atr_14 = 0.8 so ATR stop is 2350.50 - (0.8 * 1.5) = 2349.30
+        quote = make_test_quote(bid=2350.00, ask=2350.50, atr_14=0.8)
+        # Pivot at 2350.05, buffer 0.75 -> raw struct stop = 2349.30
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2350.05, quote_side=QuoteSide.BID)
+
+        out = self.calculator.calculate_barriers("BUY", self.decision_at, quote, self.regime_buy, spec, pivot)
+
+        assert out.is_accepted is False
+        assert "STOP_DISTANCE_BELOW_MINIMUM" in out.rejection_reasons
+        assert out.trade_stop_risk_price == 1.20
+        assert out.broker_sl_placement_distance_price == 0.70
+
+    def test_sell_stop_passes_from_entry_bid_but_fails_from_market_ask(self):
+        """
+        Critical audit case for SELL:
+        Entry = Bid (2350.00), Market exit = Ask (2350.50), spread = 0.50.
+        Broker stops_level = 100 points = 1.00 USD/oz.
+        Stop price = 2351.20.
+        Trade stop risk = 2351.20 - 2350.00 = 1.20 USD >= 1.00 USD (would pass if measured from entry).
+        Broker placement distance = 2351.20 - 2350.50 = 0.70 USD < 1.00 USD (FAILS broker rule).
+        Must be rejected with STOP_DISTANCE_BELOW_MINIMUM.
+        """
+        spec = make_test_spec(digits=2, tick_size=0.01, stops_level=100)
+        # Use atr_14 = 0.8 so ATR stop is 2350.00 + (0.8 * 1.5) = 2351.20
+        quote = make_test_quote(bid=2350.00, ask=2350.50, atr_14=0.8)
+        # Pivot at 2350.45, buffer 0.75 -> raw struct stop = 2351.20
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_HIGH, price=2350.45, quote_side=QuoteSide.ASK)
+
+        out = self.calculator.calculate_barriers("SELL", self.decision_at, quote, self.regime_sell, spec, pivot)
+
+        assert out.is_accepted is False
+        assert "STOP_DISTANCE_BELOW_MINIMUM" in out.rejection_reasons
+        assert out.trade_stop_risk_price == 1.20
+        assert out.broker_sl_placement_distance_price == 0.70
+
+    def test_buy_take_profit_distance_below_broker_minimum_fails_closed(self):
+        """
+        Take-profit placement distance measured from current Bid must respect broker stops_level.
+        """
+        # stops_level = 500 points = 5.00 USD
+        spec = make_test_spec(digits=2, tick_size=0.01, stops_level=500)
+        # ATR = 1.0 -> stop dist = 1.50 -> target dist = 2.55 -> target price = 2352.80
+        # broker_tp_dist = 2352.80 - 2350.00 = 2.80 USD < 5.00 USD
+        quote = make_test_quote(bid=2350.00, ask=2350.25, atr_14=1.0)
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2349.5, quote_side=QuoteSide.BID)
+
+        out = self.calculator.calculate_barriers("BUY", self.decision_at, quote, self.regime_buy, spec, pivot)
+
+        assert out.is_accepted is False
+        assert "TARGET_DISTANCE_BELOW_MINIMUM" in out.rejection_reasons
+        assert out.broker_tp_placement_distance_price == 2.80
+
+    def test_sell_take_profit_distance_below_broker_minimum_fails_closed(self):
+        """
+        Take-profit placement distance for SELL measured from current Ask must respect broker stops_level.
+        """
+        # stops_level = 500 points = 5.00 USD
+        spec = make_test_spec(digits=2, tick_size=0.01, stops_level=500)
+        quote = make_test_quote(bid=2350.00, ask=2350.25, atr_14=1.0)
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_HIGH, price=2350.5, quote_side=QuoteSide.ASK)
+
+        out = self.calculator.calculate_barriers("SELL", self.decision_at, quote, self.regime_sell, spec, pivot)
+
+        assert out.is_accepted is False
+        assert "TARGET_DISTANCE_BELOW_MINIMUM" in out.rejection_reasons
+
+
+class TestMilestone21StructuralPivotQuoteSide:
+    """
+    Remediation tests for structural pivot executable quote-side provenance.
+    Enforces BUY requires SWING_LOW on BID; SELL requires SWING_HIGH on ASK.
+    Rejects MID and mismatched quote sides.
+    """
+
+    def setup_method(self):
+        self.calculator = DynamicBarrierCalculator()
+        self.decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        self.spec = make_test_spec()
+        self.quote = make_test_quote()
+        self.regime_buy = make_test_regime(trend=TrendState.BULLISH)
+        self.regime_sell = make_test_regime(trend=TrendState.BEARISH)
+
+    def test_buy_with_bid_quote_side_accepted(self):
+        """BUY with SWING_LOW on BID quote side is accepted."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2345.0, quote_side=QuoteSide.BID)
+        out = self.calculator.calculate_barriers("BUY", self.decision_at, self.quote, self.regime_buy, self.spec, pivot)
+        assert out.is_accepted is True
+        assert out.provenance["pivot_quote_side"] == "BID"
+
+    def test_buy_with_ask_quote_side_rejected(self):
+        """BUY with SWING_LOW on ASK quote side fails closed with STRUCTURE_QUOTE_SIDE_MISMATCH."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2345.0, quote_side=QuoteSide.ASK)
+        out = self.calculator.calculate_barriers("BUY", self.decision_at, self.quote, self.regime_buy, self.spec, pivot)
+        assert out.is_accepted is False
+        assert "STRUCTURE_QUOTE_SIDE_MISMATCH" in out.rejection_reasons
+
+    def test_buy_with_mid_quote_side_rejected(self):
+        """BUY with SWING_LOW on MID quote side fails closed with STRUCTURE_QUOTE_SIDE_MISMATCH."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2345.0, quote_side=QuoteSide.MID)
+        out = self.calculator.calculate_barriers("BUY", self.decision_at, self.quote, self.regime_buy, self.spec, pivot)
+        assert out.is_accepted is False
+        assert "STRUCTURE_QUOTE_SIDE_MISMATCH" in out.rejection_reasons
+
+    def test_sell_with_ask_quote_side_accepted(self):
+        """SELL with SWING_HIGH on ASK quote side is accepted."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_HIGH, price=2355.0, quote_side=QuoteSide.ASK)
+        out = self.calculator.calculate_barriers("SELL", self.decision_at, self.quote, self.regime_sell, self.spec, pivot)
+        assert out.is_accepted is True
+        assert out.provenance["pivot_quote_side"] == "ASK"
+
+    def test_sell_with_bid_quote_side_rejected(self):
+        """SELL with SWING_HIGH on BID quote side fails closed with STRUCTURE_QUOTE_SIDE_MISMATCH."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_HIGH, price=2355.0, quote_side=QuoteSide.BID)
+        out = self.calculator.calculate_barriers("SELL", self.decision_at, self.quote, self.regime_sell, self.spec, pivot)
+        assert out.is_accepted is False
+        assert "STRUCTURE_QUOTE_SIDE_MISMATCH" in out.rejection_reasons
+
+    def test_sell_with_mid_quote_side_rejected(self):
+        """SELL with SWING_HIGH on MID quote side fails closed with STRUCTURE_QUOTE_SIDE_MISMATCH."""
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_HIGH, price=2355.0, quote_side=QuoteSide.MID)
+        out = self.calculator.calculate_barriers("SELL", self.decision_at, self.quote, self.regime_sell, self.spec, pivot)
+        assert out.is_accepted is False
+        assert "STRUCTURE_QUOTE_SIDE_MISMATCH" in out.rejection_reasons
+
+
+class TestMilestone21DimensionalSeparation:
+    """
+    Tests dimensional independence when broker point != broker tick_size.
+    Ensures broker minimum distance uses stops_level * point while tick rounding uses tick_size.
+    """
+
+    def test_distinct_point_and_tick_size(self):
+        """
+        Specification with digits=3, point=0.001, tick_size=0.01, stops_level=50.
+        min_broker_stop_distance_usd = 50 * 0.001 = 0.050 USD/oz.
+        Tick rounding must quantize to 0.01, not 0.001.
+        """
+        spec = make_test_spec(digits=3, point=0.001, tick_size=0.01, stops_level=50)
+        assert spec.min_broker_stop_distance_usd == 0.050
+
+        calc = DynamicBarrierCalculator()
+        decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        quote = make_test_quote(bid=2350.005, ask=2350.255, atr_14=3.0)
+        regime = make_test_regime(trend=TrendState.BULLISH)
+        pivot = make_test_pivot(pivot_type=PivotType.SWING_LOW, price=2345.123, quote_side=QuoteSide.BID)
+
+        out = calc.calculate_barriers("BUY", decision_at, quote, regime, spec, pivot)
+        assert out.is_accepted is True
+        # Check that stop loss price is rounded to 0.01 tick
+        d_stop = Decimal(str(out.stop_loss_price))
+        assert (d_stop % Decimal("0.01")) == Decimal("0")
+        assert out.broker_sl_placement_distance_price >= spec.min_broker_stop_distance_usd
+
+
+class TestMilestone21UnitNamingAndAliases:
+    """
+    Tests price-distance unit naming conventions and backward-compatibility aliases.
+    """
+
+    def test_regime_barrier_profile_unit_naming(self):
+        """RegimeBarrierProfile provides structural_buffer_price and backwards-compatible structural_buffer_pts."""
+        profile = RegimeBarrierProfile(
+            regime=VolatilityState.NORMAL,
+            atr_stop_multiplier=1.5,
+            target_rr_multiplier=1.7,
+            structural_buffer_price=0.85,
+            max_holding_duration=timedelta(hours=2),
+        )
+        assert profile.structural_buffer_price == 0.85
+        assert profile.structural_buffer_pts == 0.85
+
+        # Construction using legacy kwarg structural_buffer_pts
+        profile_legacy = RegimeBarrierProfile(
+            regime=VolatilityState.NORMAL,
+            atr_stop_multiplier=1.5,
+            target_rr_multiplier=1.7,
+            structural_buffer_pts=0.65,
+            max_holding_duration=timedelta(hours=2),
+        )
+        assert profile_legacy.structural_buffer_price == 0.65
+        assert profile_legacy.structural_buffer_pts == 0.65
+
+    def test_dynamic_barrier_config_unit_naming(self):
+        """DynamicBarrierConfig provides max_stop_distance_price and backwards-compatible max_stop_distance_pts."""
+        config = DynamicBarrierConfig(max_stop_distance_price=45.0)
+        assert config.max_stop_distance_price == 45.0
+        assert config.max_stop_distance_pts == 45.0
+
+        # Construction using legacy kwarg
+        config_legacy = DynamicBarrierConfig(max_stop_distance_pts=35.0)
+        assert config_legacy.max_stop_distance_price == 35.0
+        assert config_legacy.max_stop_distance_pts == 35.0
+
+    def test_dynamic_barrier_output_unit_naming(self):
+        """DynamicBarrierOutput exposes explicit price units and aliases."""
+        calc = DynamicBarrierCalculator()
+        decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        spec = make_test_spec()
+        quote = make_test_quote()
+        regime = make_test_regime()
+        pivot = make_test_pivot()
+
+        out = calc.calculate_barriers("BUY", decision_at, quote, regime, spec, pivot)
+        assert out.is_accepted is True
+
+        # Primary fields
+        assert out.trade_stop_risk_price > 0
+        assert out.trade_target_reward_price > 0
+        assert out.broker_sl_placement_distance_price > 0
+        assert out.broker_tp_placement_distance_price > 0
+
+        # Aliases
+        assert out.stop_distance_price == out.trade_stop_risk_price
+        assert out.target_distance_price == out.trade_target_reward_price
+        assert out.stop_distance_pts == out.trade_stop_risk_price
+        assert out.target_distance_pts == out.trade_target_reward_price
+
+
+class TestMilestone21ConfigurationFingerprint:
+    """
+    Tests deterministic canonical SHA-256 configuration fingerprint.
+    """
+
+    def test_identical_configs_produce_identical_fingerprint(self):
+        """Two identical configuration instances yield identical fingerprints."""
+        c1 = DynamicBarrierConfig()
+        c2 = DynamicBarrierConfig()
+        assert c1.config_fingerprint == c2.config_fingerprint
+        assert len(c1.config_fingerprint) == 16
+
+    def test_config_fingerprint_changes_on_material_modification(self):
+        """Modifying any material parameter produces a distinct fingerprint."""
+        base = DynamicBarrierConfig()
+
+        # Change max_stop_distance_price
+        c_stop = DynamicBarrierConfig(max_stop_distance_price=60.0)
+        assert c_stop.config_fingerprint != base.config_fingerprint
+
+        # Change allow_atr_only_fallback
+        c_fallback = DynamicBarrierConfig(allow_atr_only_fallback=True)
+        assert c_fallback.config_fingerprint != base.config_fingerprint
+
+        # Change max_pivot_age_seconds
+        c_age = DynamicBarrierConfig(max_pivot_age_seconds=3600.0)
+        assert c_age.config_fingerprint != base.config_fingerprint
+
+        # Change profile parameter
+        custom_profiles = dict(base.profiles)
+        custom_profiles[VolatilityState.NORMAL] = RegimeBarrierProfile(
+            regime=VolatilityState.NORMAL,
+            atr_stop_multiplier=1.8,  # changed from 1.5
+            target_rr_multiplier=1.7,
+            structural_buffer_price=0.75,
+            max_holding_duration=timedelta(hours=2),
+        )
+        c_prof = DynamicBarrierConfig(profiles=custom_profiles)
+        assert c_prof.config_fingerprint != base.config_fingerprint
+
+    def test_output_exposes_config_fingerprint(self):
+        """DynamicBarrierOutput includes the config_fingerprint matching its calculator."""
+        calc = DynamicBarrierCalculator()
+        decision_at = datetime(2025, 6, 1, 11, 5, tzinfo=timezone.utc)
+        spec = make_test_spec()
+        quote = make_test_quote()
+        regime = make_test_regime()
+        pivot = make_test_pivot()
+
+        out = calc.calculate_barriers("BUY", decision_at, quote, regime, spec, pivot)
+        assert out.config_fingerprint == calc.config.config_fingerprint
 
