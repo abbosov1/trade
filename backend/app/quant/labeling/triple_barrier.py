@@ -107,6 +107,7 @@ class TripleBarrierLabeler:
                     "long_net_pnl_ideal": np.nan,
                     "short_net_pnl_ideal": np.nan,
                     "label_ideal": 0,
+                    "label_spread_only": 0,
                     "long_net_pnl_baseline": np.nan,
                     "short_net_pnl_baseline": np.nan,
                     "label_baseline": 0,
@@ -118,6 +119,10 @@ class TripleBarrierLabeler:
                     "barrier_hit": "NONE",
                     "long_barrier_hit": "NONE",
                     "short_barrier_hit": "NONE",
+                    "long_collision": False,
+                    "short_collision": False,
+                    "is_collision": False,
+                    "collision_resolved_by": "NONE",
                     "holding_duration_minutes": 0,
                     "event_end_timestamp": None,
                     "execution_cost_model": self.cost_model.name,
@@ -145,6 +150,7 @@ class TripleBarrierLabeler:
             long_exit_p = m1_bid[entry_m1_idx + max_steps - 1]
             long_exit_idx = entry_m1_idx + max_steps - 1
             long_holding_mins = max_steps
+            long_collision = False
 
             for k in range(max_steps):
                 cur_idx = entry_m1_idx + k
@@ -167,6 +173,7 @@ class TripleBarrierLabeler:
                     long_exit_p = sl_long
                     long_exit_idx = cur_idx
                     long_holding_mins = k + 1
+                    long_collision = True
                     break
                 elif hit_sl:
                     long_hit = "LOWER_STOP_LOSS"
@@ -186,6 +193,7 @@ class TripleBarrierLabeler:
             short_exit_p = m1_ask[entry_m1_idx + max_steps - 1]
             short_exit_idx = entry_m1_idx + max_steps - 1
             short_holding_mins = max_steps
+            short_collision = False
 
             for k in range(max_steps):
                 cur_idx = entry_m1_idx + k
@@ -207,6 +215,7 @@ class TripleBarrierLabeler:
                     short_exit_p = sl_short
                     short_exit_idx = cur_idx
                     short_holding_mins = k + 1
+                    short_collision = True
                     break
                 elif hit_sl:
                     short_hit = "LOWER_STOP_LOSS"
@@ -229,7 +238,7 @@ class TripleBarrierLabeler:
             threshold = self.config.net_profit_threshold_usd
 
             # Experimental Cost Scenarios Sensitivity Calculation
-            cost_ideal = COST_SCENARIOS["zero_cost_ideal"]
+            cost_ideal = COST_SCENARIOS.get("zero_cost_spread_only", COST_SCENARIOS["zero_cost_ideal"])
             cost_baseline = COST_SCENARIOS["baseline_ecn"]
             cost_stress = COST_SCENARIOS["stress_test_extreme"]
 
@@ -278,6 +287,7 @@ class TripleBarrierLabeler:
                 primary_exit_ts = m1_ts_list[max(long_exit_idx, short_exit_idx)]
                 primary_holding = max(long_holding_mins, short_holding_mins)
 
+            is_col = (long_collision or short_collision)
             records.append({
                 "decision_timestamp": t_decision,
                 "feature_available_at": t_avail,
@@ -294,6 +304,7 @@ class TripleBarrierLabeler:
                 "long_net_pnl_ideal": long_pnl_ideal,
                 "short_net_pnl_ideal": short_pnl_ideal,
                 "label_ideal": label_ideal,
+                "label_spread_only": label_ideal,
                 "long_net_pnl_baseline": long_pnl_baseline,
                 "short_net_pnl_baseline": short_pnl_baseline,
                 "label_baseline": label_baseline,
@@ -305,6 +316,10 @@ class TripleBarrierLabeler:
                 "barrier_hit": primary_hit,
                 "long_barrier_hit": long_hit,
                 "short_barrier_hit": short_hit,
+                "long_collision": long_collision,
+                "short_collision": short_collision,
+                "is_collision": is_col,
+                "collision_resolved_by": "STOP_LOSS_PRIORITY" if is_col else "NONE",
                 "holding_duration_minutes": primary_holding,
                 "event_end_timestamp": primary_exit_ts,
                 "execution_cost_model": self.cost_model.name,

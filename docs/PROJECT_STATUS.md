@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 2 Completed: Rebuild Feature & Triple-Barrier Datasets on Multi-Year Archive)
-**Last Updated**: 2026-11-15T05:10:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 2.1 Completed: Dataset Reconciliation, Physical Holdout Isolation & Execution-Cost Audit)
+**Last Updated**: 2026-11-15T05:35:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,57 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2 Done)** | Step 1 Complete (1.71M M1 bars, 6.55M ticks); Step 2 Complete: 342,799 M5 features (380 cols), dynamic H4 warmup (8,891 quarantined, 333,908 usable with 0 nulls), triple-barrier labels, 4 cost scenarios, sealed 2026 holdout (SHA-256 verified). Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 2.1 Done)** | Step 1 & 2 Complete; Step 2.1 Complete: 1,072-row discrepancy reconciled, physical holdout isolation enforced (master labeled file removed from training dir, secure loader with anti-leakage guards), round-turn cost conventions formalized, 202 intrabar collisions resolved SL-first, feature correlation sanitized on dev-only features. 61 tests passing. Step 3 (Dataset Builder & Walk-Forward Splitter) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 2.1 Verification & Acceptance Audit
+
+### 1. Partition Reconciliation & The 1,072-Row Discrepancy
+- **Mathematical Reconciliation**:
+  - Full dataset: 342,799 M5 observations = 283,676 Development (2022–2025) + 59,123 Holdout (2026).
+  - Development partition: 283,676 = 8,891 Warmup Exclusions + 1,072 Quote-Availability Exclusions + 273,713 Usable Trading Records.
+- **Physical Cause of 1,072 Excluded Rows**: At market closes/halts, $t_{entry} = t_{decision} + 1\text{ min}$ has no valid M1 quote:
+  - 774 rows: Monday–Thursday daily market maintenance breaks (21:00 or 22:00 UTC rollover hour).
+  - 202 rows: Friday weekly market closures (21:00 or 22:00 UTC weekend halt).
+  - 96 rows: Holiday early market closures (US Memorial Day, Independence Day, Thanksgiving, MLK Day) and brief feed gaps.
+
+### 2. Physical Holdout Isolation & Anti-Leakage Guards
+- **Master File Removed**: `data/labels/XAUUSD/XAUUSD_M5_labeled.parquet` removed from normal training data directory. `data/labels/XAUUSD/` contains strictly development data (`XAUUSD_M5_labeled_dev_2022_2025.parquet`).
+- **Sealed Holdout Partition**: Preserved in `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` with verified SHA-256 `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. Outcomes remain unexamined.
+- **Dedicated Training Loader** (`backend/app/quant/data/training_loader.py`):
+  - Blocks access to `data/holdout/` (`HoldoutAccessViolationError`).
+  - Prohibits directory globbing/wildcard loading.
+  - Inspects timestamps and raises `HoldoutTimestampLeakageError` if any training record has timestamp $\ge$ `2026-01-01 UTC`.
+
+### 3. Execution-Cost Audit & Microstructure Accounting
+- **Bid-Ask Spread Accounting**: Long enters at Ask, exits at Bid; Short enters at Bid, exits at Ask. The historical bid-ask spread is naturally embedded in the price difference. Spread is **not** subtracted a second time.
+- **Round-Turn Cost Specification**:
+  - `zero_cost_spread_only`: $0.00 overhead beyond historical bid/ask spread.
+  - `baseline_ecn`: $0.035/oz round-turn commission ($0.0175/side) + $0.05/oz round-turn slippage buffer ($0.025/side) = $0.085/oz overhead.
+  - `conservative_spot_gold` (Primary): $0.05/oz round-turn commission ($0.025/side) + $0.10/oz round-turn slippage buffer ($0.05/side) = $0.15/oz overhead.
+  - `stress_test_extreme`: $0.07/oz round-turn commission ($0.035/side) + $0.25/oz round-turn slippage buffer ($0.125/side) = $0.32/oz overhead.
+- **Sensitivity Diagnostic**: Cost sensitivity conclusions rewritten as neutral empirical diagnostics of hurdle attainment without inferring trading edge or profitability.
+
+### 4. Barrier Collisions & Label Diagnostics
+- **Intrabar Dual-Touch Collisions**: Traversed on high-resolution M1 bid/ask extremes across 16-bar (80-minute) horizons.
+- **Collision Resolution Policy**: Conservative Stop-Loss First (`SL_HIT`).
+- **Empirical Development Collisions**: 202 total collision bars (106 long, 106 short, 10 dual). Unresolved ambiguous records: 0 (100% resolved deterministically).
+- **Usable Label Distribution (273,713 bars)**: WAIT (0): 119,983 (43.84%), BUY (+1): 78,184 (28.56%), SELL (-1): 75,546 (27.60%).
+
+### 5. Sanitized Feature Correlation Scope
+- Evaluated strictly on the 368 candidate feature columns from `df_features_m5` on the development partition only.
+- Label outcome columns (e.g., `holding_duration_minutes`) strictly excluded.
+- Zero 2026 holdout data used in calculating correlations or ranking features.
+
+### 6. Automated Test Suite Execution
+- **61 tests passed in 10.30s (100% pass rate)**.
+- Full audit report published at `docs/PHASE_4_STEP_2_1_AUDIT.md`.
 
 ---
 

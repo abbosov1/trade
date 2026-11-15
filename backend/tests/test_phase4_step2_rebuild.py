@@ -46,17 +46,16 @@ def test_sealed_holdout_isolation_and_checksum():
 
     assert holdout_path.exists(), "Holdout dataset missing"
     assert dev_path.exists(), "Dev dataset missing"
-    assert master_path.exists(), "Master dataset missing"
+    # Strict access isolation: master all-period file must NOT exist in training directory
+    assert not master_path.exists(), "Master all-period file should not reside in training directory"
 
     df_holdout = pd.read_parquet(holdout_path)
     df_dev = pd.read_parquet(dev_path)
-    df_master = pd.read_parquet(master_path)
 
     # Exact row reconciliation
-    assert len(df_dev) + len(df_holdout) == len(df_master)
+    assert len(df_dev) + len(df_holdout) == 342799
     assert len(df_holdout) == 59123
     assert len(df_dev) == 283676
-    assert len(df_master) == 342799
 
     # Strict boundary check: dev ends in 2025, holdout starts in 2026
     cutoff = pd.Timestamp("2026-01-01 00:00:00", tz="UTC")
