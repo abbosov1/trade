@@ -115,12 +115,12 @@
   - Initial training window: 2022-02-16 to 2023-12-31 UTC (132,162 usable bars).
   - Validation quarters: $Q1\text{ 2024}$ through $Q4\text{ 2025}$ (~17,200 to 18,100 bars/quarter).
 - **Event-Based Purging**: Training sample $i$ purged if $t_{\text{end}, i} \ge T_{\text{val\_start}}$.
-- **Embargo Enforcement**: 16 M5 bars (80 minutes) buffer immediately prior to validation start.
-- **Zero Event Overlap**: $\max(t_{\text{end, train}}) < \min(t_{\text{decision, val}})$ verified across all 8 folds (100% leak-free).
+- **80-Minute Wall-Clock Pre-Validation Training Gap**: $[T_{\text{val\_start}} - 80\text{m}, T_{\text{val\_start}})$ buffer immediately prior to validation start (corresponds to 16 M5 intervals under continuous trading conditions).
+- **Event Separation Verified Under Model**: $\max(t_{\text{end, train}}) < \min(t_{\text{decision, val}})$ verified across all 8 folds (no event overlap detected under documented timestamp model).
 - **Manifests**: Independent JSON manifests in `data/manifests/walk_forward/`.
 
 ### 5. Holdout Protection
-- Sealed holdout partition in `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` verified with unchanged SHA-256 `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`. Outcomes remain unexamined.
+- Sealed holdout partition resides in separate filesystem path `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` with programmatic loader guards. Raw bytes streamed strictly for SHA-256 verification (`e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`); Parquet columns/outcomes remain uninspected.
 
 ### 6. Automated Test Suite Execution
 - **78 tests passed in 26.39s (100% pass rate)**.

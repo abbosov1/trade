@@ -131,30 +131,31 @@ The walk-forward validation engine [`PurgedWalkForwardSplitter`](file:///home/ab
 
 ---
 
-## 8. Embargo Implementation
+## 8. 80-Minute Wall-Clock Pre-Validation Training Gap
 
-- **Embargo Horizon**: 16 M5 bars ($16 \times 5\text{ minutes} = 80\text{ minutes}$), matching the vertical barrier horizon $H = 16$.
-- **Embargo Window**: $[T_{\text{val\_start}} - 80\text{ minutes}, T_{\text{val\_start}})$.
-- **Embargo Rule**: Any training sample whose decision timestamp falls within this 80-minute pre-validation buffer, and was not already purged by event overlap, is quarantined as `EMBARGOED`.
-- **Purpose**: Prevents serial correlation and autoregressive leakage between late training feature values and early validation feature values.
+- **Gap Horizon**: 16 M5 bars ($16 \times 5\text{ minutes} = 80\text{ minutes}$), matching the vertical barrier horizon $H = 16$.
+- **Gap Window**: $[T_{\text{val\_start}} - 80\text{ minutes}, T_{\text{val\_start}})$.
+- **Gap Rule**: Any training sample whose decision timestamp falls within this 80-minute pre-validation buffer, and was not already purged by event overlap, is quarantined as `PRE_VALIDATION_GAP`.
+- **Operating Mechanics**: Corresponds to exactly 16 eligible M5 intervals under continuous trading conditions, but is a wall-clock construct rather than a universal guarantee of 16 observations when markets are halted (e.g. over weekends or New Year closures).
+- **Distinction from Post-Validation Embargo**: This buffer operates strictly *prior* to validation to prevent pre-validation label overlap and serial correlation. In expanding-window walk-forward validation where validation is terminal, no post-validation training exists; thus, it is not a general post-validation embargo.
 
 ---
 
 ## 9. Fold-by-Fold Row Counts
 
-| Fold ID | Validation Quarter | Raw Train | Purged Rows | Embargoed Rows | Final Train Rows | Validation Rows | Max Train Event End | Min Val Decision | Overlap-Free |
+| Fold ID | Validation Quarter | Raw Train | Purged Rows | Pre-Val Gap | Final Train Rows | Validation Rows | Max Train Event End | Min Val Decision | Event Overlap Status |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Fold 1** | **2024Q1** | 132,162 | 0 | 0 | **132,162** | 17,277 | 2023-12-29 21:58:00 UTC | 2024-01-01 23:05:00 UTC | **TRUE** |
-| **Fold 2** | **2024Q2** | 149,439 | 5 | 11 | **149,423** | 17,815 | 2024-03-31 22:38:00 UTC | 2024-04-01 00:00:00 UTC | **TRUE** |
-| **Fold 3** | **2024Q3** | 167,254 | 11 | 5 | **167,238** | 18,090 | 2024-06-30 22:38:00 UTC | 2024-07-01 00:00:00 UTC | **TRUE** |
-| **Fold 4** | **2024Q4** | 185,344 | 15 | 1 | **185,328** | 17,738 | 2024-09-30 22:38:00 UTC | 2024-10-01 00:00:00 UTC | **TRUE** |
-| **Fold 5** | **2025Q1** | 203,082 | 0 | 0 | **203,082** | 17,280 | 2024-12-31 21:58:00 UTC | 2025-01-01 23:05:00 UTC | **TRUE** |
-| **Fold 6** | **2025Q2** | 220,362 | 2 | 14 | **220,346** | 17,535 | 2025-03-31 22:38:00 UTC | 2025-04-01 00:00:00 UTC | **TRUE** |
-| **Fold 7** | **2025Q3** | 237,897 | 13 | 3 | **237,881** | 18,069 | 2025-06-30 22:38:00 UTC | 2025-07-01 00:00:00 UTC | **TRUE** |
-| **Fold 8** | **2025Q4** | 255,966 | 16 | 0 | **255,950** | 17,747 | 2025-09-30 22:38:00 UTC | 2025-10-01 00:00:00 UTC | **TRUE** |
+| **Fold 1** | **2024Q1** | 132,162 | 0 | 0 | **132,162** | 17,277 | 2023-12-29 21:58:00 UTC | 2024-01-01 23:05:00 UTC | No Overlap Detected |
+| **Fold 2** | **2024Q2** | 149,439 | 5 | 11 | **149,423** | 17,815 | 2024-03-31 22:38:00 UTC | 2024-04-01 00:00:00 UTC | No Overlap Detected |
+| **Fold 3** | **2024Q3** | 167,254 | 11 | 5 | **167,238** | 18,090 | 2024-06-30 22:38:00 UTC | 2024-07-01 00:00:00 UTC | No Overlap Detected |
+| **Fold 4** | **2024Q4** | 185,344 | 15 | 1 | **185,328** | 17,738 | 2024-09-30 22:38:00 UTC | 2024-10-01 00:00:00 UTC | No Overlap Detected |
+| **Fold 5** | **2025Q1** | 203,082 | 0 | 0 | **203,082** | 17,280 | 2024-12-31 21:58:00 UTC | 2025-01-01 23:05:00 UTC | No Overlap Detected |
+| **Fold 6** | **2025Q2** | 220,362 | 2 | 14 | **220,346** | 17,535 | 2025-03-31 22:38:00 UTC | 2025-04-01 00:00:00 UTC | No Overlap Detected |
+| **Fold 7** | **2025Q3** | 237,897 | 13 | 3 | **237,881** | 18,069 | 2025-06-30 22:38:00 UTC | 2025-07-01 00:00:00 UTC | No Overlap Detected |
+| **Fold 8** | **2025Q4** | 255,966 | 16 | 0 | **255,950** | 17,747 | 2025-09-30 22:38:00 UTC | 2025-10-01 00:00:00 UTC | No Overlap Detected |
 
 ### Mathematical Invariants
-1. Whenever the boundary falls across continuous trading, $\text{Purged} + \text{Embargoed} = 16\text{ bars}$ ($80\text{ minutes}$).
+1. Whenever the boundary falls across continuous trading, $\text{Purged} + \text{Pre-Val Gap} = 16\text{ bars}$ ($80\text{ minutes}$).
 2. When the boundary falls across a weekend closure (Fold 1 and Fold 5), the market halt exceeds 48 hours, so zero trades overlap and no bars fall within 80 minutes of validation start.
 3. The sum of all validation bars across 8 quarters equals:
    $$17,277 + 17,815 + 18,090 + 17,738 + 17,280 + 17,535 + 18,069 + 17,747 = 141,551\text{ bars}$$
@@ -165,23 +166,24 @@ The walk-forward validation engine [`PurgedWalkForwardSplitter`](file:///home/ab
 
 ## 10. Event-Overlap Verification
 
-In every fold:
+Under the documented event-end and label-availability timestamp model:
 $$\max(t_{\text{end, train}}) < \min(t_{\text{decision, val}})$$
+- No event overlap was detected under the documented event-end and label-availability timestamp model.
 - Zero training trades were open when validation began.
-- Zero future validation price action informed any training label.
 - Verified programmatically via [`verify_zero_overlap`](file:///home/abbosov/work/trade/backend/app/quant/ml/walk_forward.py#L90) during split generation and in unit tests.
 
 ---
 
 ## 11. Holdout Protection Verification
 
-1. **Loader Guard Enforcement**: Attempting to load [`data/holdout/`](file:///home/abbosov/work/trade/data/holdout/) raises [`HoldoutAccessViolationError`](file:///home/abbosov/work/trade/backend/app/quant/data/training_loader.py#L17).
-2. **Post-2025 Timestamp Guard**: Attempting to pass timestamps $\ge 2026-01-01\text{ UTC}$ raises [`HoldoutTimestampLeakageError`](file:///home/abbosov/work/trade/backend/app/quant/data/training_loader.py#L22).
-3. **Cryptographic Checksum**: The sealed holdout dataset SHA-256 remains completely unchanged:
+Holdout isolation is maintained through separate filesystem storage and programmatic loader controls:
+1. **Filesystem Separation**: Sealed holdout data resides exclusively at [`data/holdout/`](file:///home/abbosov/work/trade/data/holdout/).
+2. **Loader Guard Enforcement**: Attempting to load [`data/holdout/`](file:///home/abbosov/work/trade/data/holdout/) via training loaders raises [`HoldoutAccessViolationError`](file:///home/abbosov/work/trade/backend/app/quant/data/training_loader.py#L17).
+3. **Post-2025 Timestamp Guard**: Attempting to pass timestamps $\ge 2026-01-01\text{ UTC}$ raises [`HoldoutTimestampLeakageError`](file:///home/abbosov/work/trade/backend/app/quant/data/training_loader.py#L22).
+4. **Cryptographic Checksum Verification**: Raw binary file bytes were streamed strictly for cryptographic SHA-256 calculation (`hashlib.sha256`). Parquet table structures, schemas, and columns were neither opened nor decoded; target/outcome columns were never read or aggregated:
    ```
    e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa
    ```
-4. **Zero Outcome Inspection**: Outcome and return fields of the 2026 holdout partition remain strictly unexamined.
 
 ---
 
