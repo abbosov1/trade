@@ -99,14 +99,22 @@
   - Added adverse executable open fill for gap-through-stop (no optimistic stop-price fills).
   - Replaced retrospective prior-close gap liquidation (`c_idx - 1`) with causal Friday 16:55 NY pre-close liquidation and next-available quote liquidation.
   - Re-ran controlled development replay across all 6 model/mode combinations (`reports/backtest/phase4_strategy_evaluation_v3.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`).
-  - Added 10 new unit/integration tests in `test_phase4_step5_6_remediation.py` (total test suite: 143 automated regression tests passing).
-- [x] Quantitative reporting: Net Return, Profit Factor, Max Drawdown, Sharpe, Sortino, Calmar, Brier score, and cost sensitivity matrix across all 8 folds (`reports/backtest/phase4_strategy_evaluation_v3.json`, `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`). (Step 5.6 COMPLETED)
+- [x] Step 5.8 Incident Review & Step 5.9 Quarantine Remediation (Step 5.9 COMPLETED):
+  - Investigated Step 5.6 holdout access incident: `rebuild_m1_bid_ask_parquet.py` loaded and copied 295,584 post-2025 rows into canonical file.
+  - Classified incident: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+  - Quarantined `data/parquet/XAUUSD/XAUUSD_M1.parquet` as contaminated incident evidence (strictly prohibited for research).
+  - Published clean development-only dataset: `data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet` (1,417,909 rows, max timestamp 2025-12-31 21:58:00 UTC).
+  - Hardened `rebuild_m1_bid_ask_parquet.py` (deterministic 48 months, no input reading, 10 integrity assertions).
+  - Remediated `test_historical_expansion.py` (removed legacy `> 1.5M` assertion, added development invariants).
+  - Formally retracted unsupported Step 5.7 chat table; confirmed Version 3.0 results as authoritative.
+  - Phase 4 Acceptance Status: NOT ACCEPTED (Remediated, awaiting closeout audit). Phase 5 remains NOT STARTED.
 
 **Acceptance Criteria & Phase Status**:
-- Development out-of-fold walk-forward validation & counterfactual backtesting: PASSED (141,551 bars, 8 quarters, full cost scenarios, 143 regression tests passing).
-- Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing to strictly maintain holdout secrecy.
-- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 3.0).
-- Next: Phase 5 (Intelligent Signal & Risk Management Engine).
+- Development out-of-fold walk-forward validation & counterfactual backtesting: EVALUATED (141,551 bars, 8 quarters, full cost scenarios).
+- Holdout period evaluation (2026 partition): DEFERRED to Phase 8 forward testing (Incident INC-2026-P4-001 remediated under Step 5.9).
+- Phase 4 Closeout Report: Published at `docs/PHASE_4_FINAL_CLOSEOUT_REPORT.md` (Version 3.1) and incident report at `docs/PHASE_4_STEP_5_8_INCIDENT_REVIEW.md`.
+- Phase 4 Acceptance: NOT ACCEPTED (Pending final closeout audit).
+- Phase 5: NOT STARTED.
 
 ---
 
