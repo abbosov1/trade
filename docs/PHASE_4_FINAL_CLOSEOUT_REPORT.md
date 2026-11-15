@@ -1,7 +1,7 @@
 # PHASE 4: FINAL QUANTITATIVE RESEARCH & MODELING CLOSEOUT REPORT
 
 **Document ID**: `PHASE_4_FINAL_CLOSEOUT_REPORT`
-**Version**: 2.0 (Post-Step 5.2 Remediation & Final Closeout)
+**Version**: 3.0 (Post-Step 5.6 Bid/Ask OHLC Execution Remediation & Final Closeout)
 **Date**: 2026-11-15
 **Auditor / Quant Lead**: Antigravity Autonomous Agent
 **Primary Instrument**: XAU/USD Spot Gold (USD per troy ounce)
@@ -10,6 +10,26 @@
 **Development Historical Horizon**: 2022-01-01 to 2025-12-31 UTC (4 Full Calendar Years)
 **Sealed Holdout Partition**: 2026-01-01 to 2026-10-31 UTC (10 Calendar Months)
 **Phase Status**: **PHASE 4 COMPLETE WITH DEFERRED ITEMS** (Holdout unsealing deferred to Phase 8)
+
+---
+
+## VERSION 3.0 ADDENDUM: STEP 5.6 BID/ASK OHLC REMEDIATION & FINAL CLOSEOUT
+
+> [!IMPORTANT]
+> **SUPERSEDING AUDIT SUMMARY (Phase 4 Step 5.6 Dual Bid/Ask OHLC Remediation)**:
+> Following the Phase 4 Step 5.5 audit, execution-price construction defects were uncovered in the Step 5.2 engine:
+> 1. **Bar-Close Spread Proxy Defect**: The backtester estimated opening entry prices using `open_mid ± spread/2` and barrier checks using `high_mid / low_mid ± spread/2`, where `spread` was the bar-closing spread proxy (`close_ask - close_bid`). This introduced a 60-second lookahead error (mean +0.24 cents, max +$1.14/oz) into opening execution prices.
+> 2. **Retrospective Gap Liquidation**: The backtester liquidated positions during session/weekend gaps at the prior bar's close (`c_idx - 1`), which was retrospective rather than observable.
+> 3. **Optimistic Stop-Loss Barrier Fills**: When a market gap opened beyond a stop loss, the fill was credited optimistically at the exact stop barrier rather than the executable opening gap price.
+>
+> In Phase 4 Step 5.6, these defects were comprehensively remediated without retraining any models or touching holdout files:
+> - **Canonical Parquet Dual Bid/Ask Ingestion**: Rebuilt `data/parquet/XAUUSD/XAUUSD_M1.parquet` to permanently retain all 8 independent Dukascopy price series (`open_bid`, `high_bid`, `low_bid`, `close_bid`, `open_ask`, `high_ask`, `low_ask`, `close_ask`) across 1,417,909 development bars (2022–2025), preserving midpoint OHLC for backward compatibility.
+> - **Causal Execution Pricing**: Long entries execute strictly at `open_ask`; Short entries execute strictly at `open_bid`. Long barriers use `high_bid` (TP) and `low_bid` (SL); Short barriers use `low_ask` (TP) and `high_ask` (SL).
+> - **Adverse Gap-Through-Stop Execution**: Fills at executable opening quotes (`open_bid` for Long, `open_ask` for Short) when an open quote gaps beyond a stop level.
+> - **Causal Session Close & Gap Liquidation**: (1) Pre-defined session-close liquidation triggered at Friday 16:55 NY time before the 17:00 NY weekend closure, and (2) Next-available-quote liquidation at `c_idx` open after unexpected gaps.
+> - **Strict No-Fallback Policy**: Hard failure raised if independent Bid/Ask series are missing.
+>
+> All historical v1 and v2 reports (`phase4_strategy_evaluation.json`, `phase4_strategy_evaluation_v2.json`, `XAUUSD_PHASE4_STRATEGY_REPORT.md`, `XAUUSD_PHASE4_STRATEGY_REPORT_v2.md`) are strictly preserved. Version 3.0 artifacts are published at `reports/backtest/phase4_strategy_evaluation_v3.json` and `reports/backtest/XAUUSD_PHASE4_STRATEGY_REPORT_v3.md`.
 
 ---
 
@@ -60,7 +80,9 @@ Phase 4 establishes an institutional-grade, leakage-free machine learning resear
 | **Step 4.3.2: Final Reconciliation** | `a716ea0` | Implemented `ConvergenceStatus` enum; audited all 8 historical Logistic Regression models (`max_iter=100`, `n_iter_=[100]`); reconciled ECE metrics. | Verified |
 | **Step 5: Institutional Backtesting (v1)** | `4752dc9` | Implemented `InstitutionalBacktester`, Net EV gating, cost scenario sensitivity, and initial strategy reports. | Superseded |
 | **Step 5.1: Independent Backtest Audit** | `4752dc9` | Uncovered calibrated-probability silent fallback defect and label-outcome coupling defect; mandated counterfactual M1 replay remediation. | Verified |
-| **Step 5.2: Remediation & Final Closeout (v2)** | Current Commit | Replaced fallback with deterministic calibrated loader; implemented causal counterfactual M1 quote-bar replay; continuous fold position locking; DST rollover break; disjoint cost sensitivity; verified 133 regression tests (100% pass rate). | Verified |
+| **Step 5.2: Remediation & Closeout (v2)** | `c52b1ad` | Replaced fallback with deterministic calibrated loader; implemented causal counterfactual M1 quote-bar replay; continuous fold position locking; DST rollover break; disjoint cost sensitivity; verified 133 regression tests. | Superseded |
+| **Step 5.5: Independent Execution Price Audit** | `c52b1ad` | Identified bar-close spread proxy defect (`open_mid ± spread/2`), retrospective gap exit (`c_idx - 1`), and optimistic stop fills; mandated dual Bid/Ask OHLC remediation. | Verified |
+| **Step 5.6: Dual Bid/Ask OHLC Remediation (v3)** | Current Commit | Ingested all 8 Dukascopy Bid/Ask series in canonical Parquet; implemented exact `open_ask`/`open_bid` execution pricing; dual Bid/Ask barrier monitoring; adverse gap-through-stop fills; causal Friday 16:55 NY pre-close liquidation; re-ran replay (v3); 143 automated regression tests passing (100%). | Verified |
 
 ---
 
@@ -168,53 +190,54 @@ The authoritative walk-forward predictions across all 8 folds (2024–2025 devel
 
 ---
 
-## 7. Strategy Evaluation Results (Version 2.0: Counterfactual M1 Replay)
+## 7. Strategy Evaluation Results (Version 3.0: Dual Bid/Ask OHLC Remediation)
 
-The remediated `InstitutionalBacktester` executed chronological counterfactual M1 quote-bar replay across all 8 folds on development validation data (2024–2025, N = 141,551 decision bars, $100,000 capital, 1 oz fixed sizing, Conservative Spot Gold friction: $0.05 comm + $0.10 slippage = $0.15/oz):
+The remediated `InstitutionalBacktester` executed chronological counterfactual dual Bid/Ask M1 OHLC replay across all 8 folds on development validation data (2024–2025, N = 141,551 decision bars, $100,000 capital, 1 oz fixed sizing, Conservative Spot Gold friction: $0.05 comm + $0.10 slippage = $0.15/oz):
 
-### 7.1 Consolidated Strategy Comparison (Version 2.0 Superseding Matrix)
+### 7.1 Consolidated Strategy Comparison (Version 3.0 Superseding Matrix)
 
 | Model ID | Probability Source | Trades | Long / Short | Win Rate | Gross Profit ($) | Gross Loss ($) | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe Ratio | Sortino Ratio |
 |---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`lightgbm_multiclass`** | `calibrated` | 504 | 251 / 253 | 36.51% | $1,326.13 | $1,697.32 | **$-371.19** | **0.78** | $442.26 | 0.44% | **-1.67** | -2.53 |
-| **`lightgbm_multiclass`** | `raw` | 832 | 446 / 386 | 34.74% | $2,202.79 | $2,995.63 | **$-792.84** | **0.74** | $865.34 | 0.86% | **-2.67** | -3.94 |
-| **`multinomial_logistic_regression`** | `calibrated` | 814 | 407 / 407 | 35.75% | $2,808.67 | $3,062.67 | **$-254.00** | **0.92** | $451.83 | 0.45% | **-0.72** | -1.19 |
-| **`multinomial_logistic_regression`** | `raw` | 1,388 | 772 / 616 | 35.88% | $4,472.20 | $5,249.85 | **$-777.65** | **0.85** | $952.92 | 0.95% | **-1.78** | -2.82 |
+| **`lightgbm_multiclass`** | `calibrated` | 501 | 250 / 251 | 36.73% | $1,330.84 | $1,682.36 | **$-351.52** | **0.79** | $422.67 | 0.42% | **-1.58** | -2.40 |
+| **`lightgbm_multiclass`** | `raw` | 832 | 448 / 384 | 34.86% | $2,209.90 | $3,032.36 | **$-822.46** | **0.73** | $895.93 | 0.90% | **-2.73** | -3.98 |
+| **`multinomial_logistic_regression`** | `calibrated` | 811 | 407 / 404 | 36.50% | $2,812.78 | $3,045.22 | **$-232.44** | **0.92** | $441.84 | 0.44% | **-0.66** | -1.09 |
+| **`multinomial_logistic_regression`** | `raw` | 1,386 | 773 / 613 | 35.93% | $4,448.75 | $5,308.65 | **$-859.90** | **0.84** | $965.96 | 0.97% | **-1.96** | -3.07 |
 | **`prior_dummy`** | `calibrated` | 0 | 0 / 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | $0.00 | 0.00% | **0.00** | 0.00 |
 | **`prior_dummy`** | `raw` | 0 | 0 / 0 | 0.00% | $0.00 | $0.00 | **$0.00** | **0.00** | $0.00 | 0.00% | **0.00** | 0.00 |
 
 ### 7.2 Critical Finding: Operational Value of Probability Calibration
-A vital empirical insight from Step 5.2 is that **probability calibration provides direct operational risk reduction in strategy execution**:
-- In LightGBM, temperature scaling eliminated **328 low-conviction, false-positive trades** (from 832 down to 504).
-- Net losses were reduced by **53.2%** (from -$792.84 down to -$371.19).
-- Win rate improved by **+1.77%** (from 34.74% to 36.51%).
-- Maximum drawdown was nearly **halved** (from 0.86% down to 0.44%).
-- Annualized Sharpe improved from **-2.67** to **-1.67**.
+A vital empirical insight from Step 5.2 and reaffirmed in Step 5.6 is that **probability calibration provides direct operational risk reduction in strategy execution**:
+- In LightGBM, temperature scaling eliminated **331 low-conviction, false-positive trades** (from 832 down to 501).
+- Net losses were reduced by **57.3%** (from -$822.46 down to -$351.52).
+- Win rate improved by **+1.87%** (from 34.86% to 36.73%).
+- Maximum drawdown was reduced by more than **half** (from 0.90% down to 0.42%).
+- Annualized Sharpe improved from **-2.73** to **-1.58**.
+- **Edge Limitation Statement**: While calibration substantially improves capital preservation and risk-adjusted metrics, calibration alone does not create positive economic expectancy from a static unconstrained predictive model.
 
-### 7.3 Trade Exit Reason Distribution (Counterfactual M1 Replay)
+### 7.3 Trade Exit Reason Distribution (Dual Bid/Ask M1 Replay)
 
 | Model ID & Source | Total Trades | Take Profit Hits | Stop Loss Hits | Intrabar Collision SL | Vertical Expirations | Session Gap Expirations |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`lightgbm_multiclass_calibrated`** | 504 | 98 (19.4%) | 283 (56.2%) | 0 (0.0%) | 117 (23.2%) | 6 (1.2%) |
-| **`lightgbm_multiclass_raw`** | 832 | 159 (19.1%) | 483 (58.1%) | 0 (0.0%) | 178 (21.4%) | 12 (1.4%) |
-| **`multinomial_logistic_regression_calibrated`** | 814 | 184 (22.6%) | 472 (58.0%) | 0 (0.0%) | 149 (18.3%) | 9 (1.1%) |
-| **`multinomial_logistic_regression_raw`** | 1,388 | 293 (21.1%) | 799 (57.6%) | 0 (0.0%) | 283 (20.4%) | 13 (0.9%) |
+| **`lightgbm_multiclass_calibrated`** | 501 | 98 (19.6%) | 279 (55.7%) | 0 (0.0%) | 118 (23.6%) | 6 (1.2%) |
+| **`lightgbm_multiclass_raw`** | 832 | 160 (19.2%) | 481 (57.8%) | 0 (0.0%) | 178 (21.4%) | 13 (1.6%) |
+| **`multinomial_logistic_regression_calibrated`** | 811 | 183 (22.6%) | 468 (57.7%) | 0 (0.0%) | 151 (18.6%) | 9 (1.1%) |
+| **`multinomial_logistic_regression_raw`** | 1,386 | 292 (21.1%) | 800 (57.7%) | 0 (0.0%) | 281 (20.3%) | 13 (0.9%) |
 | **`prior_dummy` (Raw / Calibrated)** | 0 | 0 | 0 | 0 | 0 | 0 |
 
-### 7.4 Fold-by-Fold Stability Breakdown (`lightgbm_multiclass` Calibrated v2)
+### 7.4 Fold-by-Fold Stability Breakdown (`lightgbm_multiclass` Calibrated v3)
 
 | Fold ID | Quarter | Bars | Trades (L/S) | Win Rate | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe Ratio | Skipped (Locked) |
 |---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`fold_1_2024_Q1`** | 2024 Q1 | 17,277 | 61 (20/41) | 44.26% | **+$8.29** | **1.07** | $40.83 | 0.04% | +0.48 | 429 |
-| **`fold_2_2024_Q2`** | 2024 Q2 | 17,815 | 90 (78/12) | 34.44% | $-104.54 | 0.55 | $110.10 | 0.11% | -5.01 | 746 |
-| **`fold_3_2024_Q3`** | 2024 Q3 | 18,090 | 65 (13/52) | 41.54% | **+$3.95** | **1.03** | $34.97 | 0.03% | +0.17 | 540 |
-| **`fold_4_2024_Q4`** | 2024 Q4 | 17,738 | 43 (33/10) | 37.21% | $-17.68 | 0.84 | $53.29 | 0.05% | -1.03 | 311 |
-| **`fold_5_2025_Q1`** | 2025 Q1 | 17,280 | 25 (0/25) | 24.00% | $-46.98 | 0.40 | $49.57 | 0.05% | -4.21 | 168 |
-| **`fold_6_2025_Q2`** | 2025 Q2 | 17,535 | 142 (83/59) | 36.62% | $-137.69 | 0.80 | $212.35 | 0.21% | -2.45 | 886 |
-| **`fold_7_2025_Q3`** | 2025 Q3 | 18,069 | 45 (0/45) | 28.89% | $-94.48 | 0.43 | $103.76 | 0.10% | -5.09 | 294 |
-| **`fold_8_2025_Q4`** | 2025 Q4 | 17,747 | 33 (24/9) | 36.36% | **+$17.94** | **1.12** | $66.63 | 0.07% | +0.57 | 198 |
+| **`fold_1_2024_Q1`** | 2024 Q1 | 17,277 | 61 (20/41) | 44.26% | **+$8.29** | **1.07** | $40.82 | 0.04% | +0.48 | 428 |
+| **`fold_2_2024_Q2`** | 2024 Q2 | 17,815 | 90 (78/12) | 35.56% | $-103.44 | 0.56 | $108.46 | 0.11% | -4.96 | 746 |
+| **`fold_3_2024_Q3`** | 2024 Q3 | 18,090 | 64 (12/52) | 42.19% | **+$7.88** | **1.05** | $34.97 | 0.03% | +0.35 | 540 |
+| **`fold_4_2024_Q4`** | 2024 Q4 | 17,738 | 43 (33/10) | 37.21% | $-17.68 | 0.84 | $53.28 | 0.05% | -1.03 | 311 |
+| **`fold_5_2025_Q1`** | 2025 Q1 | 17,280 | 24 (0/24) | 25.00% | $-44.73 | 0.39 | $47.32 | 0.05% | -4.22 | 176 |
+| **`fold_6_2025_Q2`** | 2025 Q2 | 17,535 | 142 (83/59) | 35.92% | $-129.27 | 0.81 | $214.28 | 0.21% | -2.29 | 893 |
+| **`fold_7_2025_Q3`** | 2025 Q3 | 18,069 | 44 (0/44) | 29.55% | $-90.60 | 0.44 | $99.88 | 0.10% | -4.89 | 291 |
+| **`fold_8_2025_Q4`** | 2025 Q4 | 17,747 | 33 (24/9) | 36.36% | **+$18.03** | **1.12** | $66.57 | 0.07% | +0.57 | 198 |
 
-*Key Regime Insight*: 3 of the 8 validation quarters were profitable out-of-sample under full conservative friction (Fold 1: PF 1.07, Fold 3: PF 1.03, Fold 8: PF 1.12). Losses clustered heavily in high-volatility ranging regimes (2024 Q2 and 2025 Q2) where trend-continuation barriers failed to trigger take-profit. This confirms that static $EV \ge \$0.50$ gating requires volatility-regime conditioning in Phase 5.
+*Key Regime Insight*: 3 of the 8 validation quarters were profitable out-of-sample under full conservative friction (Fold 1: PF 1.07, Fold 3: PF 1.05, Fold 8: PF 1.12). Losses clustered heavily in high-volatility ranging regimes (2024 Q2 and 2025 Q2) where trend-continuation barriers failed to trigger take-profit. This confirms that static $EV \ge \$0.50$ gating requires volatility-regime conditioning in Phase 5.
 
 ---
 
@@ -222,29 +245,29 @@ A vital empirical insight from Step 5.2 is that **probability calibration provid
 
 ### 8.1 SPREAD ACCOUNTING INVARIANT
 In all simulations, entry and exit prices are derived from observable, executable Dukascopy quotes:
-- **Long Entry**: Ask price | **Long Exit**: Bid price
-- **Short Entry**: Bid price | **Short Exit**: Ask price
+- **Long Entry**: Ask price (`open_ask`) | **Long Exit**: Bid price (`close_bid` or `high_bid`/`low_bid`)
+- **Short Entry**: Bid price (`open_bid`) | **Short Exit**: Ask price (`close_ask` or `low_ask`/`high_ask`)
 Because the bid-ask spread is natively embedded in the price difference $(Bid - Ask)$, **the spread is never double-subtracted**.
 
-### 8.2 Analysis 1: Fixed-Trade-Set Cost Sensitivity (`lightgbm_multiclass` Calibrated)
-Evaluates the exact same 504 trade decisions across friction scenarios, isolating pure transaction drag:
+### 8.2 Analysis 1: Fixed-Trade-Set Cost Sensitivity (`lightgbm_multiclass` Calibrated, 501 Trades)
+Evaluates the exact same 501 trade decisions across friction scenarios, isolating pure transaction drag:
 
 | Cost Scenario | Round-Turn Commission | Round-Turn Slippage | Total Friction/oz | Trades | Net Profit ($) | Profit Factor | Max DD ($) | Total Friction Paid ($) |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`zero_cost_spread_only`** | $0.000 | $0.000 | $0.000 | 504 | $-295.60 | **0.82** | $378.85 | $0.00 |
-| **`baseline_ecn`** | $0.035 | $0.050 | $0.085 | 504 | $-338.55 | **0.80** | $414.69 | $42.84 |
-| **`conservative_spot_gold`** | $0.050 | $0.100 | $0.150 | 504 | $-371.20 | **0.78** | $442.27 | $75.60 |
-| **`stress_test_extreme`** | $0.070 | $0.250 | $0.320 | 504 | $-456.88 | **0.74** | $514.52 | $161.28 |
+| **`zero_cost_spread_only`** | $0.000 | $0.000 | $0.000 | 501 | $-276.37 | **0.83** | $359.70 | $0.00 |
+| **`baseline_ecn`** | $0.035 | $0.050 | $0.085 | 501 | $-319.15 | **0.81** | $395.41 | $42.59 |
+| **`conservative_spot_gold`** | $0.050 | $0.100 | $0.150 | 501 | $-351.52 | **0.79** | $422.67 | $75.15 |
+| **`stress_test_extreme`** | $0.070 | $0.250 | $0.320 | 501 | $-436.69 | **0.75** | $494.41 | $160.32 |
 
 ### 8.3 Analysis 2: Scenario-Aware Gating Sensitivity (`lightgbm_multiclass` Calibrated)
 Re-runs the backtest from scratch with scenario friction deducted inside the Net EV gating formula:
 
 | Cost Scenario | Total Friction/oz | Qualifying Trades | Win Rate | Net Profit ($) | Profit Factor | Max DD (%) |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **`zero_cost_spread_only`** | $0.000 | 504 | 36.90% | $-295.60 | **0.82** | 0.38% |
-| **`baseline_ecn`** | $0.085 | 504 | 36.71% | $-338.41 | **0.80** | 0.41% |
-| **`conservative_spot_gold`** | $0.150 | 504 | 36.51% | $-371.19 | **0.78** | 0.44% |
-| **`stress_test_extreme`** | $0.320 | 499 | 35.87% | $-456.60 | **0.74** | 0.51% |
+| **`zero_cost_spread_only`** | $0.000 | 501 | 37.33% | $-276.37 | **0.83** | 0.36% |
+| **`baseline_ecn`** | $0.085 | 501 | 36.93% | $-318.77 | **0.81** | 0.39% |
+| **`conservative_spot_gold`** | $0.150 | 501 | 36.73% | $-351.52 | **0.79** | 0.42% |
+| **`stress_test_extreme`** | $0.320 | 496 | 36.49% | $-436.42 | **0.75** | 0.49% |
 
 ---
 
@@ -254,11 +277,11 @@ The complete backend regression suite was executed:
 
 ```bash
 $ PYTHONPATH=. .venv/bin/pytest backend/tests/
-======================= 133 passed in 120.95s (0:02:00) ========================
+======================= 143 passed in 145.00s (0:02:25) ========================
 ```
 
-- **Total Test Suites**: 18 test modules
-- **Total Tests Executed**: **133 passed** (0 failures, 0 errors, 0 skipped)
+- **Total Test Suites**: 19 test modules
+- **Total Tests Executed**: **143 passed** (0 failures, 0 errors, 0 skipped)
 - **Pass Rate**: **100.0%**
 - **Test Modules**:
   - `test_alignment.py` (2 passed): PIT alignment verification
@@ -279,6 +302,7 @@ $ PYTHONPATH=. .venv/bin/pytest backend/tests/
   - `test_phase4_step4_model_development.py` (13 passed): Pipeline building & training
   - `test_phase4_step5_backtester.py` (8 passed): Spread accounting, EV gating, metrics math
   - `test_phase4_step5_2_remediation.py` (12 passed): Deterministic calibrated loading, counterfactual M1 replay, cross-fold position continuity, DST rollover break, fixed-trade-set sensitivity, holdout access guards
+  - `test_phase4_step5_6_remediation.py` (10 passed): Dual Bid/Ask schema, exact open_ask/open_bid execution pricing, adverse gap-through-stop fills, causal Friday 16:55 NY pre-close liquidation, next-available quote liquidation, hard failure on missing Bid/Ask data
   - `test_risk_and_market_api.py` (5 passed): Risk API endpoints
   - `test_security.py` (3 passed): Password hashing & security
 

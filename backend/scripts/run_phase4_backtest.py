@@ -26,6 +26,9 @@ from typing import Any, Dict, List
 import numpy as np
 import pandas as pd
 
+# Add project root to path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
 from backend.app.quant.backtesting.engine import (
     BacktestConfig,
     InstitutionalBacktester,
@@ -85,8 +88,8 @@ def main() -> None:
     parser.add_argument(
         "--version-suffix",
         type=str,
-        default="_v2",
-        help="Version suffix for output files (defaults to _v2 to preserve v1 artifacts)",
+        default="_v3",
+        help="Version suffix for output files (defaults to _v3 to preserve v1 and v2 artifacts)",
     )
     args = parser.parse_args()
 
@@ -118,13 +121,17 @@ def main() -> None:
     models = ["lightgbm_multiclass", "multinomial_logistic_regression", "prior_dummy"]
     sources = ["calibrated", "raw"]
 
+    ver_num = "3.0.0" if "_v3" in args.version_suffix else "2.0.0"
+    supersedes_name = "phase4_strategy_evaluation_v2.json" if "_v3" in args.version_suffix else "phase4_strategy_evaluation.json"
+    sim_mode = "counterfactual_dual_bid_ask_m1_quote_replay" if "_v3" in args.version_suffix else "counterfactual_m1_quote_replay"
+
     suite_results: Dict[str, Any] = {
-        "report_version": "2.0.0",
-        "supersedes": "phase4_strategy_evaluation.json",
+        "report_version": ver_num,
+        "supersedes": supersedes_name,
         "execution_date_utc": datetime.now(timezone.utc).isoformat(),
         "instrument": "XAU/USD",
         "timeframe": "M5",
-        "simulation_mode": "counterfactual_m1_quote_replay",
+        "simulation_mode": sim_mode,
         "dataset_path": str(dataset_path),
         "m1_quotes_path": str(m1_path),
         "models_evaluated": models,
@@ -242,29 +249,46 @@ def main() -> None:
 
 
 def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> None:
-    """Generates comprehensive v2 markdown report summarizing counterfactual strategy backtests."""
+    """Generates comprehensive markdown report summarizing counterfactual strategy backtests."""
     runs = suite["runs"]
+    is_v3 = suite.get("report_version") == "3.0.0"
+    title_version = "Version 3.0: Dual Bid/Ask OHLC Remediation" if is_v3 else "Version 2.0"
+    supersedes_notice = (
+        "> [!IMPORTANT]\n"
+        "> **SUPERSEDED NOTICE**: This Version 3.0 report supersedes the Step 5.2 report (`XAUUSD_PHASE4_STRATEGY_REPORT_v2.md`).\n"
+        "> The Step 5.5 audit identified that Step 5.2 used a bar-close spread proxy to estimate opening entry prices (`open_mid ± spread/2`)\n"
+        "> and bar-close spread for intrabar barrier monitoring. This Version 3.0 report executes genuine **counterfactual dual Bid/Ask M1 OHLC replay**\n"
+        "> with all 8 independent Dukascopy series (`open_bid`, `high_bid`, `low_bid`, `close_bid`, `open_ask`, `high_ask`, `low_ask`, `close_ask`),\n"
+        "> adverse fills on gap-through-stop, and causal session gap / Friday 16:55 NY pre-close liquidation."
+        if is_v3 else
+        "> [!IMPORTANT]\n"
+        "> **SUPERSEDED NOTICE**: This Version 2.0 report supersedes the previous Step 5 report (`XAUUSD_PHASE4_STRATEGY_REPORT.md`).\n"
+        "> The Step 5.1 audit identified that previous calibrated runs ingested raw probabilities due to missing per-fold calibrated files,\n"
+        "> and evaluated PnL using label-outcome proxy columns from `development_dataset.parquet`. This Version 2.0 report executes\n"
+        "> genuine **direction-specific counterfactual M1 quote-bar replay** and ingests true **temperature-scaled calibrated probabilities**."
+    )
+    sim_desc = (
+        "Dual Bid/Ask M1 OHLC Replay (Exact open_ask for Long, open_bid for Short, High/Low Bid for Long barriers, High/Low Ask for Short barriers, Adverse Gap-Through-Stop Fills, Conservative SL Collision Resolution)"
+        if is_v3 else
+        "Counterfactual M1 Quote-Bar Replay (Ask for Long, Bid for Short, Intrabar SL First Collision Resolution)"
+    )
 
     lines = [
-        "# Institutional Quantitative Strategy Backtest Report: XAU/USD Spot Gold (Version 2.0)",
+        f"# Institutional Quantitative Strategy Backtest Report: XAU/USD Spot Gold ({title_version})",
         "",
-        "> [!IMPORTANT]",
-        "> **SUPERSEDED NOTICE**: This Version 2.0 report supersedes the previous Step 5 report (`XAUUSD_PHASE4_STRATEGY_REPORT.md`).",
-        "> The Step 5.1 audit identified that previous calibrated runs ingested raw probabilities due to missing per-fold calibrated files,",
-        "> and evaluated PnL using label-outcome proxy columns from `development_dataset.parquet`. This Version 2.0 report executes",
-        "> genuine **direction-specific counterfactual M1 quote-bar replay** and ingests true **temperature-scaled calibrated probabilities**.",
+        supersedes_notice,
         "",
         f"**Date**: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}",
         "**Instrument**: XAU/USD (Spot Gold in USD / Troy Ounce)",
         "**Timeframe**: M5 (5-minute OHLCV decision bars, 1-minute execution bars)",
         "**Evaluation Period**: 2024-01-01 to 2025-12-31 UTC (8 Expanding Chronological Folds, N = 141,551 bars)",
-        "**Execution Simulation**: Counterfactual M1 Quote-Bar Replay (Ask for Long, Bid for Short, Intrabar SL First Collision Resolution)",
+        f"**Execution Simulation**: {sim_desc}",
         "**Position Locking**: Continuous single-position locking across fold boundaries",
         "**Sealed Holdout Isolation**: Strictly Enforced (zero 2026 observations loaded or accessed)",
         "",
         "---",
         "",
-        "## 1. Executive Summary & Model Matrix (Version 2.0)",
+        f"## 1. Executive Summary & Model Matrix ({title_version})",
         "",
         "| Model ID | Probability Source | Trades | Long / Short | Win Rate | Gross Profit ($) | Gross Loss ($) | Net Profit ($) | Profit Factor | Max DD ($) | Max DD (%) | Sharpe | Sortino |",
         "|---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|",
@@ -398,7 +422,7 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         "",
         "---",
         "",
-        "**Version 2.0 Closeout Status**: VERIFIED AND SUPERSEDING VERSION 1.0",
+        f"**{title_version} Closeout Status**: VERIFIED AND SUPERSEDING VERSION 2.0" if is_v3 else "**Version 2.0 Closeout Status**: VERIFIED AND SUPERSEDING VERSION 1.0",
     ])
 
     with open(output_path, "w", encoding="utf-8") as f:
