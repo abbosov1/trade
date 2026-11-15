@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 4.3 Completed: Corrective Fixes & Research Pipeline Hardening)
-**Last Updated**: 2026-11-15T18:48:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 4.3.2 Completed: Final Convergence & Metric Reconciliation)
+**Last Updated**: 2026-11-15T19:25:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,38 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4.3 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2, 4, 4.1, 4.2 & 4.3 Complete: Model development, forward-chaining calibration, categorical isolation verified, convergence reporting corrected, safe manifest default in splitter, explicit raw/calibrated probability evaluator, authoritative ECE reconciliation (0.010423 vs 0.01210 typo), per-class One-vs-Rest calibration diagnostics (SELL, WAIT, BUY), and LightGBM effective config documented (subsample_freq=0). 109 automated tests passing (100% pass rate). Step 5 (Institutional Realistic Backtester) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 4.3.2 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1, 3.2, 4, 4.1, 4.2, 4.3 & 4.3.2 Complete: Model development, forward-chaining calibration, categorical isolation verified, convergence reporting hardened with `ConvergenceStatus` enum, safe manifest default in splitter, explicit raw/calibrated probability evaluator, authoritative ECE reconciliation (Fold 1 `0.010423`, Calibrated Mean `0.016801`, Raw Weighted Mean `0.023524`), per-class One-vs-Rest calibration diagnostics (SELL, WAIT, BUY), and LightGBM effective config documented (subsample_freq=0). 113 automated tests passing (100% pass rate). Step 5 (Institutional Realistic Backtester) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 4.3.2 Verification: Final Convergence & Metric Reconciliation
+
+### 1. Robust `ConvergenceStatus` Enum Architecture
+- **State Machine**: Replaced fragile fallback with explicit `ConvergenceStatus` enum (`CONVERGED`, `FAILED`, `UNKNOWN`, `NOT_APPLICABLE`).
+- **Positive Evidence Requirement**: `converged=True` strictly requires positive evidence (`n_iter_ < max_iter` and zero warnings).
+- **Domain-Specific Non-Convergence**: Analytical baselines (`DummyClassifier`) and fixed-depth tree ensembles (`LGBMClassifier` without early stopping) explicitly report `not_applicable` with `converged=None` instead of false numerical convergence.
+- **Missing Metadata Safety**: Unknown estimators without iteration metadata default strictly to `unknown` with `converged=None`.
+
+### 2. Historical Logistic Regression Artifact Verification
+- **Artifact Audit**: Audited all 8 physical model files `fold_1_2024_Q1_model.joblib` to `fold_8_2025_Q4_model.joblib`.
+- **Proved Configuration**: All 8 models were fitted with `max_iter=100` and executed `n_iter_=[100]` iterations, hitting the solver limit without reaching tolerance. Confirms Step 4.1 report findings; clarifies that the Step 4.3.1 mention of `max_iter=200` was an auditor prose error.
+
+### 3. Authoritative ECE Metric Reconciliation
+- **LightGBM Raw Pooled OOF ECE**: **`0.021321`** ($N = 141,551$).
+- **LightGBM Calibrated Pooled OOF ECE**: **`0.014063`** ($N = 141,551$, Fold 1 preserved raw).
+- **LightGBM Raw Fold Arithmetic Mean**: **`0.023511`**.
+- **LightGBM Raw Fold Sample-Weighted Mean**: **`0.023524`** (reconciles transcribed `0.023565`).
+- **LightGBM Calibrated Fold Arithmetic Mean**: **`0.016801`** across eligible Folds 2–8 (reconciles errant `0.019184`).
+- **LightGBM Calibrated Fold Sample-Weighted Mean**: **`0.016736`** across eligible Folds 2–8.
+
+### 4. Supplementary Diagnostics Verification
+- **File Verified**: `reports/models/supplementary_calibration_diagnostics.json` ($568\text{ KB}$).
+- **Coverage**: 1,620 total reliability bin records spanning all 3 models, pooled and per-fold, for SELL (-1), WAIT (0), and BUY (+1).
 
 ---
 

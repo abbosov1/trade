@@ -81,7 +81,7 @@
 - [x] Baseline models: Prior baseline (`DummyClassifier`) and Multinomial Logistic Regression (`StandardScaler` + `OneHotEncoder` + L-BFGS). (Step 4 COMPLETED)
 - [x] Production candidate: LightGBM Multi-Class GBDT Classifier ($P(\text{SELL}), P(\text{WAIT}), P(\text{BUY})$). (Step 4 COMPLETED)
 - [x] Probability calibration: Chronologically safe forward-chaining Multiclass Temperature Scaling. (Step 4 COMPLETED)
-- [x] Independent model audits, categorical vocabulary isolation verification, ECE reconciliation & research pipeline hardening (safe manifest defaults, explicit probability evaluator, per-class OvR reliability diagnostics). (Step 4.1, 4.2 & 4.3 COMPLETED)
+- [x] Independent model audits, categorical vocabulary isolation verification, ECE reconciliation & research pipeline hardening (safe manifest defaults, explicit probability evaluator, per-class OvR reliability diagnostics, `ConvergenceStatus` enum, and final metric reconciliation). (Step 4.1, 4.2, 4.3 & 4.3.2 COMPLETED)
 - [ ] Institutional Backtester with realistic execution (Step 5 Next):
   - Dynamic bid/ask spread deduction.
   - Realistic slippage and commissions.
