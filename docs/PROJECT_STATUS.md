@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 4 In Progress (Step 3.1 Completed: Execution Semantics, Label Availability & Schema Reconciliation)
-**Last Updated**: 2026-11-15T15:25:00+05:00
+**Current Phase**: Phase 4 In Progress (Step 3.2 Completed: Fold Reconciliation, Warmup Integrity & Validation Population Audit)
+**Last Updated**: 2026-11-15T15:45:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -16,12 +16,43 @@
 | **Phase 0.5** | Free Historical Gold Market Data Acquisition | **COMPLETED** | Dukascopy XAU/USD M1 historical pipeline, exclusive end-date fix, Parquet storage |
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
-| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3.1 Done)** | Steps 1, 2, 2.1, 2.2, 3 & 3.1 Complete: Development dataset builder implemented (273,713 usable rows, 376 causal features, 14 targets, 5 metadata cols, 395 total cols, SHA-256 `5c6584b5...`), conservative event-end ($t_{\text{event\_end}} = t_{\text{detection}} + 1\text{m}$) and label availability ($t_{\text{label\_avail}} = t_{\text{event\_end}} + 100\text{ms}$) formalized, feature schema reconciled (380 source vs 376 allowlist), 8 chronological expanding walk-forward folds generated across 2024–2025 with event-based purging ($t_{\text{label\_avail}} < T_{\text{val\_start}}$) and pre-validation training gap (100% leak-free, 0 overlaps). 81 automated tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
+| **Phase 4** | ML Research & Purged Walk-Forward | **IN PROGRESS (Step 3.2 Done)** | Steps 1, 2, 2.1, 2.2, 3, 3.1 & 3.2 Complete: Development dataset builder verified (273,713 usable rows, 376 causal features, 14 targets, 5 metadata cols, 395 total cols, SHA-256 `5c6584b5...`), warmup cutoff enforced (2022-02-16 08:00 UTC, 0 warmup in splits), exact arithmetic identity proven ($132,162 + 141,551 = 273,713$, 0 discrepancy), 100% of purged/gap observations restored across folds, holding duration feed gaps analyzed (99.31% exact match, 0.69% positive feed gaps), 87 automated tests passing. Step 4 (Model Training & Out-of-Fold Calibration) Next. |
 | **Phase 5** | Signal & Risk Engine | **PENDING** | Net EV evaluation, dynamic SL/TP, lot sizing in troy oz, circuit breakers |
 | **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+
+---
+
+## Phase 4 Step 3.2 Verification & Corrective Audit
+
+### 1. Warmup Cutoff Enforcement & Zero Warmup in Splits
+- Earliest decision timestamp in `development_dataset.parquet`: `2022-02-16 08:00:00+00:00`.
+- Earliest decision timestamp in Fold 1 Training: `2022-02-16 08:00:00+00:00`.
+- Exactly 0 warmup observations (`is_warmup == 1`) ever entered the development dataset, training sets, or validation sets across all 8 folds.
+- The 200-H4-bar dynamic warmup cutoff is strictly enforced. The string `2022-01-02 23:00` in the Step 3.1 report was corrected as a documentation error.
+
+### 2. Exact Development Row Reconciliation & 0 Discrepancy
+- Total development dataset rows: **273,713**.
+- Fold 1 initial training count: **132,162**.
+- Total validation observations across 8 quarters: **141,551** (unique, non-overlapping).
+- Exact arithmetic identity:
+  $$132,162 + 141,551 = 273,713\text{ usable development observations (0 discrepancy)}$$
+- The 56-row discrepancy ($273,769 - 273,713 = 56$) reported in Step 3.1 was an artifact of an erroneous report table and has been reconciled and corrected.
+
+### 3. Fold Progression Restoration
+- 100% of observations excluded by purging or pre-validation buffer in fold $k$ are restored to training in fold $k+1$.
+- Zero unintended persistent exclusions.
+
+### 4. Holding Duration Semantics & Feed Gaps
+- 271,817 rows (99.3073%) match $(t_{\text{event\_end}} - t_{\text{entry\_bucket}}) == \text{holding\_duration\_minutes}$.
+- 1,896 rows (0.6927%) mismatch due to discrete missing 1-minute market feed pauses in historical Dukascopy data.
+- `holding_duration_minutes` counts discrete observed M1 market bars ($1 \le H \le 80$), while timestamps measure wall-clock duration. In 100% of mismatches, the wall-clock duration exceeds observed bars by the exact missing feed minutes.
+
+### 5. Automated Regression Test Suite
+- **87 tests passed in 184.22s (100% pass rate)**.
+- Audit report published at `docs/PHASE_4_STEP_3_2_FOLD_RECONCILIATION_AUDIT.md`.
 
 ---
 
