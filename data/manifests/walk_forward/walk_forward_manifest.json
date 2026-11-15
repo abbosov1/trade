@@ -1,6 +1,6 @@
 {
   "total_folds": 8,
-  "source_dataset_hash": "UNKNOWN",
+  "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
   "embargo_bars": 16,
   "embargo_minutes": 80,
   "folds": [
@@ -17,14 +17,15 @@
       "embargoed_count": 0,
       "final_train_count": 132162,
       "val_count": 17277,
-      "max_train_event_end_utc": "2023-12-29 21:58:00+00:00",
+      "max_train_event_end_utc": "2023-12-29 21:59:00+00:00",
+      "max_train_label_available_utc": "2023-12-29 21:59:00.100000+00:00",
       "min_val_decision_utc": "2024-01-01 23:05:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "f1fc372fa8ae0ab21723220e1e47d7eeac26824e5d989d9a47c0ee808f043a5e",
-      "created_at_utc": "2026-11-15T01:14:32.979761+00:00"
+      "created_at_utc": "2026-11-15T10:21:26.449827+00:00"
     },
     {
       "fold_id": "fold_2_2024_Q2",
@@ -39,14 +40,15 @@
       "embargoed_count": 11,
       "final_train_count": 149423,
       "val_count": 17815,
-      "max_train_event_end_utc": "2024-03-31 23:44:00+00:00",
+      "max_train_event_end_utc": "2024-03-31 23:45:00+00:00",
+      "max_train_label_available_utc": "2024-03-31 23:45:00.100000+00:00",
       "min_val_decision_utc": "2024-04-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "563c6c0310681a7c87fae50f8f6317429bc7f9081284e91a4e8daa22306b6033",
-      "created_at_utc": "2026-11-15T01:14:33.625878+00:00"
+      "created_at_utc": "2026-11-15T10:21:28.974059+00:00"
     },
     {
       "fold_id": "fold_3_2024_Q3",
@@ -61,14 +63,15 @@
       "embargoed_count": 5,
       "final_train_count": 167238,
       "val_count": 18090,
-      "max_train_event_end_utc": "2024-06-30 23:55:00+00:00",
+      "max_train_event_end_utc": "2024-06-30 23:56:00+00:00",
+      "max_train_label_available_utc": "2024-06-30 23:56:00.100000+00:00",
       "min_val_decision_utc": "2024-07-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "21a549531261d6a9f8ba53244c1859e62192647b724225c3912c3fc99a518e7d",
-      "created_at_utc": "2026-11-15T01:14:34.330717+00:00"
+      "created_at_utc": "2026-11-15T10:21:31.764716+00:00"
     },
     {
       "fold_id": "fold_4_2024_Q4",
@@ -83,14 +86,15 @@
       "embargoed_count": 1,
       "final_train_count": 185328,
       "val_count": 17738,
-      "max_train_event_end_utc": "2024-09-30 23:55:00+00:00",
+      "max_train_event_end_utc": "2024-09-30 23:56:00+00:00",
+      "max_train_label_available_utc": "2024-09-30 23:56:00.100000+00:00",
       "min_val_decision_utc": "2024-10-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "0ab8283e9a3f6ec421832139f13cea1423b0fb3d78aaf5397934ce3f0888469d",
-      "created_at_utc": "2026-11-15T01:14:35.037664+00:00"
+      "created_at_utc": "2026-11-15T10:21:34.761844+00:00"
     },
     {
       "fold_id": "fold_5_2025_Q1",
@@ -105,14 +109,15 @@
       "embargoed_count": 0,
       "final_train_count": 203082,
       "val_count": 17280,
-      "max_train_event_end_utc": "2024-12-31 21:58:00+00:00",
+      "max_train_event_end_utc": "2024-12-31 21:59:00+00:00",
+      "max_train_label_available_utc": "2024-12-31 21:59:00.100000+00:00",
       "min_val_decision_utc": "2025-01-01 23:05:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "bbfa5c50796c013c14f09d37e6a7335902c1b90696e1c951373b1a7c37a8dd5a",
-      "created_at_utc": "2026-11-15T01:14:35.856358+00:00"
+      "created_at_utc": "2026-11-15T10:21:37.843308+00:00"
     },
     {
       "fold_id": "fold_6_2025_Q2",
@@ -127,14 +132,15 @@
       "embargoed_count": 14,
       "final_train_count": 220346,
       "val_count": 17535,
-      "max_train_event_end_utc": "2025-03-31 23:45:00+00:00",
+      "max_train_event_end_utc": "2025-03-31 23:46:00+00:00",
+      "max_train_label_available_utc": "2025-03-31 23:46:00.100000+00:00",
       "min_val_decision_utc": "2025-04-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "1925afef2cf897fa59f1a37777e578872a4e1e00f77d05a2cdf0b55fa9458b0d",
-      "created_at_utc": "2026-11-15T01:14:36.712497+00:00"
+      "created_at_utc": "2026-11-15T10:21:41.249545+00:00"
     },
     {
       "fold_id": "fold_7_2025_Q3",
@@ -149,14 +155,15 @@
       "embargoed_count": 3,
       "final_train_count": 237881,
       "val_count": 18069,
-      "max_train_event_end_utc": "2025-06-30 22:51:00+00:00",
+      "max_train_event_end_utc": "2025-06-30 22:52:00+00:00",
+      "max_train_label_available_utc": "2025-06-30 22:52:00.100000+00:00",
       "min_val_decision_utc": "2025-07-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "3cf36b5a79fbd047eb100a6b6290e93503e3613a859f5d4827fc689f5e5b0f55",
-      "created_at_utc": "2026-11-15T01:14:37.625588+00:00"
+      "created_at_utc": "2026-11-15T10:21:44.973859+00:00"
     },
     {
       "fold_id": "fold_8_2025_Q4",
@@ -171,15 +178,16 @@
       "embargoed_count": 0,
       "final_train_count": 255950,
       "val_count": 17747,
-      "max_train_event_end_utc": "2025-09-30 23:55:00+00:00",
+      "max_train_event_end_utc": "2025-09-30 23:56:00+00:00",
+      "max_train_label_available_utc": "2025-09-30 23:56:00.100000+00:00",
       "min_val_decision_utc": "2025-10-01 00:00:00+00:00",
       "is_leak_free": true,
       "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
-      "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
-      "source_dataset_hash": "UNKNOWN",
+      "target_schema_hash": "9a8e11e131633ad185679509b3c3011c46a1d8fd0bb263ab6c01637b1a2b0709",
+      "source_dataset_hash": "5c6584b53995bb7bc2d4c0fba145e6fcf027823e3a2ed34292b7e1aa8539ccda",
       "split_config_hash": "749db9e04475f0a660bfe3d365fe9e7b9129472ed41f575c6a5ba129fd24dfe1",
-      "created_at_utc": "2026-11-15T01:14:38.569427+00:00"
+      "created_at_utc": "2026-11-15T10:21:49.023925+00:00"
     }
   ],
-  "created_at_utc": "2026-11-15T01:14:38.821549+00:00"
+  "created_at_utc": "2026-11-15T10:21:49.854353+00:00"
 }

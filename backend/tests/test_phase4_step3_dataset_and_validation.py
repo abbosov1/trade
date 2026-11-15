@@ -180,12 +180,12 @@ def test_development_dataset_builder_determinism(tmp_path):
     df, manifest = builder.build_development_dataset()
 
     assert len(df) == 273713
-    assert len(df.columns) == 393  # 5 metadata + 376 features + 12 targets
+    assert len(df.columns) == 395  # 5 metadata + 376 features + 14 targets
     assert manifest.total_usable_rows == 273713
     assert manifest.warmup_rows_excluded == 8891
     assert manifest.entry_unavailable_rows_excluded == 1072
     assert manifest.feature_count == 376
-    assert manifest.target_count == 12
+    assert manifest.target_count == 14
     assert manifest.metadata_count == 5
 
     # Check manifest file written to disk
@@ -219,7 +219,7 @@ def test_builder_get_features_and_targets():
 
     X, y, meta = DevelopmentDatasetBuilder.get_features_and_targets(df)
     assert X.shape == (273713, 376)
-    assert y.shape == (273713, 12)
+    assert y.shape == (273713, 14)
     assert meta.shape == (273713, 5)
 
     # Verify zero nulls in X
@@ -228,6 +228,110 @@ def test_builder_get_features_and_targets():
     # Verify indices match decision timestamps
     assert (X.index == meta[METADATA_SCHEMA.decision_timestamp]).all()
     assert (y.index == meta[METADATA_SCHEMA.decision_timestamp]).all()
+
+
+def test_conservative_event_end_and_label_availability():
+    """
+    Verify conservative event-end and label availability timestamps across the dataset:
+    - entry_bucket_timestamp matches entry_timestamp.
+    - event_end_timestamp is strictly later than entry_timestamp.
+    - label_available_at == event_end_timestamp + 100ms.
+    """
+    dev_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+    df = pd.read_parquet(dev_path, columns=[
+        "entry_timestamp", "entry_bucket_timestamp", "event_end_timestamp", "label_available_at"
+    ])
+
+    t_entry = pd.to_datetime(df["entry_timestamp"], utc=True)
+    t_entry_b = pd.to_datetime(df["entry_bucket_timestamp"], utc=True)
+    t_end = pd.to_datetime(df["event_end_timestamp"], utc=True)
+    t_avail = pd.to_datetime(df["label_available_at"], utc=True)
+
+    # 1. entry_bucket_timestamp matches entry_timestamp
+    assert (t_entry == t_entry_b).all()
+
+    # 2. event_end_timestamp is strictly later than entry_timestamp (candle close >= entry + 1m)
+    assert (t_end > t_entry).all()
+    min_duration = (t_end - t_entry).min()
+    assert min_duration >= pd.Timedelta(minutes=1)
+
+    # 3. label_available_at is exactly 100ms after conservative event-end
+    assert ((t_avail - t_end) == pd.Timedelta(milliseconds=100)).all()
+
+
+def test_schema_reconciliation_step2_2_vs_step3():
+    """
+    Verify exact reconciliation between Step 2.2 feature parquet (380 columns)
+    and Step 3 approved feature allowlist (376 columns).
+    Explains the 4-column difference: timestamp, symbol, data_source, is_warmup.
+    """
+    import pyarrow.parquet as pq
+
+    schema_step2_2 = pq.read_schema("data/features/XAUUSD/XAUUSD_M5_features.parquet")
+    cols_2_2 = set(schema_step2_2.names)
+    assert len(cols_2_2) == 380
+
+    allowlist_set = set(FEATURE_ALLOWLIST)
+    assert len(allowlist_set) == 376
+
+    excluded = sorted(list(cols_2_2 - allowlist_set))
+    expected_excluded = ["data_source", "is_warmup", "symbol", "timestamp"]
+    assert excluded == expected_excluded, f"Excluded columns mismatch: {excluded} != {expected_excluded}"
+
+    # Verify excluded columns are never in FEATURE_ALLOWLIST
+    for col in expected_excluded:
+        assert col not in FEATURE_ALLOWLIST
+
+
+def test_synthetic_label_availability_boundary_cases(tmp_path):
+    """
+    Test precise boundary cases for label availability:
+    - Precedes validation start: RETAINED
+    - Exactly equals validation start: PURGED
+    - Falls after validation start: PURGED
+    """
+    val_start = pd.Timestamp("2024-01-01 00:00:00+00:00")
+    val_end = pd.Timestamp("2024-03-31 23:59:59+00:00")
+
+    data = {
+        METADATA_SCHEMA.decision_timestamp: [
+            # Case 1: Label available at 23:00 (before val_start) -> RETAINED
+            pd.Timestamp("2023-12-31 20:00:00+00:00"),
+            # Case 2: Label available at 00:00:00.000 (exactly at boundary) -> PURGED
+            pd.Timestamp("2023-12-31 21:00:00+00:00"),
+            # Case 3: Label available at 00:00:00.100 (after boundary) -> PURGED
+            pd.Timestamp("2023-12-31 22:00:00+00:00"),
+            # Case 4: Validation bar
+            pd.Timestamp("2024-01-02 00:00:00+00:00"),
+        ],
+        TARGET_SCHEMA.event_end_timestamp: [
+            pd.Timestamp("2023-12-31 22:59:00+00:00"),
+            pd.Timestamp("2023-12-31 23:59:00+00:00"),
+            pd.Timestamp("2024-01-01 00:00:00+00:00"),
+            pd.Timestamp("2024-01-02 01:00:00+00:00"),
+        ],
+        TARGET_SCHEMA.label_available_at: [
+            pd.Timestamp("2023-12-31 22:59:00.100+00:00"),  # < val_start -> Retained
+            pd.Timestamp("2024-01-01 00:00:00.000+00:00"),  # == val_start -> Purged
+            pd.Timestamp("2024-01-01 00:00:00.100+00:00"),  # > val_start -> Purged
+            pd.Timestamp("2024-01-02 01:00:00.100+00:00"),  # Val
+        ],
+    }
+    df_syn = pd.DataFrame(data)
+
+    fold_cfg = WalkForwardFoldConfig("test_boundary", "TEST", "2024-01-01 00:00:00+00:00", "2024-03-31 23:59:59+00:00")
+    splitter = PurgedWalkForwardSplitter(embargo_bars=16, folds_config=[fold_cfg], manifest_dir=tmp_path)
+    splits = splitter.generate_splits(df_syn)
+
+    fold = splits[0]
+    # Sample 0: Retained
+    assert 0 in fold.train_indices
+    # Sample 1: Exactly at boundary -> Purged
+    assert 1 in fold.purged_indices
+    # Sample 2: After boundary -> Purged
+    assert 2 in fold.purged_indices
+    # Sample 3: Validation
+    assert 3 in fold.val_indices
 
 
 # =====================================================================
