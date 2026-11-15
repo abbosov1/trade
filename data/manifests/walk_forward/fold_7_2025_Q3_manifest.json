@@ -1,0 +1,22 @@
+{
+  "fold_id": "fold_7_2025_Q3",
+  "fold_index": 7,
+  "validation_name": "2025Q3",
+  "train_start_utc": "2022-02-16 08:00:00+00:00",
+  "train_end_utc": "2025-06-30 22:35:00+00:00",
+  "val_start_utc": "2025-07-01 00:00:00+00:00",
+  "val_end_utc": "2025-09-30 23:55:00+00:00",
+  "initial_train_count": 237897,
+  "purged_count": 13,
+  "embargoed_count": 3,
+  "final_train_count": 237881,
+  "val_count": 18069,
+  "max_train_event_end_utc": "2025-06-30 22:51:00+00:00",
+  "min_val_decision_utc": "2025-07-01 00:00:00+00:00",
+  "is_leak_free": true,
+  "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
+  "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
+  "source_dataset_hash": "UNKNOWN",
+  "split_config_hash": "3cf36b5a79fbd047eb100a6b6290e93503e3613a859f5d4827fc689f5e5b0f55",
+  "created_at_utc": "2026-11-15T01:14:37.625588+00:00"
+}

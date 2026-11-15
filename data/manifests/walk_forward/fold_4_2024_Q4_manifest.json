@@ -1,0 +1,22 @@
+{
+  "fold_id": "fold_4_2024_Q4",
+  "fold_index": 4,
+  "validation_name": "2024Q4",
+  "train_start_utc": "2022-02-16 08:00:00+00:00",
+  "train_end_utc": "2024-09-30 22:35:00+00:00",
+  "val_start_utc": "2024-10-01 00:00:00+00:00",
+  "val_end_utc": "2024-12-31 21:55:00+00:00",
+  "initial_train_count": 185344,
+  "purged_count": 15,
+  "embargoed_count": 1,
+  "final_train_count": 185328,
+  "val_count": 17738,
+  "max_train_event_end_utc": "2024-09-30 23:55:00+00:00",
+  "min_val_decision_utc": "2024-10-01 00:00:00+00:00",
+  "is_leak_free": true,
+  "feature_schema_hash": "4a405195fd718a65e55d9a4b7a6da7dce264325539ab8c70308b36dd183bcfba",
+  "target_schema_hash": "3253e53c236528bc62ec5a8d07d829ef99b46cb41c2ae5859ced8d8cff90fc95",
+  "source_dataset_hash": "UNKNOWN",
+  "split_config_hash": "0ab8283e9a3f6ec421832139f13cea1423b0fb3d78aaf5397934ce3f0888469d",
+  "created_at_utc": "2026-11-15T01:14:35.037664+00:00"
+}
