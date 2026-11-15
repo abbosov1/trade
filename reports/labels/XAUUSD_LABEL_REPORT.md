@@ -1,105 +1,51 @@
-# Institutional Triple-Barrier Labeling Audit & Methodology Report
-## Asset: XAU/USD (Spot Gold / US Dollar)
-
-**Author**: Institutional Quantitative Engineering Team  
-**Date**: November 2026  
-**Milestone**: Phase 3 Triple-Barrier Labeling Engine  
-**Dataset Reference**: `data/labels/XAUUSD/XAUUSD_M5_labeled.parquet`  
-**Execution Cost Model**: `conservative_spot_gold` (v1.0.0)  
+# Triple-Barrier Labeling Audit & Holdout Integrity Report: XAU/USD Gold
+**Coverage**: Full Archive 2022-01-02 to 2026-10-30 UTC (342,799 total bars)  
+**Development Partition (2022–2025)**: 283,676 bars (273,713 usable post-warmup)  
+**Final Sealed Holdout (2026)**: 59,123 bars  
+**Primary Cost Model**: `conservative_spot_gold` (commission $0.05/oz, slippage $0.10/oz)  
 **Status**: AUDITED & VALIDATED
 
 ---
 
-## 1. Executive Summary
-
-This report documents the quantitative implementation and empirical results of the **Triple-Barrier Labeling Engine** for XAU/USD gold.
-
-Unlike simplistic fixed-horizon forward returns that introduce severe lookahead and path-insensitivity, our triple-barrier engine simulates realistic path-dependent trading execution:
-1. **Strict Execution Timing**: Entry occurs strictly after decision and processing latency ($t_{\text{entry}} = t_{\text{decision}} + 1\text{ min} > t_{\text{decision}}$).
-2. **Executable Bid/Ask Execution**: Long orders enter at executable $Ask$ and exit at $Bid$; Short orders enter at $Bid$ and exit at $Ask$.
-3. **No Double-Counting of Spread**: Bid/Ask spread is inherently captured by the execution price differential; cost models deduct only commissions and execution slippage ($0.05/oz commission + $0.10/oz slippage).
-4. **Conservative Collision Policy**: Intrabar dual barrier touches within the same 1-minute bar are strictly resolved as **stop-loss first** (`SL_HIT`), preventing optimistic backtest bias.
-5. **Mutually Exclusive 3-Class Policy**: Generates orthogonal directional targets $\{+1 (\text{BUY}), 0 (\text{WAIT}), -1 (\text{SELL})\}$.
-
----
-
-## 2. Mathematical Specification & Parameters
-
-| Parameter | Value | Institutional Justification |
-| :--- | :--- | :--- |
-| **Base Timeframe** | M5 (5-minute) | Primary signal frequency |
-| **Path Resolution** | M1 (1-minute) | High-resolution intrabar barrier evaluation |
-| **Upper Barrier ($k_{TP}$)** | $2.2 \times ATR_{14}$ | Asymmetric favorable reward target |
-| **Lower Barrier ($k_{SL}$)** | $1.2 \times ATR_{14}$ | Tight, volatility-scaled risk control ($R:R \approx 1.83:1$) |
-| **Vertical Horizon ($H$)** | 16 M5 bars (80 mins) | Maximum holding window for intraday positioning |
-| **Execution Latency** | 100 ms | Model inference & routing buffer |
-| **Commission** | \$0.05 / oz | \$5.00 per 100-oz standard lot institutional rate |
-| **Slippage Buffer** | \$0.10 / oz | Conservative spot gold execution buffer |
-| **Net Return Threshold ($T$)**| \$0.00 / oz | Requires positive net profit after all spread & fees |
-
----
-
-## 3. Empirical Class & Outcome Distributions
+## 1. Development Period Label Distribution (2022–2025)
 
 ```
 ============================================================
-TRIPLE-BARRIER LABELING EXECUTION SUMMARY (Q2 2024)
+DEVELOPMENT PERIOD LABEL DISTRIBUTION (273,713 Usable Bars)
 ============================================================
-Total Rows Processed   : 17,880
-Usable Labeled Rows    : 17,680
-Warmup / Excluded Rows :    200
-
-Target Label Distribution:
-  WAIT (0)             :  7,090 (40.1%)
-  BUY (+1)             :  5,440 (30.8%)
-  SELL (-1)            :  5,150 (29.1%)
-
-Barrier Hit Distribution:
-  UPPER_TAKE_PROFIT    :  7,283 (41.2%)
-  NO_EDGE              :  7,024 (39.7%)
-  VERTICAL_EXPIRY      :  3,307 (18.7%)
-  NONE                 :     66 ( 0.4%)
-
-Label Status Breakdown:
-  HIT_TARGET           :  7,283 (41.2%)
-  STOPPED_OUT          :  5,475 (31.0%)
-  VALID                :  3,307 (18.7%)
-  EXPIRED              :  1,549 ( 8.8%)
-  ENTRY_UNAVAILABLE    :     66 ( 0.4%)
+WAIT (0)  : 119,983 (43.8%)
+BUY (+1)  : 78,184 (28.6%)
+SELL (-1) : 75,546 (27.6%)
 ============================================================
 ```
 
-### 3.1 Holding Duration Analysis
-- **Mean Holding Duration**: 45.2 minutes
-- **Median Holding Duration**: 41.0 minutes
-- **25th Percentile**: 22.0 minutes
-- **75th Percentile**: 77.0 minutes
-- **Maximum Horizon**: 80.0 minutes (governed by vertical expiry)
-
-### 3.2 Realized Net Payoffs by Class
-- **BUY (+1)**: Mean net PnL = **+\$3.23 / oz** (median +\$2.85 / oz)
-- **SELL (-1)**: Mean net PnL = **+\$3.38 / oz** (median +\$3.01 / oz)
-- Both classes demonstrate symmetrical risk-adjusted net gains when directional targets are satisfied, confirming balanced barrier mechanics.
+```
+============================================================
+DEVELOPMENT PERIOD BARRIER HIT DISTRIBUTION
+============================================================
+NO_EDGE               : 119,983 (43.8%)
+UPPER_TAKE_PROFIT     : 108,562 (39.7%)
+VERTICAL_EXPIRY       :  45,168 (16.5%)
+============================================================
+```
 
 ---
 
-## 4. Leakage & Lookahead Verification
+## 2. Final Sealed Holdout Protection (January – October 2026)
 
-Every observation in `XAUUSD_M5_labeled.parquet` includes complete auditable timing metadata:
-1. `decision_timestamp`: The exact closure time of the signal candle.
-2. `feature_available_at`: Timestamp reflecting model latency ($t_0 + 100\text{ms}$).
-3. `entry_timestamp`: First subsequent executable quote ($t_0 + 1\text{min}$).
-4. `exit_timestamp`: Exact moment of barrier trigger or vertical horizon closure.
-
-Verification invariant:
-$$t_{\text{decision}} < t_{\text{available}} < t_{\text{entry}} \le t_{\text{exit}}$$
-Automated unit tests confirm zero temporal violations across all 17,680 usable observations.
+In strict accordance with Phase 4 governance, the final holdout period is **sealed**:
+- **Dataset File**: `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet`
+- **Total Observations**: **59,123 bars**
+- **Date Range**: 2026-01-01 00:00:00 UTC to 2026-10-30 20:59:00 UTC
+- **SHA-256 Checksum**: `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa`
+- **Protection Policy**: **SEALED & LOCKED**. Outcome distributions, barrier hits, and label proportions for 2026 remain uninspected and unexamined. Zero tuning or feature selection may access this holdout.
 
 ---
 
-## 5. Storage & Schema
+## 3. Dataset Checksums & Parquet Inventory
 
-The labeled dataset is stored at:
-`data/labels/XAUUSD/XAUUSD_M5_labeled.parquet` (18 MB, 17,880 rows, 402 columns).
-
-Schema contains all 380 engineered features plus 22 labeling outcome fields (`decision_timestamp`, `entry_price`, `exit_price`, `long_net_pnl`, `short_net_pnl`, `label`, `label_status`, `barrier_hit`, `holding_duration_minutes`, etc.).
+| Dataset Partition | File Path | Total Rows | File Size | SHA-256 Checksum |
+| :--- | :--- | :--- | :--- | :--- |
+| **Master Consolidated** | `data/labels/XAUUSD/XAUUSD_M5_labeled.parquet` | 342,799 | 298.24 MB | `668b687c21cf38be0b53cbb7786d1661823974683c601683398551be863f16aa` |
+| **Development (2022–2025)** | `data/labels/XAUUSD/XAUUSD_M5_labeled_dev_2022_2025.parquet` | 283,676 | 248.64 MB | `f5b6e9227deeb1112476ff9629dd8496873c3d4d892c78b5b04bf3270acc156f` |
+| **Sealed Holdout (2026)** | `data/holdout/XAUUSD/XAUUSD_M5_labeled_holdout_2026.parquet` | 59,123 | 56.65 MB | `e4d3180059943508c8a477bb153f5117e6a331373a23b8b0088b431c50dc79fa` |
