@@ -1,12 +1,28 @@
 import asyncio
 from logging.config import fileConfig
+import sqlalchemy as sa
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.schema import CreateColumn
 from alembic import context
 
 from backend.app.core.config import settings
 from backend.app.models import Base
+
+# Compatibility compiler hook for cross-database boolean server_defaults (e.g. SQLite '0' vs PostgreSQL 'false')
+@compiles(CreateColumn, "postgresql")
+def _compile_create_column_pg(element, compiler, **kw):
+    col = element.element
+    if isinstance(col.type, sa.Boolean) and col.server_default is not None:
+        sd = col.server_default.arg
+        sd_text = str(sd.text) if hasattr(sd, "text") else str(sd)
+        if sd_text == "0":
+            col.server_default = sa.DefaultClause(sa.false())
+        elif sd_text == "1":
+            col.server_default = sa.DefaultClause(sa.true())
+    return compiler.visit_create_column(element, **kw)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

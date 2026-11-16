@@ -178,7 +178,7 @@
 
 ---
 
-### Phase 7.2: Final Acceptance Verification & Phase 8 Authorization (COMPLETED & ACCEPTED)
+### Phase 7.2: Final Acceptance Verification & Governance Closeout (COMPLETED & ACCEPTED)
 - [x] Genuine PostgreSQL 18.4 concurrency testing with two independent `asyncpg` sessions for racing quote finalizations and WS ticket consumption.
 - [x] Pre-blackout reservation release for `PENDING` lifecycles verified; `ACTIVE` positions preserved and monitored through terminal TP/SL resolution.
 - [x] Crash/restart recovery and deterministic event replay (`reconstruct_state_from_events`) with terminal latching.
@@ -186,8 +186,11 @@
 - [x] Role-based access control (RBAC) enforced on stream replay endpoints (`GET /api/v1/ws/replay`).
 - [x] Frontend stream resilience: event deduplication, out-of-order rejection, sequence gap detection, and exponential backoff (18 Vitest tests passed, Next.js 15 build clean).
 - [x] Native PostgreSQL 18.4 database immutability triggers verified against `UPDATE`, `DELETE`, and `TRUNCATE`.
-- [x] Comprehensive regression verification: 469 backend tests passed, 18 frontend tests passed.
-- [x] Final acceptance report published at `docs/PHASE_7_2_FINAL_ACCEPTANCE_REPORT.md`. Phase 8 formally AUTHORIZED.
+- [x] Historical Alembic migration integrity preserved (`d8e3124f5a61` restored to exact baseline); new forward migration `e9f3156b82c3` applied.
+- [x] Authoritative Phase 5 administrative halt governance: prohibited query param bypass, mandatory request body with substantive reason, preserved `KILLSWITCH_CLEAR_REJECTED` audit log on blocked recovery attempts.
+- [x] Authoritative risk-policy parameter governance: immutable `is_production_approved`, research hypotheses locked, extra fields forbidden, hierarchical heat caps enforced.
+- [x] Comprehensive regression verification: 480 backend tests passed, 18 frontend tests passed.
+- [x] Final governance closeout report published at `docs/PHASE_7_FINAL_GOVERNANCE_CLOSEOUT.md`. Phase 8 formally AUTHORIZED.
 
 ---
 

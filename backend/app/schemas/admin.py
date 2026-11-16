@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class KillSwitchRequest(BaseModel):
     """Emergency administrator kill switch request with mandatory reason."""
+    model_config = ConfigDict(extra="forbid")
+
     action: Literal["HALT", "CLEAR"] = Field(..., description="HALT freezes trading; CLEAR initiates probationary recovery")
     reason: str = Field(..., min_length=5, max_length=500, description="Mandatory audit explanation for kill switch toggle")
     account_id: Optional[str] = Field(default="primary_account")
@@ -26,6 +28,8 @@ class RiskPolicyUpdateRequest(BaseModel):
     Controlled administrative update of strictly allowlisted risk policy parameters.
     Values outside approved bounds are rejected at the API boundary.
     """
+    model_config = ConfigDict(extra="forbid")
+
     max_per_trade_risk_fraction: Optional[float] = Field(
         default=None,
         ge=0.001,
@@ -61,6 +65,10 @@ class RiskPolicyUpdateRequest(BaseModel):
     enable_dynamic_spread_prediction: Optional[bool] = Field(
         default=None,
         description="Unapproved research hypothesis (MUST REMAIN FALSE)"
+    )
+    is_production_approved: Optional[bool] = Field(
+        default=None,
+        description="Read-only production approval state (CANNOT BE SET VIA API)"
     )
     reason: str = Field(..., min_length=5, max_length=500, description="Mandatory audit reason for parameter modification")
 

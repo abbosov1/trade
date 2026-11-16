@@ -127,12 +127,18 @@ async def toggle_emergency_killswitch(
 
     if req is not None:
         action = req.action
-        reason = req.reason
+        reason = req.reason.strip()
         account_id = req.account_id or "primary_account"
         portfolio_id = req.portfolio_id or "primary_portfolio"
     elif enabled is not None:
-        action = "HALT" if enabled else "CLEAR"
-        reason = "Administrative kill switch toggled via query parameter"
+        if not enabled:
+            # Clearing an administrative halt strictly requires an explicit request body with audit reason
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Clearing an administrative halt strictly requires an explicit request body with mandatory audit reason."
+            )
+        action = "HALT"
+        reason = "Emergency administrative halt triggered via query parameter."
         account_id = "primary_account"
         portfolio_id = "primary_portfolio"
     else:
@@ -170,6 +176,21 @@ async def toggle_emergency_killswitch(
             platform_halted = state.is_halted
             action_text = "INITIATED_PROBATIONARY_RECOVERY"
         except RecoveryAuthorizationError as e:
+            # Preserve immutable audit record for attempted unauthorized recovery
+            reject_audit = AdminAuditLog(
+                id=str(uuid.uuid4()),
+                user_id=current_user.id,
+                actor_email=current_user.email,
+                action="KILLSWITCH_CLEAR_REJECTED",
+                target_resource=f"account:{account_id}:portfolio:{portfolio_id}",
+                before_state={"global_kill_switch": True, "platform_halted": True},
+                after_state={"global_kill_switch": True, "platform_halted": True},
+                reason=f"Unauthorized recovery attempt blocked: {str(e)}",
+                ip_address=client_ip,
+                created_at=now_utc,
+            )
+            db.add(reject_audit)
+            await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(e),
@@ -264,6 +285,13 @@ async def update_risk_policy_configuration(
     global ACTIVE_RISK_POLICY
     now_utc = datetime.now(timezone.utc)
     client_ip = request.client.host if request.client else "unknown"
+
+    # Phase 7 Governance: Production approval flag is strictly immutable via API
+    if req.is_production_approved is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Production approval flag 'is_production_approved' is immutable and cannot be modified via administrative API."
+        )
 
     # Phase 7.1 Defect Closure: Unapproved research hypotheses are strictly read-only and cannot be enabled
     if req.enable_adaptive_intraday_volatility or req.enable_cross_pair_correlation_offset or req.enable_dynamic_spread_prediction:

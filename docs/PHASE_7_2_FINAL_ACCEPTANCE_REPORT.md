@@ -46,7 +46,7 @@ Rather than relying on reported assertions, all verification criteria were teste
 
 | File | Purpose | Verification Action |
 | :--- | :--- | :--- |
-| `backend/alembic/versions/2026_11_16_1630-d8e3124f5a61_phase7_1_safety_and_immutability.py` | Alembic migration for triggers, outbox, and ticket schema | Fixed PostgreSQL type mismatch: changed `server_default=sa.text('0')` to `sa.false()` for boolean `is_consumed`. Ran clean migration on PostgreSQL 18.4. |
+| `backend/alembic/versions/2026_11_16_1630-d8e3124f5a61_phase7_1_safety_and_immutability.py` | Alembic migration for triggers, outbox, and ticket schema | Restored to exact historical contents at baseline `8d0b45b1`. Cross-database compiler hook added to `env.py`. Forward migration `e9f3156b82c3` created to alter column default on PostgreSQL. |
 | `backend/app/quant/lifecycle/service.py` | Signal lifecycle state machine and event recording | Verified pre-blackout sweep isolation and reservation release. Added `reconstruct_state_from_events` for deterministic restart recovery. |
 | `backend/app/realtime/outbox_service.py` | Transactional outbox persistence and worker dispatcher | Added `claim_pending_events` (`skip_locked`), `dispatch_pending_events`, retry tracking, and `purge_published_events`. |
 | `backend/app/api/v1/websocket.py` | WebSocket ticket consumption and stream replay endpoint | Enforced RBAC stream replay authorization (`HTTP 403` on unauthorized private/admin streams). |
@@ -292,10 +292,10 @@ $$ LANGUAGE plpgsql;
 ## 14. Test Count & Environment Report
 
 - **Backend Pytest Regressions**:
-  - Total tests executed: **469 passed**
+  - Total tests executed: **480 passed**
   - Failures: **0**
-  - Warnings: **3** (Starlette deprecation notices)
-  - Dedicated Phase 7, 7.1 & 7.2 tests: **31 passed**
+  - Warnings: **5** (Starlette deprecation notices)
+  - Dedicated Phase 7, 7.1 & 7.2 tests: **42 passed**
 - **Frontend Vitest Regressions**:
   - Total test files: **9 passed**
   - Total tests executed: **18 passed**
