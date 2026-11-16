@@ -1,0 +1,208 @@
+export type Timeframe = "M1" | "M5" | "M15" | "H1" | "H4";
+
+export interface CandleData {
+  id?: number;
+  symbol: string;
+  timeframe: string;
+  timestamp: string; // ISO 8601 UTC
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  bid?: number | null;
+  ask?: number | null;
+  spread?: number | null;
+  data_source?: string;
+}
+
+export interface QuoteData {
+  symbol: string;
+  timestamp: string;
+  bid: number;
+  ask: number;
+  spread: number;
+  last_price: number;
+  session: string;
+}
+
+export type DecisionStatus = "APPROVED" | "WAIT" | "REJECTED";
+export type TradeDirection = "BUY" | "SELL" | "WAIT";
+
+export interface TradeDecisionCandidate {
+  decision_id: string;
+  symbol: string;
+  decision_timestamp: string;
+  decision_status: DecisionStatus;
+  direction?: TradeDirection | null;
+  rejection_reasons: string[];
+  model_probabilities: {
+    p_buy?: number;
+    p_sell?: number;
+    p_wait?: number;
+    [key: string]: number | undefined;
+  };
+  model_provenance: {
+    model_version?: string;
+    calibration_version?: string;
+    feature_version?: string;
+    row_id?: number;
+    symbol?: string;
+    [key: string]: unknown;
+  };
+  regime_info: {
+    trend?: string;
+    volatility?: string;
+    quality?: string[];
+    is_tradeable?: boolean;
+    [key: string]: unknown;
+  };
+  mtf_confirmation: {
+    result?: string;
+    timeframes?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  news_restriction_status: {
+    state?: string;
+    is_trading_blocked?: boolean;
+    reason?: string;
+    [key: string]: unknown;
+  };
+  spread_surge_status: {
+    is_surge_active?: boolean;
+    current_spread?: number;
+    baseline_spread?: number;
+    expansion_ratio?: number;
+    [key: string]: unknown;
+  };
+  barrier_details: {
+    direction?: string;
+    entry_reference_price?: number;
+    take_profit_price?: number;
+    stop_loss_price?: number;
+    cost_adjusted_reward_to_risk?: number;
+    [key: string]: unknown;
+  };
+  ev_calculation: {
+    net_ev_usd_per_oz?: number;
+    is_justified?: boolean;
+    direction?: string;
+    rejection_reason?: string;
+    [key: string]: unknown;
+  };
+  position_sizing: {
+    volume_lots?: number;
+    effective_risk_fraction?: number;
+    is_accepted?: boolean;
+    rejection_reason?: string;
+    [key: string]: unknown;
+  };
+  risk_engine_result: {
+    is_halted?: boolean;
+    drawdown_tier?: string;
+    consecutive_losses?: number;
+    headroom_sufficient?: boolean;
+    [key: string]: unknown;
+  };
+  instrument_fingerprint: string;
+  configuration_fingerprint: string;
+  decision_fingerprint: string;
+  reservation_reference?: string | null;
+  order_reference?: string | null;
+  is_approved: boolean;
+}
+
+export interface RegimeMTFData {
+  symbol: string;
+  timestamp: string;
+  trend_state: "BULLISH" | "BEARISH" | "NEUTRAL" | "UNCERTAIN";
+  volatility_state: "LOW" | "NORMAL" | "EXPANDING" | "EXTREME" | "UNKNOWN";
+  market_quality: string[];
+  is_tradeable: boolean;
+  confirmation_result: "BUY" | "SELL" | "WAIT";
+  timeframes: Record<
+    string,
+    {
+      trend: string;
+      bars_available: number;
+      status: string;
+      staleness_seconds?: number;
+    }
+  >;
+  rejection_reasons: string[];
+}
+
+export interface UpcomingEconomicEventItem {
+  event_id: string;
+  event_name: string;
+  canonical_event_code: string;
+  currency: string;
+  scheduled_at_utc: string;
+  impact_severity: string;
+  event_status: string;
+}
+
+export interface NewsStatusData {
+  provider_name: string;
+  provider_status: "HEALTHY" | "STALE" | "UNAVAILABLE" | "ERROR";
+  calendar_freshness_seconds?: number | null;
+  blackout_state: string;
+  is_trading_blocked: boolean;
+  blackout_reason?: string | null;
+  is_spread_surge_active: boolean;
+  current_spread: number;
+  baseline_spread: number;
+  expansion_ratio: number;
+  upcoming_events: UpcomingEconomicEventItem[];
+}
+
+export interface RiskSizingPreviewRequest {
+  symbol: string;
+  entry_price: number;
+  sl_price: number;
+  account_equity?: number;
+  risk_pct?: number;
+}
+
+export interface RiskSizingPreviewResponse {
+  is_preview: boolean;
+  symbol: string;
+  account_equity: number;
+  available_margin: number;
+  risk_budget_usd: number;
+  portfolio_heat_fraction: number;
+  stop_distance_usd: number;
+  stop_distance_pips: number;
+  monetary_risk_per_ounce_usd: number;
+  monetary_risk_per_lot_usd: number;
+  position_ounces: number;
+  recommended_lots: number;
+  rounded_lots: number;
+  estimated_monetary_loss_at_sl: number;
+  required_margin_usd: number;
+  instrument_fingerprint: string;
+  is_valid: boolean;
+  rejection_reason?: string | null;
+}
+
+export type DrawingType = "horizontal_line" | "trendline" | "text_note";
+
+export interface DrawingItem {
+  id: string;
+  type: DrawingType;
+  coordinates: Record<string, unknown>;
+  style?: Record<string, unknown>;
+  text?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface DrawingCollectionResponse {
+  id: string;
+  user_id: string;
+  symbol: string;
+  timeframe: string;
+  drawings: DrawingItem[];
+  created_at: string;
+  updated_at: string;
+}

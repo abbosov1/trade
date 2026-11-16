@@ -37,6 +37,13 @@ class InstrumentSpecification:
     # Trading Schedule
     daily_break_utc: Optional[Tuple[int, int]] = (22, 23)  # Daily maintenance closure (22:00-23:00 UTC)
 
+    @property
+    def fingerprint(self) -> str:
+        """Deterministic canonical fingerprint of instrument specification."""
+        import hashlib
+        raw = f"{self.symbol}:{self.contract_size}:{self.tick_size}:{self.pip_size}:{self.min_volume}:{self.max_volume}:{self.volume_step}:{self.margin_ratio}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
 
 # Canonical Institutional Registry
 INSTRUMENT_REGISTRY: Dict[str, InstrumentSpecification] = {
