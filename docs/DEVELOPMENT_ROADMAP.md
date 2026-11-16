@@ -136,13 +136,21 @@
 
 ---
 
-### Phase 6: Frontend TradingView Terminal & HUD
-- [ ] Next.js 15 App Router with Tailwind CSS and dark/light institutional UI.
-- [ ] TradingView Lightweight Charts integration with real-time candlestick rendering.
-- [ ] Multi-timeframe matrix display.
-- [ ] AI Signal HUD with probability breakdowns, net EV, and execution parameters.
-- [ ] Interactive Risk Calculator linked directly to the active chart price.
-- [ ] Persistent user drawings stored via backend API.
+### Phase 6: Frontend TradingView Terminal & HUD (COMPLETED)
+- [x] Next.js 15 App Router with Tailwind CSS and dark/light institutional UI (`frontend/`).
+- [x] TradingView Lightweight Charts integration with real-time candlestick rendering, volume histograms, crosshair inspection, and dynamic barrier lines (Entry Reference, TP, SL).
+- [x] Multi-timeframe matrix display (M5, M15, H1, H4 alignment with confirmed, neutral, conflicting status).
+- [x] AI Signal HUD with probability breakdowns ($P_{\text{BUY}}$, $P_{\text{WAIT}}$, $P_{\text{SELL}}$), direction-specific net EV, gate failure callouts, and SHA-256 decision fingerprints.
+- [x] Interactive Risk Calculator linked directly to active chart prices with non-executing preview guarantee.
+- [x] Persistent user drawings stored via authenticated backend API (`user_drawings`) with multi-tenant user isolation.
+- [x] Comprehensive test suite (Vitest in frontend, FastAPI test suite in backend).
+
+**Acceptance Criteria**:
+- The frontend builds successfully with zero errors (`next build` static export).
+- Chart data uses verified backend sources with explicit provenance banners.
+- Pre-trade decision outputs strictly reflect backend synthesizer authority without frontend recalculation.
+- Risk previews execute without creating orders or locking headroom reservations.
+- Persistent user annotations operate with strict cross-user authorization barriers.
 
 ---
 

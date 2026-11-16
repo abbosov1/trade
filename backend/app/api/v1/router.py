@@ -6,6 +6,7 @@ from backend.app.api.v1.signals import router as signals_router
 from backend.app.api.v1.risk import router as risk_router
 from backend.app.api.v1.trades import router as trades_router
 from backend.app.api.v1.admin import router as admin_router
+from backend.app.api.v1.drawings import router as drawings_router
 
 api_router = APIRouter()
 
@@ -16,3 +17,4 @@ api_router.include_router(signals_router)
 api_router.include_router(risk_router)
 api_router.include_router(trades_router)
 api_router.include_router(admin_router)
+api_router.include_router(drawings_router)

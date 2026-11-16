@@ -10,6 +10,10 @@ from backend.app.schemas.risk import (
     RiskSizingResponse,
     RiskStatusResponse
 )
+from backend.app.schemas.synthesis import (
+    RiskSizingPreviewRequest,
+    RiskSizingPreviewResponse,
+)
 
 router = APIRouter(prefix="/risk", tags=["Risk Management & Capital Sizing"])
 
@@ -134,4 +138,111 @@ async def get_risk_status(
         consecutive_losses=0,
         is_circuit_breaker_active=CIRCUIT_BREAKER_ACTIVE,
         is_kill_switch_active=GLOBAL_KILL_SWITCH
+    )
+
+
+@router.post("/preview", response_model=RiskSizingPreviewResponse)
+async def preview_position_sizing(
+    req: RiskSizingPreviewRequest,
+    current_user: User = Depends(get_current_active_user)
+):
+    """
+    Non-executing position sizing and margin risk preview for the frontend terminal.
+    Calculates hypothetical lot size, stop distance, actual stop risk, and margin requirements.
+    DOES NOT allocate headroom reservations, modify account state, or create broker orders.
+    """
+    spec = get_instrument_spec(req.symbol)
+    equity = req.account_equity or current_user.default_balance
+    risk_pct = req.risk_pct or current_user.default_risk_pct
+
+    # Canonical distance in quote currency
+    stop_dist_usd = round(abs(req.entry_price - req.sl_price), spec.price_precision)
+    stop_dist_pips = round(stop_dist_usd / spec.pip_size, 1)
+
+    # Minimum stop loss distance guard
+    if stop_dist_usd < spec.min_stop_distance_usd:
+        return RiskSizingPreviewResponse(
+            is_preview=True,
+            symbol=spec.symbol,
+            account_equity=equity,
+            available_margin=round(equity * 0.95, 2),
+            risk_budget_usd=0.0,
+            portfolio_heat_fraction=0.0,
+            stop_distance_usd=stop_dist_usd,
+            stop_distance_pips=stop_dist_pips,
+            monetary_risk_per_ounce_usd=0.0,
+            monetary_risk_per_lot_usd=0.0,
+            position_ounces=0.0,
+            recommended_lots=0.0,
+            rounded_lots=0.0,
+            estimated_monetary_loss_at_sl=0.0,
+            required_margin_usd=0.0,
+            instrument_fingerprint=spec.fingerprint,
+            is_valid=False,
+            rejection_reason=(
+                f"STOP_LOSS_TOO_CLOSE_TO_ENTRY: Minimum ${spec.min_stop_distance_usd:.2f} USD/oz "
+                f"required to clear market noise and broker spread."
+            ),
+        )
+
+    risk_budget_usd = round(equity * risk_pct, 2)
+    spread_reserve_usd = spec.typical_spread_usd
+    slippage_reserve_usd = 0.10 if spec.product_type == "SPOT_METAL" else 0.00002
+    commission_per_unit_usd = spec.commission_per_lot_usd / spec.contract_size
+
+    loss_per_unit = stop_dist_usd + spread_reserve_usd + slippage_reserve_usd + commission_per_unit_usd
+    loss_per_lot = loss_per_unit * spec.contract_size
+
+    position_units = risk_budget_usd / loss_per_unit
+    raw_lots = position_units / spec.contract_size
+
+    step = spec.volume_step
+    rounded_lots = round(math.floor(raw_lots / step) * step, 2)
+
+    if rounded_lots < spec.min_volume:
+        return RiskSizingPreviewResponse(
+            is_preview=True,
+            symbol=spec.symbol,
+            account_equity=equity,
+            available_margin=round(equity * 0.95, 2),
+            risk_budget_usd=risk_budget_usd,
+            portfolio_heat_fraction=0.0,
+            stop_distance_usd=stop_dist_usd,
+            stop_distance_pips=stop_dist_pips,
+            monetary_risk_per_ounce_usd=round(loss_per_unit, 2),
+            monetary_risk_per_lot_usd=round(loss_per_lot, 2),
+            position_ounces=round(position_units, 2),
+            recommended_lots=round(raw_lots, 4),
+            rounded_lots=0.0,
+            estimated_monetary_loss_at_sl=0.0,
+            required_margin_usd=0.0,
+            instrument_fingerprint=spec.fingerprint,
+            is_valid=False,
+            rejection_reason=f"INSUFFICIENT_EQUITY_FOR_MINIMUM_LOT: Requires minimum {spec.min_volume} lots.",
+        )
+
+    effective_ounces = rounded_lots * spec.contract_size
+    estimated_loss = round(effective_ounces * loss_per_unit, 2)
+    required_margin = round(effective_ounces * req.entry_price * spec.margin_ratio, 2)
+    portfolio_heat = round(estimated_loss / equity, 4)
+
+    return RiskSizingPreviewResponse(
+        is_preview=True,
+        symbol=spec.symbol,
+        account_equity=equity,
+        available_margin=round(equity * 0.95 - required_margin, 2),
+        risk_budget_usd=risk_budget_usd,
+        portfolio_heat_fraction=portfolio_heat,
+        stop_distance_usd=stop_dist_usd,
+        stop_distance_pips=stop_dist_pips,
+        monetary_risk_per_ounce_usd=round(loss_per_unit, 2),
+        monetary_risk_per_lot_usd=round(loss_per_lot, 2),
+        position_ounces=round(effective_ounces, 2),
+        recommended_lots=round(raw_lots, 4),
+        rounded_lots=rounded_lots,
+        estimated_monetary_loss_at_sl=estimated_loss,
+        required_margin_usd=required_margin,
+        instrument_fingerprint=spec.fingerprint,
+        is_valid=True,
+        rejection_reason=None,
     )

@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 5 COMPLETED (Intelligent Signal & Risk Management Engine; Phase 6 Ready for Implementation)
-**Last Updated**: 2026-11-16T15:00:00+05:00
+**Current Phase**: Phase 6 COMPLETED (Frontend TradingView Terminal & HUD; Phase 7 Ready for Implementation)
+**Last Updated**: 2026-11-16T15:30:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -18,8 +18,8 @@
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
 | **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
 | **Phase 5** | Signal & Risk Engine | **COMPLETED** | All 6 milestones complete (284 tests): Milestone 1 (3D Regime & MTF, 60 tests), Milestone 2/2.1 (Dynamic ATR Barriers & Remediation, 71 tests), Milestone 3/3.1 (Position Sizing & Margin, 65 tests), Milestone 4 (Portfolio Heat, Immutable Ledger, Atomic Reservations, State Machine & Derisking, 51 tests), Milestone 5 (News Blackout, PIT Calendar Revisions, Spread Surge & Pending Order Sweep, 19 tests), and Milestone 6 (Pre-Trade Decision Synthesizer, 18 tests). Full Phase 5 suite: 284 passed. Safe regression suite: 325 passed. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md` through `docs/PHASE_5_MILESTONE_6_IMPLEMENTATION_REPORT.md`. |
-| **Phase 6** | Frontend & TradingView Terminal | **READY FOR IMPLEMENTATION** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
-| **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
+| **Phase 6** | Frontend & TradingView Terminal | **COMPLETED** | Next.js 15 App Router, TradingView Lightweight Charts, Phase 5 Pre-Trade Decision HUD, 3D Regime & MTF Matrix, News Blackout & Spread Quality HUD, Risk Sizing Calculator preview, Persistent User Annotations (`user_drawings`), 6 frontend test suites (9 tests), 6 backend API tests. Production build verified (0 errors). Report: `docs/PHASE_6_IMPLEMENTATION_REPORT.md`. |
+| **Phase 7** | Monitoring & Admin Dashboard | **READY FOR IMPLEMENTATION** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
 
@@ -748,4 +748,50 @@
 - **Safety Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
 - **Phase 5 Status**: **COMPLETE**.
-- **Phase 6 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
+- **Phase 6 Status**: **COMPLETED**.
+- **Phase 7 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
+
+---
+
+## Phase 6: Frontend TradingView Terminal & AI Signal HUD (COMPLETED)
+
+### 1. Architectural Scope & Implementation Deliverables
+- **Next.js 15 App Router Terminal Application (`frontend/`)**:
+  - Modular structure separating routes (`app/`), UI components (`components/terminal/`), API client (`lib/api.ts`), type models (`lib/types.ts`), and unit test suites (`tests/`).
+  - Bloomberg/TradingView-inspired dark institutional palette (`#080b11`, `#0f141d`, gold `#d4af37`, emerald `#10b981`, red `#ef4444`).
+  - Fully responsive across desktop workstations and smaller screens.
+- **TradingView Lightweight Charts Integration**:
+  - Canvas-based candlestick series with volume histograms across M1, M5, M15, H1, H4 timeframes.
+  - Dynamic barrier lines mapped directly from backend output: Entry Reference (dashed slate), Take-Profit Target (solid emerald), Stop-Loss Risk (solid red).
+  - Explicit data provenance tag: "Feed: Local Simulation". Zero synthetic candle fabrication.
+- **Phase 5 Pre-Trade Decision HUD**:
+  - Exposes authoritative `TradeDecisionCandidate` contract (`GET /api/v1/signals/decision-candidate`).
+  - Renders decision status (`APPROVED`, `WAIT`, `REJECTED`), recommended direction, 3-class calibrated probabilities ($P_{\text{BUY}}$, $P_{\text{WAIT}}$, $P_{\text{SELL}}$), direction-specific Net Expected Value ($EV_{\text{net}}$), gate failure callouts, model provenance, and 16-character SHA-256 decision fingerprint.
+  - Zero-execution guarantee disclaiming that `APPROVED` candidates represent executed trades.
+- **3D Regime & MTF Confirmation Matrix**:
+  - Exposes `TrendState`, `VolatilityState`, and `MarketQuality` dimensions (`GET /api/v1/signals/regime-mtf`).
+  - Renders causal MTF alignment table across M5, M15, H1, H4 with confirmed, neutral, conflicting states.
+- **Economic News Blackout & Spread Quality HUD**:
+  - Calendar provider health and freshness tracker (`GET /api/v1/market/news-status`).
+  - Visual blackout state and imminent freeze warnings.
+  - Causal rolling median spread-surge indicator with expansion ratio meter.
+  - Upcoming macroeconomic event schedule with UTC release timestamps.
+- **Interactive Risk & Position Sizing Preview**:
+  - Non-executing hypothetical sizing calculator (`POST /api/v1/risk/preview`).
+  - Backend-calculated volume in lots, loss at SL, required margin, and portfolio heat fraction.
+  - Zero reservations or orders allocated by preview calculations.
+- **Persistent User Chart Annotations**:
+  - Built on `UserDrawing` model (`user_drawings` table) with composite uniqueness `uq_drawings_user_sym_tf`.
+  - CRUD operations (`/api/v1/drawings`) with strict multi-tenant authenticated user isolation.
+- **Implementation Report**: Published at [`docs/PHASE_6_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_6_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Frontend Test Suite (Vitest)**: 6 test files, 9 tests passed in 2.95s (0 failed).
+- **Next.js Production Build**: Compiled successfully in 2.6s (0 errors, 0 warnings, 4/4 static pages generated).
+- **Phase 6 Backend API Tests (`test_phase6_api.py`)**: 6 passed in 0.85s.
+- **Complete Phase 5 Test Suite**: 284 passed in 2.85s (0 failed).
+- **Full Safe Regression Test Suite**: 331 passed in 8.90s (0 failed).
+- **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+- **Phase 6 Status**: **COMPLETE**.
+- **Phase 7 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
