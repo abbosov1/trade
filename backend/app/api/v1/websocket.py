@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Optional
 from urllib.parse import urlparse
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import get_db
@@ -197,13 +197,44 @@ async def replay_stream_events(
     stream_id: str = Query(..., description="Target stream identifier (e.g. lifecycle:XAUUSD, admin:control)"),
     since_sequence: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
+    authorization: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ):
     """
     Replays durable critical events from the transactional outbox starting from since_sequence cursor.
-    Enables frontend clients to reconnect and resume without losing state transitions.
+    Enforces role-based and user-level stream access controls.
     """
+    from backend.app.core.security import decode_access_token
     from backend.app.realtime.outbox_service import OutboxService
+
+    user_id = None
+    user_role = "viewer"
+    if authorization and authorization.startswith("Bearer "):
+        token_str = authorization.replace("Bearer ", "").strip()
+        try:
+            payload = decode_access_token(token_str)
+            user_id = payload.get("sub")
+            user_role = payload.get("role", "trader")
+        except Exception:
+            pass
+
+    # RBAC authorization for admin streams
+    is_admin_stream = stream_id in ("admin", "risk_control") or stream_id.startswith("admin:")
+    if is_admin_stream and user_role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Administrative stream replay requires admin privileges."
+        )
+
+    # User-level isolation for private user streams
+    if stream_id.startswith("user:"):
+        target_user = stream_id.replace("user:", "")
+        if user_id != target_user and user_role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Cannot replay private stream of another user."
+            )
+
     events = await OutboxService.get_stream_events_since(
         session=db,
         stream_id=stream_id,
