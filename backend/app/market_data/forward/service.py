@@ -51,6 +51,9 @@ class IngestionResult:
     finalized_bars: List[ForwardBar] = field(default_factory=list)
     features: Dict[str, FeatureObservation] = field(default_factory=dict)
     execution_eligible: bool = False
+    is_verified_forward_eligible: bool = False
+    is_simulation_eligible: bool = False
+    forward_rejection_reason: Optional[str] = None
 
 
 class ForwardMarketDataService:
@@ -96,6 +99,59 @@ class ForwardMarketDataService:
 
     def get_bars(self, timeframe: str = "M1") -> List[ForwardBar]:
         return self.resampler.get_finalized_bars(timeframe=timeframe)
+
+    def verify_forward_execution_gate(self, quote: ForwardQuote) -> tuple[bool, Optional[str]]:
+        """
+        Authoritative Phase 9.1 Verification Gate for Genuine Forward Market Execution.
+        STRICT REQUIREMENT: provenance must be LIVE_SOURCE.
+        Explicitly rejects LOCAL_SIMULATION, HISTORICAL, and DISPLAY_ONLY observations
+        from entering verified forward execution.
+        """
+        # 1. Strict Provenance Invariant: LIVE_SOURCE only
+        if quote.provenance != DataProvenance.LIVE_SOURCE:
+            return False, f"Non-live provenance '{quote.provenance.value}' rejected from verified forward execution gate"
+
+        # 2. Execution eligibility flag
+        if not quote.execution_eligible:
+            return False, "Quote marked not execution eligible"
+
+        # 3. Data Quality Status
+        if quote.data_quality_status != "VALID":
+            return False, f"Data quality status '{quote.data_quality_status}' is not VALID"
+
+        # 4. Verified Provider and Session Identity
+        if not quote.source_id or quote.source_id in ("unknown_source", "default_source"):
+            return False, f"Unverified or default provider source_id '{quote.source_id}'"
+
+        if not quote.feed_session_id or quote.feed_session_id in ("session_0", "session_default"):
+            return False, f"Unverified or default feed_session_id '{quote.feed_session_id}'"
+
+        # 5. Feed Health State Machine Check
+        health = self.feed_monitor.get_snapshot()
+        if health.state in (FeedHealthState.STALE, FeedHealthState.DISCONNECTED, FeedHealthState.UNAVAILABLE, FeedHealthState.INVALID):
+            return False, f"Feed health state '{health.state.value}' blocks execution"
+
+        # 6. Freshness Check
+        now = datetime.now(timezone.utc)
+        age = (now - quote.provider_timestamp).total_seconds()
+        if age > self.validator.max_staleness_seconds:
+            return False, f"Quote age {age:.2f}s exceeds freshness limit {self.validator.max_staleness_seconds}s"
+
+        return True, None
+
+    def verify_simulation_execution_gate(self, quote: ForwardQuote) -> tuple[bool, Optional[str]]:
+        """
+        Explicit separate simulation-only gate for local paper simulation.
+        Never represents its observations as genuine forward market data.
+        """
+        if quote.provenance != DataProvenance.LOCAL_SIMULATION:
+            return False, f"Provenance '{quote.provenance.value}' is not LOCAL_SIMULATION"
+        if not quote.execution_eligible:
+            return False, "Quote marked not execution eligible"
+        health = self.feed_monitor.get_snapshot()
+        if health.state in (FeedHealthState.STALE, FeedHealthState.DISCONNECTED, FeedHealthState.UNAVAILABLE, FeedHealthState.INVALID):
+            return False, f"Feed health state '{health.state.value}' blocks simulation execution"
+        return True, None
 
     async def ingest_quote(
         self,
@@ -198,14 +254,10 @@ class ForwardMarketDataService:
 
         self._latest_quote = quote
 
-        # 6. Evaluate Phase 8 Execution Eligibility Gate
-        health_snapshot = self.feed_monitor.get_snapshot()
-        is_feed_healthy = health_snapshot.state in (FeedHealthState.HEALTHY, FeedHealthState.DEGRADED)
-        is_exec_eligible = (
-            quote.execution_eligible
-            and quote.provenance != DataProvenance.DISPLAY_ONLY
-            and is_feed_healthy
-        )
+        # 6. Evaluate Phase 8 Execution Eligibility Gate (Strict Provenance Gating)
+        is_fwd_eligible, fwd_reason = self.verify_forward_execution_gate(quote)
+        is_sim_eligible, sim_reason = self.verify_simulation_execution_gate(quote)
+        is_exec_eligible = is_fwd_eligible or is_sim_eligible
 
         # 7. Persistence & Outbox Broadcasting (if session provided)
         if session:
@@ -289,4 +341,7 @@ class ForwardMarketDataService:
             finalized_bars=finalized_bars,
             features=self._latest_features,
             execution_eligible=is_exec_eligible,
+            is_verified_forward_eligible=is_fwd_eligible,
+            is_simulation_eligible=is_sim_eligible,
+            forward_rejection_reason=fwd_reason,
         )

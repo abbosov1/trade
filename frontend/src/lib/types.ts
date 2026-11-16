@@ -22,6 +22,8 @@ export interface CandleData {
   ask?: number | null;
   spread?: number | null;
   data_source?: string;
+  provenance?: DataProvenance | string;
+  execution_eligible?: boolean;
 }
 
 export interface QuoteData {

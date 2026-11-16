@@ -9,6 +9,7 @@ import {
   fetchNewsStatus,
   fetchQuote,
   fetchRegimeMTF,
+  fetchForwardFeedHealth,
   saveDrawings,
   clearDrawings,
 } from "@/lib/api";
@@ -76,6 +77,13 @@ export default function TerminalPage() {
     queryFn: () => fetchDrawings(symbol, timeframe),
   });
 
+  // 7. Fetch Forward Market Feed Health
+  const { data: forwardHealth } = useQuery({
+    queryKey: ["forwardFeedHealth"],
+    queryFn: () => fetchForwardFeedHealth(),
+    refetchInterval: 5000,
+  });
+
   const drawings = drawingsData?.drawings || [];
 
   const handleAddDrawing = async (item: DrawingItem) => {
@@ -115,6 +123,8 @@ export default function TerminalPage() {
         quote={quote}
         isLoadingQuote={isLoadingQuote}
         wsStatus={wsStatus}
+        feedHealth={forwardHealth}
+        provenance={forwardHealth?.provenance || "LOCAL_SIMULATION"}
       />
 
       {/* Main Grid Content */}

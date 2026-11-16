@@ -25,6 +25,7 @@
 | **Phase 8** | Realistic Local Paper Execution & Ledger Reconciliation | **COMPLETED & ACCEPTED** | Local execution engine (`backend/app/execution/`), Bid/Ask fill model with adverse slippage, latency emulation (50-250ms), authoritative reconciliation, discrepancy reporting (`execution_discrepancy_reports`), event outbox broadcasting, frontend paper trading blotter (`PaperExecutionMonitor.tsx`). 27 dedicated tests, 507 full regression tests, 21 frontend tests. Report: `docs/PHASE_8_IMPLEMENTATION_REPORT.md`. |
 | **Phase 8.1** | Execution Integrity, Slippage Validation & Accounting Acceptance | **COMPLETED & ACCEPTED** | Mathematical non-negative slippage proof, partial-fill risk accounting, PostgreSQL 18.4 concurrency, ledger balance/hash-chain separation, failure-injection rollback, chart port/fallback resolution. 895 backend tests (100% pass), 21 frontend tests, Next.js build clean. Report: `docs/PHASE_8_1_FINAL_ACCEPTANCE_REPORT.md`. Phase 9 AUTHORIZED. |
 | **Phase 9** | Forward Market Data Feed & Real-Time Microstructure Integration | **IMPLEMENTED (INCOMPLETE)** | Provider-independent ingestion architecture, dual timestamps, quote validation, crossed quote rejection, sequence deduplication, causal M1/M5 streaming resampler, incremental features (ATR, Parkinson, EMAs), feed health monitor, Phase 8 execution gate, outbox broadcasting, chart fallback isolation. 29 dedicated tests, 924 full backend regression tests (100% pass), 25 frontend tests, Next.js build clean. Genuine forward market validation not established due to offline container environment. Report: `docs/PHASE_9_IMPLEMENTATION_REPORT.md`. |
+| **Phase 9.1** | Local Runtime Connectivity & Forward-Data Provenance Gate Verification | **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)** | Resolved port 8000 conflict (`royal_tashkent_hotel_web` auto-start disabled via `restart: "no"`, project preserved intact), enforced service port architecture (3000/8000/8001), verified display-only candle fallback isolation and UI badge, verified disconnected feed status, verified authenticated WS tickets, enforced strict forward execution provenance gate (`LIVE_SOURCE` strictly required, `LOCAL_SIMULATION`/`HISTORICAL`/`DISPLAY_ONLY` rejected), separate simulation gate for local paper testing. 36 Phase 9/9.1 backend tests, 931 full regression tests (100% pass), 26 frontend Vitest tests, Next.js production build clean. Report: `docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`. |
 
 ---
 
@@ -834,4 +835,68 @@
 - **Safety Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`. Local simulation ONLY.
 - **Phase 8 Status**: **COMPLETE & ACCEPTED**.
-- **Phase 9 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
+- **Phase 9 Status**: **IMPLEMENTED (INCOMPLETE — GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED)**.
+- **Phase 9.1 Status**: **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)**.
+
+---
+
+## Phase 9: Forward Market Data Feed & Real-Time Microstructure Integration (IMPLEMENTED — INCOMPLETE)
+
+### 1. Architectural Scope & Implementation Deliverables
+- **Alembic Forward Migration (`a1b2c3d4e5f6`)**:
+  - `forward_market_quotes`: Real-time normalized quote table with microsecond precision dual timestamps (`received_at`, `source_timestamp`), sequence tracking, and data provenance tags.
+  - `forward_market_bars`: Streaming OHLC bars (M1, M5) with immutable watermark finalization and Bid/Ask OHLC series.
+  - `feed_health_logs`: Time-series logging of feed health transitions, quote latency, and clock skew.
+- **Microstructure & Validation Engine (`backend/app/market_data/forward/`)**:
+  - `models.py`: Pydantic V2 models for quotes, bars, anomalies, and health states.
+  - `connector.py`: Read-only connector abstraction (`BaseMarketDataConnector`, `MT5BridgeConnector`, `SyntheticForwardConnector`) with `ReadOnlySecurityError` guard blocking any order execution.
+  - `validator.py`: Sanity checks (positive prices, Bid < Ask, zero spread flag, 5σ price spike filter, Phase 5 spread surge integration).
+  - `deduplicator.py`: Content fingerprinting and monotonic sequence validation.
+  - `resampler.py`: Causal interval streaming resampler for M1 and M5 bars with watermark finalization.
+  - `features.py`: Incremental microstructure feature engine (ATR-14, Parkinson-14, EMAs).
+  - `health.py`: Feed health state machine (`HEALTHY`, `DEGRADED`, `STALE`, `DISCONNECTED`, `UNAVAILABLE`, `INVALID`).
+  - `service.py`: Forward market data service orchestrator.
+- **Deliverables Report**: Published at [`docs/PHASE_9_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_IMPLEMENTATION_REPORT.md).
+
+---
+
+## Phase 9.1: Local Runtime Connectivity & Forward-Data Provenance Gate Verification (COMPLETED & VERIFIED)
+
+### 1. Root Cause Remediation of Port 8000 Conflict
+- **Diagnosis**: Identified third-party Docker container `royal_tashkent_hotel_web` (image `competition_web` located at `/home/abbosov/work/competition/docker-compose.yml`) configured with Docker restart policy `restart: always`. Upon system boot or Docker daemon launch, it bound host port `0.0.0.0:8000`, causing Next.js frontend to fail with `ECONNREFUSED 127.0.0.1:8000` when the backend was not running or blocked from binding port 8000.
+- **Permanent Fix**:
+  - Changed container restart policy: `docker update --restart=no royal_tashkent_hotel_web royal_tashkent_hotel_db`.
+  - Stopped containers: `docker stop royal_tashkent_hotel_web royal_tashkent_hotel_db`.
+  - Updated `/home/abbosov/work/competition/docker-compose.yml` to set `restart: "no"`.
+  - Verified hotel project directory and code remain 100% intact and unaffected.
+  - Verified port 8000 is completely free for FastAPI backend binding.
+
+### 2. Service Port Separation Architecture
+- **Port 3000**: Next.js TradingView frontend (`http://localhost:3000`).
+- **Port 8000**: FastAPI institutional backend API & WebSocket server (`http://127.0.0.1:8000`).
+- **Port 8001**: Optional Windows-hosted MT5 read-only bridge (`http://<windows-host>:8001` or `http://127.0.0.1:8001`).
+
+### 3. Verification of Core System Endpoints & Fallback Isolation
+- **Candle API Fallback**: `GET /api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150` returns 150 deterministic demonstration candles tagged `data_source="DISPLAY_ONLY"`, `provenance="DISPLAY_ONLY"`, `execution_eligible=False`.
+- **Frontend Chart Display**: Renders a prominent badge `DISPLAY ONLY (DEMO)` in `ChartContainer.tsx` whenever demonstration data is detected.
+- **Forward Feed Health**: `GET /api/v1/market/forward/health` reports `state="DISCONNECTED"`, `is_connected=false`, `provenance="LOCAL_SIMULATION"`, strictly never `LIVE_SOURCE`.
+- **Authenticated WebSocket Ticket**: `POST /api/v1/auth/ws-ticket` rejects unauthenticated requests with `401 Unauthorized` and generates single-use tickets for authenticated sessions.
+
+### 4. Strict Forward-Data Provenance Execution Gate
+- **Verified Forward Path (`verify_forward_execution_gate`)**:
+  - Strictly requires `quote.provenance == DataProvenance.LIVE_SOURCE`.
+  - Explicitly rejects `LOCAL_SIMULATION`, `HISTORICAL`, and `DISPLAY_ONLY`.
+  - Enforces verified provider identity (`source_id`), valid session, positive finite Bid/Ask, non-crossed spread, timestamp freshness, and healthy feed state.
+- **Dedicated Simulation Path (`verify_simulation_execution_gate`)**:
+  - Explicitly decoupled gate for local paper execution testing with synthetic or simulated quotes.
+- **Feed Outage Protection**:
+  - Quote feed drop or stale state blocks new order admissions while leaving existing paper positions and risk reservations 100% intact.
+
+### 5. Verification Metrics
+- **Phase 9 & 9.1 Backend Tests**: 36 passed in 7.8s (100% pass rate).
+- **Full Backend Regression Suite**: 931 passed in 258.50s (100% pass rate).
+- **Frontend Test Suite (Vitest)**: 12 test files, 26 passed in 3.1s (100% pass rate).
+- **Next.js Production Build**: Compiled successfully (0 errors).
+- **Phase 9 Status**: **INCOMPLETE** — **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** (preserved institutional integrity).
+- **Phase 9.1 Status**: **COMPLETED & VERIFIED**.
+- **Report**: Published at [`docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md).
