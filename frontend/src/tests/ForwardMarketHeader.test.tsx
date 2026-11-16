@@ -144,4 +144,28 @@ describe("Phase 9 ForwardMarketHeader Provenance & Feed Health Badges", () => {
     );
     expect(screen.getByText("HISTORICAL")).toBeInTheDocument();
   });
+
+  it("renders quote unavailable and fetching states accurately", () => {
+    const { rerender } = render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={undefined}
+        isLoadingQuote={false}
+      />
+    );
+    expect(screen.getByText("Quote unavailable")).toBeInTheDocument();
+
+    rerender(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={undefined}
+        isLoadingQuote={true}
+      />
+    );
+    expect(screen.getByText("Fetching market quote...")).toBeInTheDocument();
+  });
 });

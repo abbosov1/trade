@@ -221,3 +221,19 @@
 - [x] Test suites: 29 dedicated Phase 9 backend tests, 924 full backend regression tests (100% pass), 25 frontend Vitest tests (100% pass), Next.js 15 build clean.
 - [x] Assessment status: Phase 9 reported as `INCOMPLETE` with `GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED` due to absence of accessible live broker feed in offline container environment. Report: `docs/PHASE_9_IMPLEMENTATION_REPORT.md`.
 
+---
+
+### Phase 9.1: Local Runtime Connectivity & Forward-Data Provenance Gate Verification (COMPLETED & VERIFIED)
+- [x] Diagnose and permanently resolve local runtime connectivity conflict causing Next.js `ECONNREFUSED 127.0.0.1:8000`: disabled rogue background auto-restart on third-party `royal_tashkent_hotel_web` container (`restart: "no"`) while leaving hotel codebase intact.
+- [x] Establish and document service port separation: Port 3000 (Next.js frontend), Port 8000 (FastAPI backend), Port 8001 (optional Windows-hosted MT5 bridge).
+- [x] Verify empty-database candle fallback contract (`GET /api/v1/market/candles`): returns 150 deterministic demonstration candles tagged `data_source="DISPLAY_ONLY"`, `provenance="DISPLAY_ONLY"`, `execution_eligible=False`.
+- [x] Verify frontend chart UI display: prominent `DISPLAY ONLY (DEMO)` badge rendered on chart when demonstration data is returned.
+- [x] Verify forward feed status endpoint (`GET /api/v1/market/forward/health`): returns `state="DISCONNECTED"`, `is_connected=false`, `provenance="LOCAL_SIMULATION"`, never `LIVE_SOURCE`.
+- [x] Verify authenticated WebSocket ticket endpoint (`POST /api/v1/auth/ws-ticket`): rejects unauthenticated requests with `401 Unauthorized` and issues single-use tickets for authenticated sessions.
+- [x] Implement strict forward execution provenance gate (`verify_forward_execution_gate`): strictly requires `quote.provenance == DataProvenance.LIVE_SOURCE`; explicitly rejects `LOCAL_SIMULATION`, `HISTORICAL`, and `DISPLAY_ONLY`; verifies provider identity, session validity, freshness, and healthy feed state.
+- [x] Decouple explicit simulation execution gate (`verify_simulation_execution_gate`) for local paper execution testing without conflation with genuine forward market data.
+- [x] Verify feed outage safety: quote feed disconnect/stale blocks new paper orders while preserving existing open positions and risk reservations.
+- [x] Execute complete verification suite: 36 Phase 9/9.1 backend tests passed (100%), 931 full regression tests passed (100%), 26 frontend Vitest tests passed (100%), Next.js 15 production build verified (0 errors).
+- [x] Implementation report published at `docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`.
+- [x] Governance status: Phase 9 remains **INCOMPLETE** and **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** until live forward market connectivity is genuinely established.
+

@@ -40,25 +40,80 @@ An institutional-grade systematic trading technology platform combining financia
 
 ---
 
-## 🚀 Quickstart (Local-First Zero-Budget Execution)
+## 🚀 Quickstart & Local Runtime Architecture
 
-### 1. Requirements
-- Python 3.12+ (or `.venv` virtual environment)
-- Node.js 20+ & pnpm
-- Docker & Docker Compose (optional for PostgreSQL & Redis)
+### 1. Service Port Separation
+- **Port 3000**: Next.js 15 Frontend TradingView Terminal & HUD (`http://localhost:3000`).
+- **Port 8000**: FastAPI Backend Quantitative & Execution Engine (`http://127.0.0.1:8000`).
+- **Port 8001**: Optional Windows-hosted MetaTrader 5 Read-Only Companion Bridge (`http://127.0.0.1:8001`). Note: Port 8001 is strictly a companion bridge and never a substitute for the main backend on port 8000.
 
-### 2. Environment Setup
+---
+
+### 2. Startup Instructions
+
+#### Terminal 1 — Backend FastAPI Quantitative Engine (Port 8000):
 ```bash
-cp .env.example .env
+# From repository root:
+PYTHONPATH=. .venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### 3. Backend Execution
+#### Terminal 2 — Frontend TradingView Terminal (Port 3000):
 ```bash
-source .venv/bin/activate
-uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+# In frontend directory:
+cd frontend
+pnpm dev
 ```
 
-### 4. Running Verification Test Suite
-```bash
-pytest backend/tests/ -v
-```
+---
+
+### 3. Diagnostics & Health Verification
+
+- **Backend Health Check**:
+  ```bash
+  curl -s http://127.0.0.1:8000/api/v1/health
+  # Expected: {"status":"online","app_name":"...","trading_mode":"paper",...}
+  ```
+
+- **Market Candles & Display-Only Fallback**:
+  ```bash
+  curl -s "http://127.0.0.1:8000/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150"
+  # When database has no historical bars, returns 150 deterministic candles tagged data_source="DISPLAY_ONLY" and execution_eligible=false.
+  ```
+
+- **Forward Feed Health Status**:
+  ```bash
+  curl -s http://127.0.0.1:8000/api/v1/market/forward/health
+  # When MT5 bridge is offline, returns state="DISCONNECTED" and provenance="LOCAL_SIMULATION" (never LIVE_SOURCE).
+  ```
+
+---
+
+### 4. Troubleshooting `ECONNREFUSED 127.0.0.1:8000`
+
+If the frontend receives `ECONNREFUSED 127.0.0.1:8000`:
+1. **Verify Backend Process**: Ensure Terminal 1 is running `uvicorn backend.app.main:app --host 127.0.0.1 --port 8000`.
+2. **Check Port Conflicts**: Run `ss -tulpn | grep 8000` or `lsof -i :8000`. Ensure no third-party container or background service is binding port 8000.
+3. **Docker Auto-Restart Containers**: If an external Docker container (e.g. `royal_tashkent_hotel_web`) bound port 8000 with `restart: always`, update its restart policy to prevent reboot conflicts:
+   ```bash
+   docker update --restart=no <container_id_or_name>
+   docker stop <container_id_or_name>
+   ```
+
+---
+
+### 5. Running Verification Test Suites
+
+- **Backend Pytest Suite (931 tests)**:
+  ```bash
+  PYTHONPATH=. .venv/bin/pytest backend/tests/ -v
+  ```
+
+- **Frontend Vitest Suite (26 tests)**:
+  ```bash
+  cd frontend && pnpm test
+  ```
+
+- **Frontend Production Build**:
+  ```bash
+  cd frontend && pnpm build
+  ```

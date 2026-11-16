@@ -262,8 +262,13 @@ export function ChartContainer({
         <div className="flex items-center gap-2 text-[10px] text-slate-500">
           <Database className="w-3 h-3 text-slate-400" />
           <span>
-            {candles.length} bars ({timeframe}) · Feed: Local Simulation
+            {candles.length} bars ({timeframe}) · Feed: {candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY") ? "DISPLAY ONLY" : "Local Simulation"}
           </span>
+          {candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY") && (
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold border border-slate-700">
+              DISPLAY ONLY
+            </span>
+          )}
         </div>
       </div>
 
