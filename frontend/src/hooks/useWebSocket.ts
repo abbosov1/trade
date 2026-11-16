@@ -54,10 +54,17 @@ export function useWebSocket({
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
 
     let wsUrl: string;
-    if (apiUrl.startsWith("http://") || apiUrl.startsWith("https://")) {
+    const wsUrlEnv = process.env.NEXT_PUBLIC_WS_URL;
+    if (wsUrlEnv) {
+      wsUrl = wsUrlEnv;
+    } else if (apiUrl.startsWith("http://") || apiUrl.startsWith("https://")) {
       const url = new URL(apiUrl);
       const wsProto = url.protocol === "https:" ? "wss:" : "ws:";
       wsUrl = `${wsProto}//${url.host}/api/v1/ws`;
+    } else if (typeof window !== "undefined" && window.location.port === "3000") {
+      // In local dev, Next.js runs on 3000 and FastAPI runs on 8000
+      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      wsUrl = `${wsProto}//${window.location.hostname}:8000/api/v1/ws`;
     } else {
       wsUrl = `${protocol}//${host}/api/v1/ws`;
     }

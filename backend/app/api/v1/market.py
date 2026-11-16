@@ -63,6 +63,36 @@ async def get_candles(
     stmt = stmt.order_by(desc(Candle.timestamp)).limit(limit)
     result = await db.execute(stmt)
     candles = list(result.scalars().all())
+
+    if not candles:
+        # Fallback to deterministic local simulation candles when DB has not yet been populated
+        from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
+        adapter = MT5MockAdapter()
+        end = end_time or datetime.now(timezone.utc)
+        tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe.upper(), 5)
+        start = start_time or (end - timedelta(minutes=tf_minutes * limit))
+        df = adapter.get_historical_candles(symbol, timeframe, start, end, limit=limit)
+        if not df.empty:
+            synthetic_candles = []
+            for idx, (_, row) in enumerate(df.iterrows()):
+                candle = Candle(
+                    id=idx + 1,
+                    symbol=str(row["symbol"]).upper(),
+                    timeframe=timeframe.upper(),
+                    timestamp=row["timestamp"],
+                    open=float(row["open"]),
+                    high=float(row["high"]),
+                    low=float(row["low"]),
+                    close=float(row["close"]),
+                    volume=float(row["volume"]),
+                    bid=float(row["bid"]),
+                    ask=float(row["ask"]),
+                    spread=float(row["spread"]),
+                    data_source="mt5_mock_simulation",
+                )
+                synthetic_candles.append(candle)
+            return synthetic_candles
+
     # Return in ascending chronological order for charts
     candles.reverse()
     return candles

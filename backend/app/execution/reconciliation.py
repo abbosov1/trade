@@ -160,8 +160,12 @@ class AuthoritativeReconciliationEngine:
                     details=f"Order {ord_item.id} filled_volume {order_filled} != sum of fills {sum_filled}"
                 ))
 
-            # Requested minus filled must equal remaining
-            expected_rem = round(max(0.0, order_req - order_filled), 4)
+            # Requested minus filled must equal remaining (or 0 if order was conclusively cancelled/expired)
+            if ord_item.status in ("CANCELLED", "EXPIRED", "REJECTED"):
+                expected_rem = 0.0
+            else:
+                expected_rem = round(max(0.0, order_req - order_filled), 4)
+
             if abs(expected_rem - order_rem) > 0.0001:
                 discrepancies.append(DiscrepancyItem(
                     discrepancy_type="ORDER_REMAINING_VOLUME_MISMATCH",
@@ -170,12 +174,12 @@ class AuthoritativeReconciliationEngine:
                     entity_id=ord_item.id,
                     expected_value=expected_rem,
                     actual_value=order_rem,
-                    details=f"Order {ord_item.id} remaining_volume {order_rem} != requested ({order_req}) - filled ({order_filled})"
+                    details=f"Order {ord_item.id} remaining_volume {order_rem} != expected ({expected_rem})"
                 ))
 
             # Terminal status invariant
             res = reservations_by_order.get(ord_item.id)
-            if order_rem <= 0.0001 and ord_item.status != "FILLED":
+            if order_rem <= 0.0001 and ord_item.status not in ("FILLED", "CANCELLED", "EXPIRED", "REJECTED"):
                 discrepancies.append(DiscrepancyItem(
                     discrepancy_type="ORDER_TERMINAL_STATUS_MISMATCH",
                     severity="CRITICAL",
@@ -197,7 +201,7 @@ class AuthoritativeReconciliationEngine:
                     details=f"Order {ord_item.id} is FILLED but reservation {res.id} status is {res.status}"
                 ))
 
-            if ord_item.status in ("CANCELLED", "EXPIRED", "REJECTED") and order_filled == 0.0:
+            if ord_item.status in ("CANCELLED", "EXPIRED", "REJECTED"):
                 if res and res.status not in ("RELEASED", "EXPIRED"):
                     discrepancies.append(DiscrepancyItem(
                         discrepancy_type="UNRELEASED_CANCELLED_RESERVATION",
@@ -206,7 +210,7 @@ class AuthoritativeReconciliationEngine:
                         entity_id=res.id,
                         expected_value="RELEASED",
                         actual_value=res.status,
-                        details=f"Order {ord_item.id} cancelled without fills, but reservation {res.id} status is {res.status}"
+                        details=f"Order {ord_item.id} cancelled/expired, but reservation {res.id} status is {res.status}"
                     ))
 
         # -------------------------------------------------------------

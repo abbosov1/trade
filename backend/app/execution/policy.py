@@ -39,9 +39,12 @@ class PaperExecutionPolicy(BaseModel):
 
     # Direction-specific adverse slippage configuration
     fixed_slippage_points: float = Field(default=0.05, ge=0.0, description="Baseline fixed adverse slippage in quote points ($0.05/oz)")
+    baseline_spread_points: float = Field(default=0.25, ge=0.01, description="Baseline reference spread for Gold ($0.25/oz)")
     spread_expansion_ratio: float = Field(default=1.0, ge=0.0, description="Sensitivity multiplier to observed spread expansion")
-    volatility_multiplier: float = 0.5
+    max_excess_spread_ratio: float = Field(default=2.0, ge=0.0, description="Maximum excess spread ratio R_max for exponential clamping")
+    volatility_multiplier: float = Field(default=0.05, ge=0.0, description="Volatility coefficient kappa (UNVALIDATED_RESEARCH_ASSUMPTION)")
     volume_impact_factor: float = Field(default=0.0001, ge=0.0, description="Adverse slippage impact per lot of requested volume")
+    volume_exponent: float = Field(default=1.0, ge=0.0, description="Volume impact exponent gamma")
     max_slippage_points: float = Field(default=5.0, ge=0.1, description="Hard maximum cap on simulated adverse slippage in quote points")
     gap_slippage_multiplier: float = Field(default=1.5, ge=1.0, description="Adverse multiplier applied during market gap openings")
 
@@ -101,9 +104,12 @@ class PaperExecutionPolicy(BaseModel):
             "default_latency_ms": self.default_latency_ms,
             "deterministic_seed": self.deterministic_seed,
             "fixed_slippage_points": self.fixed_slippage_points,
+            "baseline_spread_points": self.baseline_spread_points,
             "spread_expansion_ratio": self.spread_expansion_ratio,
+            "max_excess_spread_ratio": self.max_excess_spread_ratio,
             "volatility_multiplier": self.volatility_multiplier,
             "volume_impact_factor": self.volume_impact_factor,
+            "volume_exponent": self.volume_exponent,
             "max_slippage_points": self.max_slippage_points,
             "gap_slippage_multiplier": self.gap_slippage_multiplier,
             "partial_fill_supported": self.partial_fill_supported,

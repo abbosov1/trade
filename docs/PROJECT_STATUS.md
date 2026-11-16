@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 8 COMPLETED & ACCEPTED (Phase 9 Pending Authorization)
-**Last Updated**: 2026-11-16T18:30:00+05:00
+**Current Phase**: Phase 8 & 8.1 COMPLETED & ACCEPTED (Phase 9 Authorized)
+**Last Updated**: 2026-11-16T18:55:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -23,7 +23,8 @@
 | **Phase 7.1** | Safety Remediation & Closeout Verification | **COMPLETED & ACCEPTED** | Inviolable pre-blackout sweep active position preservation, double-finalization protection, database immutability triggers (SQLite & PostgreSQL), single-use WebSocket tickets (`ws_tickets`), Origin validation, 64KB message limit, transactional outbox (`event_outbox`) and replay endpoint, accounting corruption halt lock, risk policy heat ceilings and hypothesis isolation. 10 dedicated backend tests, 461 regression tests passed, 13 frontend tests, Next.js build clean. Report: `docs/PHASE_7_1_SAFETY_REMEDIATION_REPORT.md`. |
 | **Phase 7.2** | Final Acceptance Verification & Governance Closeout | **COMPLETED & ACCEPTED** | PostgreSQL 18.4 concurrency testing (racing quote finalizations & WS ticket consumption), pre-blackout reservation release/retention verification, crash/restart deterministic event replay, outbox worker dispatcher with `skip_locked`, RBAC stream replay, native PostgreSQL immutability triggers (`UPDATE`/`DELETE`/`TRUNCATE` blocked), migration history preserved (`d8e3124f5a61` restored, forward migration `e9f3156b82c3` verified), authoritative Phase 5 administrative halt and risk policy governance, frontend stream resilience (18 Vitest tests passed, Next.js build clean), 480 backend tests passed. Reports: `docs/PHASE_7_2_FINAL_ACCEPTANCE_REPORT.md`, `docs/PHASE_7_FINAL_GOVERNANCE_CLOSEOUT.md`. Phase 8 AUTHORIZED. |
 | **Phase 8** | Realistic Local Paper Execution & Ledger Reconciliation | **COMPLETED & ACCEPTED** | Local execution engine (`backend/app/execution/`), Bid/Ask fill model with adverse slippage, latency emulation (50-250ms), authoritative reconciliation, discrepancy reporting (`execution_discrepancy_reports`), event outbox broadcasting, frontend paper trading blotter (`PaperExecutionMonitor.tsx`). 27 dedicated tests, 507 full regression tests, 21 frontend tests. Report: `docs/PHASE_8_IMPLEMENTATION_REPORT.md`. |
-| **Phase 9** | Forward Market Data Feed & Real-Time Microstructure Integration | **PENDING AUTHORIZATION** | Genuine streaming market data ingestion without forward bias, real-time tick/quote normalization for XAU/USD. |
+| **Phase 8.1** | Execution Integrity, Slippage Validation & Accounting Acceptance | **COMPLETED & ACCEPTED** | Mathematical non-negative slippage proof, partial-fill risk accounting, PostgreSQL 18.4 concurrency, ledger balance/hash-chain separation, failure-injection rollback, chart port/fallback resolution. 895 backend tests (100% pass), 21 frontend tests, Next.js build clean. Report: `docs/PHASE_8_1_FINAL_ACCEPTANCE_REPORT.md`. Phase 9 AUTHORIZED. |
+| **Phase 9** | Forward Market Data Feed & Real-Time Microstructure Integration | **AUTHORIZED** | Genuine streaming market data ingestion without forward bias, real-time tick/quote normalization for XAU/USD. |
 
 ---
 
