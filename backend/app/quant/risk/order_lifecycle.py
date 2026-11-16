@@ -166,8 +166,15 @@ class OrderLifecycleService:
             )
 
         # 5. Calculate Tranche Risk
-        vol_fraction = effective_fill_vol / float(order.requested_volume) if float(order.requested_volume) > 0 else 1.0
-        approved_allocation = round(float(reservation.reserved_stop_risk) * vol_fraction, 4)
+        rem_vol = float(order.remaining_volume)
+        if rem_vol > 0.0001:
+            if effective_fill_vol >= rem_vol - 0.0001:
+                approved_allocation = round(float(reservation.reserved_stop_risk), 4)
+            else:
+                vol_fraction = effective_fill_vol / rem_vol
+                approved_allocation = round(float(reservation.reserved_stop_risk) * vol_fraction, 4)
+        else:
+            approved_allocation = round(float(reservation.reserved_stop_risk), 4)
 
         contract_size = float(spec.contract_size)
         actual_stop_risk = round(abs(fill_price - float(order.stop_loss_price)) * effective_fill_vol * contract_size, 4)
@@ -239,17 +246,20 @@ class OrderLifecycleService:
         session.add(fill)
 
         # 8. Update Order & Reservation State
-        order.filled_volume = float(order.filled_volume) + effective_fill_vol
-        order.remaining_volume = max(0.0, float(order.remaining_volume) - effective_fill_vol)
+        order.filled_volume = round(float(order.filled_volume) + effective_fill_vol, 4)
+        order.remaining_volume = round(max(0.0, float(order.remaining_volume) - effective_fill_vol), 4)
         if order.remaining_volume <= 0.0001:
             order.status = "FILLED"
             order.closed_at = now_utc
             reservation.status = "CONSUMED"
+            reservation.reserved_stop_risk = 0.0
+            reservation.reserved_margin = 0.0
+            reservation.reserved_gross_units = 0.0
+            reservation.reserved_net_units = 0.0
         else:
             order.status = "PARTIALLY_FILLED"
             reservation.status = "PARTIALLY_CONSUMED"
-
-        reservation.reserved_stop_risk = max(0.0, float(reservation.reserved_stop_risk) - approved_allocation)
+            reservation.reserved_stop_risk = max(0.0, round(float(reservation.reserved_stop_risk) - approved_allocation, 4))
         order.updated_at = now_utc
 
         # 9. Advance Position Watermark
@@ -291,12 +301,11 @@ class OrderLifecycleService:
             reservation.reserved_gross_units = 0.0
             reservation.reserved_net_units = 0.0
 
-        if float(order.filled_volume) > 0.0:
-            order.status = "PARTIALLY_FILLED"
-        elif reason.upper() in ("CANCELLED", "EXPIRED", "REJECTED"):
+        if reason.upper() in ("CANCELLED", "EXPIRED", "REJECTED"):
             order.status = reason.upper()
         else:
             order.status = "CANCELLED"
+        order.remaining_volume = 0.0
         order.closed_at = now_utc
         order.updated_at = now_utc
 

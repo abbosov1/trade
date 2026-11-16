@@ -10,6 +10,7 @@ Guarantees:
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional, Tuple
 from backend.app.execution.policy import PaperExecutionPolicy
 
@@ -41,41 +42,58 @@ class SlippageModel:
             "used_volatility_fallback": False,
         }
 
-        # Handle spread observation or conservative fallback
+        # 1. Spread observation & non-negative ratio clamping
         if spread_points is None or spread_points < 0.0001:
             eff_spread = policy.conservative_fallback_spread_points
             provenance["used_spread_fallback"] = True
             provenance["fallback_reason"] = "Spread observation missing or invalid"
         else:
-            eff_spread = spread_points
+            eff_spread = max(0.0, float(spread_points))
 
-        # Handle volatility observation or conservative fallback
+        # 2. Volatility observation & validation
         if volatility_atr is None or volatility_atr < 0.0001:
             eff_vol = policy.conservative_fallback_volatility
             provenance["used_volatility_fallback"] = True
             provenance["fallback_vol_reason"] = "Volatility observation missing or invalid"
         else:
-            eff_vol = volatility_atr
+            eff_vol = max(0.0, float(volatility_atr))
 
+        eff_lots = max(0.0, float(volume_lots))
         provenance["effective_spread"] = round(eff_spread, 4)
         provenance["effective_volatility"] = round(eff_vol, 4)
+        provenance["effective_lots"] = round(eff_lots, 4)
 
-        # Baseline adverse slip: fixed + spread expansion component + volatility component + volume impact
-        spread_component = eff_spread * policy.spread_expansion_ratio * 0.10
-        vol_component = eff_vol * policy.volatility_multiplier * 0.05
-        vol_impact_component = max(0.0, volume_lots) * policy.volume_impact_factor
+        # 3. Spread expansion calculation with strict non-negative clamping:
+        #    Ratio = (eff_spread / baseline_spread) * spread_expansion_ratio
+        #    E(Ratio) = max(0.0, min(Ratio - 1.0, R_max))
+        #    spread_component = 0.5 * eff_spread * (exp(E(Ratio)) - 1.0)
+        baseline = max(0.001, policy.baseline_spread_points)
+        raw_ratio = (eff_spread / baseline) * policy.spread_expansion_ratio
+        clamped_excess_ratio = max(0.0, min(raw_ratio - 1.0, policy.max_excess_spread_ratio))
+        import math
+        spread_component = 0.5 * eff_spread * (math.exp(clamped_excess_ratio) - 1.0)
 
-        adverse_slip = policy.fixed_slippage_points + spread_component + vol_component + vol_impact_component
+        # 4. Volatility component: kappa * sigma_ATR
+        vol_component = policy.volatility_multiplier * eff_vol
+
+        # 5. Volume impact component: lambda * Lots^gamma
+        vol_impact_component = policy.volume_impact_factor * (eff_lots ** policy.volume_exponent)
+
+        # 6. Fixed component
+        fixed_component = max(0.0, policy.fixed_slippage_points)
+
+        adverse_slip = fixed_component + spread_component + vol_component + vol_impact_component
 
         if is_gap:
             adverse_slip *= policy.gap_slippage_multiplier
 
-        # Clamp between 0.0 and max_slippage_points (strictly adverse, non-negative)
+        # 7. Clamp between 0.0 and max_slippage_points (strictly adverse, non-negative)
         clamped_slip = min(max(0.0, adverse_slip), policy.max_slippage_points)
         final_slip = round(clamped_slip, 4)
 
-        provenance["fixed_component"] = policy.fixed_slippage_points
+        provenance["fixed_component"] = round(fixed_component, 4)
         provenance["spread_component"] = round(spread_component, 4)
+        provenance["excess_ratio_clamped"] = round(clamped_excess_ratio, 4)
         provenance["volatility_component"] = round(vol_component, 4)
         provenance["volume_component"] = round(vol_impact_component, 4)
         provenance["adverse_slippage_points"] = final_slip
