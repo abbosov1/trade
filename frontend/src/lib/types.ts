@@ -371,3 +371,97 @@ export interface RealtimeEventEnvelope<T = unknown> {
   correlation_id?: string | null;
   payload: T;
 }
+
+// Phase 8: Execution, Positions & Reconciliation Types
+export interface PaperOrderData {
+  id: string;
+  account_id: string;
+  portfolio_id: string;
+  signal_id?: string | null;
+  correlation_id?: string | null;
+  symbol: string;
+  side: "BUY" | "SELL";
+  order_type: string;
+  status: "PENDING_RESERVATION" | "RESERVED" | "SUBMITTED" | "PARTIALLY_FILLED" | "FILLED" | "CANCELLED" | "EXPIRED" | "REJECTED";
+  requested_volume: number;
+  filled_volume: number;
+  remaining_volume: number;
+  entry_price_target: number;
+  stop_loss_price: number;
+  take_profit_price?: number | null;
+  execution_mode: string;
+  simulated_latency_ms?: number | null;
+  eligible_execution_at?: string | null;
+  execution_policy_version?: string | null;
+  submitted_at?: string | null;
+  closed_at?: string | null;
+  created_at: string;
+}
+
+export interface SimulatedPositionData {
+  id: string;
+  account_id: string;
+  portfolio_id: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  open_volume: number;
+  remaining_volume: number;
+  volume_weighted_entry_price: number;
+  current_stop_loss: number;
+  current_take_profit?: number | null;
+  total_committed_risk: number;
+  status: "OPEN" | "PARTIALLY_CLOSED" | "CLOSED";
+  opened_at: string;
+  closed_at?: string | null;
+}
+
+export interface FillTrancheData {
+  id: string;
+  order_id: string;
+  position_id: string;
+  tranche_index: number;
+  fill_volume: number;
+  fill_price: number;
+  approved_tranche_risk: number;
+  committed_tranche_risk: number;
+  commission_paid: number;
+  filled_at: string;
+}
+
+export interface ExecutionAnalyticsData {
+  account_id: string;
+  portfolio_id: string;
+  total_orders: number;
+  filled_orders: number;
+  partially_filled_orders: number;
+  cancelled_orders: number;
+  rejected_orders: number;
+  fill_ratio: number;
+  total_requested_lots: number;
+  total_filled_lots: number;
+  settled_trades_count: number;
+  winning_trades: number;
+  losing_trades: number;
+  win_rate: number;
+  gross_realized_pnl: number;
+  total_commissions: number;
+  net_realized_pnl: number;
+  max_drawdown_usd: number;
+  average_simulated_latency_ms: number;
+  risk_adjusted_performance: unknown;
+  execution_mode: string;
+}
+
+export interface ReconciliationData {
+  account_id: string;
+  portfolio_id: string;
+  is_reconciled: boolean;
+  checked_at: string;
+  discrepancies: Array<Record<string, unknown>>;
+  orders_checked: number;
+  fills_checked: number;
+  positions_checked: number;
+  settlements_checked: number;
+  ledger_events_checked: number;
+}
+

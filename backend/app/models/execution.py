@@ -7,17 +7,19 @@ hedging positions, and closed trade settlements.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, Dict, List, Optional
 import uuid
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
+    JSON,
     Numeric,
     String,
     UniqueConstraint,
@@ -106,6 +108,42 @@ class Order(Base, TimestampMixin):
     )
     closed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
+        nullable=True
+    )
+    correlation_id: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True
+    )
+    execution_mode: Mapped[str] = mapped_column(
+        String(30),
+        default="LOCAL_SIMULATION",
+        server_default="LOCAL_SIMULATION",
+        nullable=False
+    )
+    lifecycle_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        nullable=True,
+        index=True
+    )
+    eligible_execution_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+    execution_policy_version: Mapped[Optional[str]] = mapped_column(
+        String(30),
+        nullable=True
+    )
+    execution_policy_fingerprint: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True
+    )
+    simulated_latency_ms: Mapped[Optional[float]] = mapped_column(
+        Numeric(10, 2, asdecimal=False),
+        nullable=True
+    )
+    order_metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        JSON,
         nullable=True
     )
 
@@ -450,3 +488,126 @@ class TradeSettlement(Base):
             ondelete="RESTRICT"
         ),
     )
+
+
+class ExecutionDiscrepancyReport(Base, TimestampMixin):
+    """Immutable audit record of execution, reservation, or ledger reconciliation discrepancies."""
+    __tablename__ = "execution_discrepancy_reports"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+        index=True
+    )
+    account_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True
+    )
+    portfolio_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True
+    )
+    discrepancy_type: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        index=True
+    )
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        default="CRITICAL",
+        nullable=False
+    )
+    affected_order_ids: Mapped[List[str]] = mapped_column(
+        JSON,
+        default=list,
+        nullable=False
+    )
+    affected_fill_ids: Mapped[List[str]] = mapped_column(
+        JSON,
+        default=list,
+        nullable=False
+    )
+    affected_position_ids: Mapped[List[str]] = mapped_column(
+        JSON,
+        default=list,
+        nullable=False
+    )
+    affected_ledger_event_ids: Mapped[List[str]] = mapped_column(
+        JSON,
+        default=list,
+        nullable=False
+    )
+    details: Mapped[Dict[str, Any]] = mapped_column(
+        JSON,
+        default=dict,
+        nullable=False
+    )
+    is_resolved: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
+    resolution_notes: Mapped[Optional[str]] = mapped_column(
+        String(500),
+        nullable=True
+    )
+    reported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False
+    )
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["account_id", "portfolio_id"],
+            ["portfolios.account_id", "portfolios.id"],
+            name="fk_discrepancy_portfolio",
+            ondelete="RESTRICT"
+        ),
+    )
+
+
+class PaperExecutionPolicyRecord(Base, TimestampMixin):
+    """Versioned persistent store for local paper execution policies."""
+    __tablename__ = "paper_execution_policies"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid.uuid4()),
+        index=True
+    )
+    version: Mapped[str] = mapped_column(
+        String(30),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+    fingerprint: Mapped[str] = mapped_column(
+        String(64),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+    policy_json: Mapped[Dict[str, Any]] = mapped_column(
+        JSON,
+        nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(50),
+        default="UNVALIDATED_RESEARCH_ASSUMPTION",
+        nullable=False
+    )
+    is_production_approved: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
+

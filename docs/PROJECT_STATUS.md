@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 7 COMPLETED & ACCEPTED (Phase 7, 7.1 & 7.2 Complete; Phase 8 Authorized & Ready for Implementation)
-**Last Updated**: 2026-11-16T17:20:00+05:00
+**Current Phase**: Phase 8 COMPLETED & ACCEPTED (Phase 9 Pending Authorization)
+**Last Updated**: 2026-11-16T18:30:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -22,8 +22,8 @@
 | **Phase 7** | Monitoring & Admin Dashboard | **COMPLETED & ACCEPTED** | Signal lifecycle monitor (`signal_lifecycles`, `signal_lifecycle_events`), Bid/Ask matching, conservative same-bar resolution, RBAC admin plane (`admin_audit_logs`, `risk_policy_versions`), kill switch with recovery, bounded policy updates, model registry, real-time WebSocket (`/api/v1/ws`) with `LOCAL_SIMULATION` provenance, terminal lifecycle widget and `/admin` dashboard. 13 backend tests, 13 frontend tests. Report: `docs/PHASE_7_IMPLEMENTATION_REPORT.md`. |
 | **Phase 7.1** | Safety Remediation & Closeout Verification | **COMPLETED & ACCEPTED** | Inviolable pre-blackout sweep active position preservation, double-finalization protection, database immutability triggers (SQLite & PostgreSQL), single-use WebSocket tickets (`ws_tickets`), Origin validation, 64KB message limit, transactional outbox (`event_outbox`) and replay endpoint, accounting corruption halt lock, risk policy heat ceilings and hypothesis isolation. 10 dedicated backend tests, 461 regression tests passed, 13 frontend tests, Next.js build clean. Report: `docs/PHASE_7_1_SAFETY_REMEDIATION_REPORT.md`. |
 | **Phase 7.2** | Final Acceptance Verification & Governance Closeout | **COMPLETED & ACCEPTED** | PostgreSQL 18.4 concurrency testing (racing quote finalizations & WS ticket consumption), pre-blackout reservation release/retention verification, crash/restart deterministic event replay, outbox worker dispatcher with `skip_locked`, RBAC stream replay, native PostgreSQL immutability triggers (`UPDATE`/`DELETE`/`TRUNCATE` blocked), migration history preserved (`d8e3124f5a61` restored, forward migration `e9f3156b82c3` verified), authoritative Phase 5 administrative halt and risk policy governance, frontend stream resilience (18 Vitest tests passed, Next.js build clean), 480 backend tests passed. Reports: `docs/PHASE_7_2_FINAL_ACCEPTANCE_REPORT.md`, `docs/PHASE_7_FINAL_GOVERNANCE_CLOSEOUT.md`. Phase 8 AUTHORIZED. |
-| **Phase 8** | Paper Trading & Realistic Broker Simulation | **AUTHORIZED & READY FOR IMPLEMENTATION** | Local simulated execution engine, realistic broker slippage/latency/fill models, forward paper tracking |
-| **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
+| **Phase 8** | Realistic Local Paper Execution & Ledger Reconciliation | **COMPLETED & ACCEPTED** | Local execution engine (`backend/app/execution/`), Bid/Ask fill model with adverse slippage, latency emulation (50-250ms), authoritative reconciliation, discrepancy reporting (`execution_discrepancy_reports`), event outbox broadcasting, frontend paper trading blotter (`PaperExecutionMonitor.tsx`). 27 dedicated tests, 507 full regression tests, 21 frontend tests. Report: `docs/PHASE_8_IMPLEMENTATION_REPORT.md`. |
+| **Phase 9** | Forward Market Data Feed & Real-Time Microstructure Integration | **PENDING AUTHORIZATION** | Genuine streaming market data ingestion without forward bias, real-time tick/quote normalization for XAU/USD. |
 
 ---
 
@@ -796,4 +796,41 @@
 - **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
 - **Phase 6 Status**: **COMPLETE**.
-- **Phase 7 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
+- **Phase 7 Status**: **COMPLETE & ACCEPTED**.
+- **Phase 8 Status**: **COMPLETED & ACCEPTED**.
+- **Phase 9 Status**: **PENDING AUTHORIZATION**.
+
+---
+
+## Phase 8: Realistic Local Paper Execution & Ledger Reconciliation (COMPLETED & ACCEPTED)
+
+### 1. Architectural Scope & Implementation Deliverables
+- **Alembic Forward Migration (`f0a1b2c3d4e5`)**:
+  - Enhanced `orders` table: `correlation_id`, `execution_mode`, `lifecycle_id`, `eligible_execution_at`, `execution_policy_version`, `execution_policy_fingerprint`, `simulated_latency_ms`, and `order_metadata`.
+  - Created `execution_discrepancy_reports` table for tracking detected accounting/execution discrepancies.
+  - Created `paper_execution_policies` table for versioned simulation assumptions.
+- **Deterministic Local Paper Execution Engine (`backend/app/execution/`)**:
+  - `policy.py`: `PaperExecutionPolicy` dataclass with versioning, latency bounds (50–250ms), slippage parameters, liquidity model, gap policy, deterministic seed, and rejection of `is_production_approved=True`.
+  - `latency_model.py`: Deterministic causal latency emulator computing eligible execution timestamp from submission time and seeded/configured latency. Rejects quotes stamped prior to eligibility and timezone-naive timestamps.
+  - `slippage_model.py`: Adverse directional slippage calculator (spread expansion, volatility, requested volume). Strictly adverse; never improves execution price. Verified monotonicity.
+  - `fill_model.py`: Conservative Bid/Ask fill calculator for BUY/SELL entries and exits. Adverse gap stop execution at opening quote ($\text{Bid}_{\text{open}}$ for Long, $\text{Ask}_{\text{open}}$ for Short), never barrier price. Intra-bar ambiguous barrier conservative STOP-FIRST resolution.
+  - `paper_broker.py`: `LocalPaperBroker` enforcing local paper execution boundary (`TRADING_MODE="paper"`, `LIVE_TRADING_ENABLED=False`, zero broker network requests). Idempotent order dispatch using correlation IDs and portfolio pessimistic row locks.
+  - `reconciliation.py`: Authoritative reconciliation service validating orders vs fills vs positions vs ledger events vs reservations. Detects discrepancies, creates `ExecutionDiscrepancyReport`, trips risk halt (`ACCOUNTING_CORRUPTION` fault domain), and emits `ledger.discrepancy_detected`.
+  - `service.py`: Orchestrator tying together candidate ingestion, order dispatch, quote matching, partial/full fill execution, ledger recording, and outbox event broadcasting (`order.submitted`, `order.filled`, `position.opened`, `position.closed`, `ledger.reconciled`, etc.).
+  - `schemas.py`: Pydantic models for API requests/responses using `ConfigDict(from_attributes=True)`.
+- **REST API Endpoints (`/api/v1/execution`)**:
+  - Policy, orders, fills, cancel, positions, close, reconcile, analytics, and discrepancies.
+- **Frontend Paper Trading Monitor (`frontend/src/`)**:
+  - `PaperExecutionMonitor.tsx`: Blotters for orders, positions, fills, and discrepancies, execution latency and slippage meters, on-demand reconciliation trigger, and real-time execution statistics.
+  - Vitest test suite (`PaperExecutionMonitor.test.tsx`): 3 unit tests covering local simulation badges, blotters, and action dispatch.
+- **Implementation Report**: Published at [`docs/PHASE_8_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_8_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Phase 8 Dedicated Backend Tests**: 27 passed in 4.5s (models, paper broker, reconciliation, real PostgreSQL 18.4 concurrency, API).
+- **Full Backend Regression Suite**: 507 passed in 156.02s (0 failed).
+- **Frontend Test Suite (Vitest)**: 10 test files, 21 passed in 3.0s (0 failed).
+- **Next.js Production Build**: Compiled successfully in 1.88s (0 errors, 5/5 static routes).
+- **Safety Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`. Local simulation ONLY.
+- **Phase 8 Status**: **COMPLETE & ACCEPTED**.
+- **Phase 9 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.

@@ -24,6 +24,8 @@ from backend.app.models.execution import (
     Position,
     Fill,
     TradeSettlement,
+    ExecutionDiscrepancyReport,
+    PaperExecutionPolicyRecord,
 )
 from backend.app.models.calendar import (
     EconomicCalendarEvent,
@@ -64,6 +66,8 @@ __all__ = [
     "Position",
     "Fill",
     "TradeSettlement",
+    "ExecutionDiscrepancyReport",
+    "PaperExecutionPolicyRecord",
     "EconomicCalendarEvent",
     "EconomicEventRevision",
     "CalendarProviderStatus",

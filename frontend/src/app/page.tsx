@@ -21,6 +21,7 @@ import { NewsMarketQualityHUD } from "@/components/terminal/NewsMarketQualityHUD
 import { RiskSizingCalculator } from "@/components/terminal/RiskSizingCalculator";
 import { DrawingToolbar } from "@/components/terminal/DrawingToolbar";
 import { LifecycleMonitor } from "@/components/terminal/LifecycleMonitor";
+import { PaperExecutionMonitor } from "@/components/terminal/PaperExecutionMonitor";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { ShieldAlert, Terminal, Layers } from "lucide-react";
 
@@ -170,6 +171,11 @@ export default function TerminalPage() {
             />
           </aside>
         </div>
+
+        {/* Phase 8: Realistic Local Paper Execution Monitor */}
+        <section className="w-full">
+          <PaperExecutionMonitor lastWsEvent={lastEvent} />
+        </section>
 
         {/* Phase 7: Persistent Signal Lifecycle Monitor */}
         <section className="w-full">

@@ -20,6 +20,11 @@ import {
   SignalLifecycleEventData,
   Timeframe,
   TradeDecisionCandidate,
+  PaperOrderData,
+  SimulatedPositionData,
+  FillTrancheData,
+  ExecutionAnalyticsData,
+  ReconciliationData,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
@@ -310,3 +315,89 @@ export async function fetchReplayEvents(
   const res = await fetch(url, { headers });
   return handleResponse<{ stream_id: string; since_sequence: number; count: number; events: RealtimeEventEnvelope[] }>(res);
 }
+
+// Phase 8: Execution API Endpoints
+export async function fetchPaperOrders(
+  symbol?: string,
+  status?: string,
+  limit = 50,
+  token?: string
+): Promise<PaperOrderData[]> {
+  const params = new URLSearchParams();
+  if (symbol) params.set("symbol", symbol);
+  if (status) params.set("status", status);
+  params.set("limit", String(limit));
+
+  const url = `${API_BASE}/execution/orders?${params.toString()}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<PaperOrderData[]>(res);
+}
+
+export async function fetchPaperPositions(
+  symbol?: string,
+  status = "OPEN",
+  token?: string
+): Promise<SimulatedPositionData[]> {
+  const params = new URLSearchParams();
+  if (symbol) params.set("symbol", symbol);
+  if (status) params.set("status", status);
+
+  const url = `${API_BASE}/execution/positions?${params.toString()}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<SimulatedPositionData[]>(res);
+}
+
+export async function fetchOrderFills(
+  orderId: string,
+  token?: string
+): Promise<FillTrancheData[]> {
+  const url = `${API_BASE}/execution/orders/${orderId}/fills`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<FillTrancheData[]>(res);
+}
+
+export async function fetchExecutionAnalytics(
+  token?: string
+): Promise<ExecutionAnalyticsData> {
+  const url = `${API_BASE}/execution/analytics`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<ExecutionAnalyticsData>(res);
+}
+
+export async function triggerReconciliation(
+  tripHalt = true,
+  token?: string
+): Promise<ReconciliationData> {
+  const url = `${API_BASE}/execution/reconcile?trip_halt_on_error=${tripHalt}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { method: "POST", headers });
+  return handleResponse<ReconciliationData>(res);
+}
+
+export async function cancelPaperOrder(
+  orderId: string,
+  reason = "CANCELLED",
+  token?: string
+): Promise<PaperOrderData> {
+  const url = `${API_BASE}/execution/orders/${orderId}/cancel?reason=${encodeURIComponent(reason)}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { method: "POST", headers });
+  return handleResponse<PaperOrderData>(res);
+}
+
