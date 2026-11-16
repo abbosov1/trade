@@ -34,6 +34,14 @@ class RiskRejectionCode(str, Enum):
     INVALID_STOP_DISTANCE = "INVALID_STOP_DISTANCE"
     INVALID_PROPOSED_VOLUME = "INVALID_PROPOSED_VOLUME"
     SPECIFICATION_FINGERPRINT_MISMATCH = "SPECIFICATION_FINGERPRINT_MISMATCH"
+    # Milestone 5: Economic News Blackout & Spread Surge Codes
+    NEWS_BLACKOUT_ACTIVE = "NEWS_BLACKOUT_ACTIVE"
+    NEWS_CALENDAR_UNAVAILABLE = "NEWS_CALENDAR_UNAVAILABLE"
+    NEWS_CALENDAR_STALE = "NEWS_CALENDAR_STALE"
+    NEWS_EVENT_REVISION_INVALID = "NEWS_EVENT_REVISION_INVALID"
+    NEWS_EVENT_TIME_INVALID = "NEWS_EVENT_TIME_INVALID"
+    NEWS_SPREAD_SURGE = "NEWS_SPREAD_SURGE"
+    NEWS_EVENT_OVERLAP_RESTRICTION = "NEWS_EVENT_OVERLAP_RESTRICTION"
 
 
 @dataclass(frozen=True)
@@ -117,6 +125,7 @@ class MultiDimensionalRiskEngine:
         stop_loss_price: float,
         side: str,
         expected_spec_fingerprint: Optional[str] = None,
+        news_blackout_result: Optional[Any] = None,
     ) -> RiskGateEvaluationResult:
         """
         Evaluates all pre-trade risk gates against the point-in-time valuation snapshot.
@@ -153,6 +162,27 @@ class MultiDimensionalRiskEngine:
             rejections.append(RiskRejectionCode.PLATFORM_HALTED.value)
         if account_risk_state.state_machine_enum == RiskStateEnum.COOLDOWN.value:
             rejections.append(RiskRejectionCode.COOLDOWN_ACTIVE.value)
+
+        # 1.1 High-Impact Economic News Blackout & Spread Surge Gate (Milestone 5)
+        if policy.enable_news_blackout and news_blackout_result is not None:
+            state_val = getattr(news_blackout_result.state, "value", str(news_blackout_result.state))
+            if state_val == "CALENDAR_DATA_UNAVAILABLE":
+                rejections.append(
+                    f"{RiskRejectionCode.NEWS_CALENDAR_UNAVAILABLE.value}: {news_blackout_result.reason}"
+                )
+            elif state_val in ("PRE_EVENT_RESTRICTION", "IMMINENT_RELEASE_FREEZE", "POST_EVENT_COOLOFF"):
+                if hasattr(news_blackout_result, "active_intervals") and len(news_blackout_result.active_intervals) > 1:
+                    rejections.append(
+                        f"{RiskRejectionCode.NEWS_EVENT_OVERLAP_RESTRICTION.value}: {news_blackout_result.reason}"
+                    )
+                else:
+                    rejections.append(
+                        f"{RiskRejectionCode.NEWS_BLACKOUT_ACTIVE.value}: {news_blackout_result.reason}"
+                    )
+            elif state_val == "SPREAD_EXTENSION_HOLD" or getattr(news_blackout_result, "is_spread_surge_active", False):
+                rejections.append(
+                    f"{RiskRejectionCode.NEWS_SPREAD_SURGE.value}: {news_blackout_result.reason}"
+                )
 
         # 2. Position Capacity Gate
         active_count = snapshot.open_positions_count + snapshot.pending_orders_count

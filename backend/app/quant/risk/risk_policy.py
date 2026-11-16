@@ -55,6 +55,23 @@ class RiskPolicyConfig:
     max_quote_staleness_seconds: float = 5.0         # 5.0 seconds maximum quote age
     max_fx_staleness_seconds: float = 60.0           # 60.0 seconds maximum FX age
 
+    # High-Impact Economic News Blackout Enforcement (Milestone 5)
+    enable_news_blackout: bool = True                # Enable news blackout gating
+    news_pre_event_minutes_high: int = 15            # 15 minutes pre-event restriction for High-Impact USD
+    news_post_event_minutes_high: int = 15           # 15 minutes post-event cool-off for High-Impact USD
+    news_post_event_minutes_fomc: int = 30           # 30 minutes post-event cool-off for FOMC rate decisions
+    news_imminent_freeze_minutes: int = 5            # 5 minutes imminent release freeze
+    news_max_calendar_staleness_seconds: float = 3600.0  # 1 hour maximum calendar staleness
+
+    # Spread-Surge Protection (Milestone 5)
+    enable_spread_surge_protection: bool = True      # Enable executable spread expansion detection
+    spread_surge_multiplier: float = 2.0             # 2.0x expansion over causal rolling baseline
+    spread_surge_lookback_samples: int = 60          # 60 observations baseline lookback
+    spread_surge_min_samples: int = 20               # 20 observations minimum required
+    spread_surge_floor_usd: float = 0.20             # 0.20 USD/oz absolute baseline floor
+    spread_surge_consecutive_triggers: int = 2       # 2 consecutive elevated spreads to activate
+    spread_surge_consecutive_recoveries: int = 3     # 3 consecutive normal spreads to recover
+
     # 2. Unapproved Research Hypotheses (Must be explicitly approved; fail closed if active in prod)
     enable_adaptive_intraday_volatility: bool = False
     enable_cross_pair_correlation_offset: bool = False
