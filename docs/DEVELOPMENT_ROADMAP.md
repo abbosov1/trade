@@ -127,7 +127,7 @@
 - [x] Milestone 3: Institutional volatility-adjusted position sizing & margin risk budgeting (contract-size aware loss modeling, downward volume-step quantization, post-rounding risk invariants, causal PIT FX conversion, independent margin allocation headroom).
 - [x] Milestone 3.1: Position sizing volume lattice origin, two-leg margin currency conversion, timestamp validation & output completeness remediation.
 - [x] Milestone 4: Portfolio risk circuit breakers (daily loss limit, consecutive loss cooldown, emergency killswitch, immutable financial ledger, valuation proof bundles, atomic reservations, persistent recovery state machine & simulated derisking).
-- [ ] Milestone 5: High-impact economic news blackout enforcement.
+- [x] Milestone 5: High-impact economic news blackout enforcement (economic calendar persistence, immutable revision tracking, point-in-time zero-lookahead query, deterministic blackout windows, causal rolling median spread-surge detection, pre-blackout pending order cancellation, pre-trade risk engine integration).
 - [ ] Milestone 6: Pre-trade decision synthesizer (ML probability + Regime + MTF + EV).
 
 **Acceptance Criteria**:

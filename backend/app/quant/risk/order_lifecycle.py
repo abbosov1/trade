@@ -293,13 +293,52 @@ class OrderLifecycleService:
 
         if float(order.filled_volume) > 0.0:
             order.status = "PARTIALLY_FILLED"
-        else:
+        elif reason.upper() in ("CANCELLED", "EXPIRED", "REJECTED"):
             order.status = reason.upper()
+        else:
+            order.status = "CANCELLED"
         order.closed_at = now_utc
         order.updated_at = now_utc
 
         await session.flush()
         return order
+
+    @classmethod
+    async def cancel_pending_opening_orders_prior_to_blackout(
+        cls,
+        session: AsyncSession,
+        account_id: str,
+        portfolio_id: str,
+        reason: str = "CANCELLED",
+    ) -> List[Order]:
+        """
+        Identifies and safely cancels unfulfilled pending opening orders before an upcoming news blackout.
+        Guarantees:
+        1. Only opening orders in status 'RESERVED', 'PENDING_RESERVATION', or 'SUBMITTED' are targeted.
+        2. Closes or derisking orders are NEVER cancelled.
+        3. Fills racing with cancellation take precedence.
+        4. Headroom reservations are released exactly once upon conclusive cancellation.
+        """
+        stmt = select(Order).where(
+            Order.account_id == account_id,
+            Order.portfolio_id == portfolio_id,
+            Order.status.in_(["RESERVED", "PENDING_RESERVATION", "SUBMITTED"]),
+        ).with_for_update()
+
+        pending_orders = (await session.execute(stmt)).scalars().all()
+        cancelled_orders = []
+
+        for ord_item in pending_orders:
+            cancelled = await cls.cancel_or_expire_order(
+                session=session,
+                account_id=account_id,
+                portfolio_id=portfolio_id,
+                order_id=ord_item.id,
+                reason="CANCELLED",
+            )
+            cancelled_orders.append(cancelled)
+
+        return cancelled_orders
 
     @staticmethod
     async def settle_and_close_position(

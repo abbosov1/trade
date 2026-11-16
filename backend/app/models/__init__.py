@@ -25,6 +25,11 @@ from backend.app.models.execution import (
     Fill,
     TradeSettlement,
 )
+from backend.app.models.calendar import (
+    EconomicCalendarEvent,
+    EconomicEventRevision,
+    CalendarProviderStatus,
+)
 
 __all__ = [
     "Base",
@@ -49,4 +54,7 @@ __all__ = [
     "Position",
     "Fill",
     "TradeSettlement",
+    "EconomicCalendarEvent",
+    "EconomicEventRevision",
+    "CalendarProviderStatus",
 ]
