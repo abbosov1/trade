@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 5 Milestone 5 COMPLETED (High-Impact Economic News Blackout Enforcement & Spread-Surge Protection; Milestone 6 Pending Authorization)
-**Last Updated**: 2026-11-16T14:30:00+05:00
+**Current Phase**: Phase 5 COMPLETED (Intelligent Signal & Risk Management Engine; Phase 6 Ready for Implementation)
+**Last Updated**: 2026-11-16T15:00:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -17,8 +17,8 @@
 | **Phase 2** | Market Data Infrastructure & MT5 Integration | **COMPLETED** | Dynamic broker instrument models (`BrokerInstrumentSpecification`), read-only MT5 adapters (Mock & Windows Bridge), multi-month expansion (89,389 M1 bars), provider comparison audit |
 | **Phase 3** | Quantitative Engine & Triple Barrier | **COMPLETED** | Vectorized indicators (380 features), gold regimes, timezone-aware sessions with DST & LBMA fixings, zero-leakage PIT alignment, mutually exclusive 3-class triple-barrier labeling |
 | **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
-| **Phase 5** | Signal & Risk Engine | **IN PROGRESS (Milestones 1, 2, 2.1, 3, 3.1, 4 & 5 Complete)** | Milestone 1 (3D Regime & MTF, 60 tests), Milestone 2/2.1 (Dynamic ATR Barriers & Remediation, 71 tests), Milestone 3/3.1 (Position Sizing & Margin, 65 tests), Milestone 4 (Portfolio Heat, Immutable Ledger, Atomic Reservations, State Machine & Derisking, 51 tests), and Milestone 5 (News Blackout, PIT Calendar Revisions, Spread Surge & Pending Order Sweep, 19 tests) completed with synthetic proofs. Milestone 6 pending authorization. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_2_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_3_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_4_IMPLEMENTATION_REPORT.md`, `docs/PHASE_5_MILESTONE_5_IMPLEMENTATION_REPORT.md`. |
-| **Phase 6** | Frontend & TradingView Terminal | **PENDING** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
+| **Phase 5** | Signal & Risk Engine | **COMPLETED** | All 6 milestones complete (284 tests): Milestone 1 (3D Regime & MTF, 60 tests), Milestone 2/2.1 (Dynamic ATR Barriers & Remediation, 71 tests), Milestone 3/3.1 (Position Sizing & Margin, 65 tests), Milestone 4 (Portfolio Heat, Immutable Ledger, Atomic Reservations, State Machine & Derisking, 51 tests), Milestone 5 (News Blackout, PIT Calendar Revisions, Spread Surge & Pending Order Sweep, 19 tests), and Milestone 6 (Pre-Trade Decision Synthesizer, 18 tests). Full Phase 5 suite: 284 passed. Safe regression suite: 325 passed. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md` through `docs/PHASE_5_MILESTONE_6_IMPLEMENTATION_REPORT.md`. |
+| **Phase 6** | Frontend & TradingView Terminal | **READY FOR IMPLEMENTATION** | Next.js 15, Lightweight Charts, AI Signal HUD, drawing persistence |
 | **Phase 7** | Monitoring & Admin Dashboard | **PENDING** | Signal lifecycle worker, admin controls, WebSocket streaming |
 | **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
@@ -713,3 +713,39 @@
 - **Full Safe Regression Test Suite**: 307 passed in 8.98s.
 - **Incident Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
 - **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+
+---
+
+## Phase 5 Milestone 6: Pre-Trade Decision Synthesizer & Phase 5 Concluded (COMPLETED)
+
+### 1. Architectural Scope & Implementation Deliverables
+- **Authoritative Pre-Trade Synthesizer Subsystem (`backend/app/quant/synthesis/`)**:
+  - `models.py`: Immutable contracts (`TradeDecisionCandidate`, `SynthesisPolicyConfig`, `ModelPredictionPayload`, `PayoffDistribution`, `ExpectedValueResult`, `DecisionStatus`, `TradeDirection`, `RejectionReasonCode`).
+  - `prediction_validator.py`: Strict causal model payload validator enforcing probability axioms ($\sum P \approx 1.0$), finite values, causal timestamp ordering ($t_{\text{pred}} \le t_{\text{dec}}$), freshness window ($\le 600$s), and provenance alignment.
+  - `ev_engine.py`: Direction-specific expected value calculation strictly preventing cost double-counting (acknowledges spread is already embedded in dynamic barrier target/stop prices; only subtracts unembedded commissions and slippage). Fail-closed with `EV_ESTIMATION_UNAVAILABLE` when empirical payoff distribution is unjustified.
+  - `synthesizer.py`: 14-step deterministic pre-trade evaluation pipeline executing all quantitative gates sequentially.
+- **Label Semantics Reconciliation**:
+  - Reconciled Phase 3 reference triple barrier classification labels with dynamic barrier payoffs. Raw $P_{\text{BUY}}$ does not represent dynamic barrier $P(\text{TP} \mid \text{BUY})$. Without empirical calibration, decisions fail closed to `WAIT`.
+- **Complete Component Integration**:
+  - Validates 3D Regime & Market Quality (Milestone 1).
+  - Validates Causal MTF Confirmation (Milestone 1).
+  - Validates High-Impact Economic News Blackout & Spread Surge (Milestone 5).
+  - Validates Dynamic ATR Barriers & executable quote pricing (Milestones 2 & 2.1).
+  - Validates Institutional Position Sizing & Margin Headroom (Milestones 3 & 3.1).
+  - Validates Platform Circuit Breakers, Drawdown Tiers & Consecutive Losses (Milestone 4).
+  - Validates Portfolio Heat & Symbol Exposure Limits (Milestone 4).
+- **Atomic Headroom Reservation Lifecycle**:
+  - Pure simulation mode (`evaluate_candidate_pure`) generates zero state modifications.
+  - Transactional mode (`synthesize_and_reserve`) guarantees ZERO headroom reservation on rejection or `WAIT`. Only approved candidates atomically lock headroom via `OrderLifecycleService`.
+- **Reproducible Decision Fingerprinting**:
+  - Every decision candidate generates a deterministic 16-character SHA-256 fingerprint from a canonical audit dictionary, enabling exact counterfactual replay.
+- **Implementation Report**: Published at [`docs/PHASE_5_MILESTONE_6_IMPLEMENTATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_5_MILESTONE_6_IMPLEMENTATION_REPORT.md).
+
+### 2. Verification Summary
+- **Phase 5 Milestone 6 Unit Tests**: 18 passed in 0.61s.
+- **Complete Phase 5 Suite (Milestones 1–6)**: 284 passed in 3.84s (0 failed, 1 expected SAWarning).
+- **Full Safe Regression Test Suite**: 325 passed in 10.04s (0 failed).
+- **Safety Boundary**: Classification preserved as `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`.
+- **Trading Mode**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`.
+- **Phase 5 Status**: **COMPLETE**.
+- **Phase 6 Status**: **READY FOR IMPLEMENTATION AUTHORIZATION**.
