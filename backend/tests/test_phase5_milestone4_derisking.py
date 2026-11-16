@@ -301,3 +301,94 @@ async def test_stale_quote_during_derisking_trips_fault_and_halts(
     trig = (await db_session.execute(trig_stmt)).scalar_one()
     assert trig.severity == "HALT"
     assert trig.is_administrative is True
+
+
+def test_chunked_derisking_volumes_and_no_overliquidation(setup_derisk_entities):
+    """Verify plan_chunked_derisking_volumes splits oversized liquidations and strictly prevents over-liquidation."""
+    from backend.app.quant.risk.derisking_engine import plan_chunked_derisking_volumes
+    user, account, portfolio, spec_zero, spec_min, policy = setup_derisk_entities
+
+    # Case 1: Target reduction (35.0 lots) exceeds open remaining volume (25.0 lots)
+    # spec_zero.volume_max = 10.0
+    # Must clamp to 25.0 lots and produce chunks [10.0, 10.0, 5.0]
+    chunks = plan_chunked_derisking_volumes(
+        v_remaining=25.0,
+        v_target_reduction=35.0,
+        spec=spec_zero,
+    )
+    assert chunks == [10.0, 10.0, 5.0]
+    assert sum(chunks) == 25.0  # Exactly remaining volume, NO over-liquidation!
+
+    # Case 2: Target reduction 7.25 lots (spec_zero.volume_max = 10.0) -> single chunk
+    chunks_small = plan_chunked_derisking_volumes(
+        v_remaining=20.0,
+        v_target_reduction=7.25,
+        spec=spec_zero,
+    )
+    assert chunks_small == [7.25]
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_derisking_acknowledgement_handling(
+    db_session: AsyncSession,
+    setup_derisk_entities,
+):
+    """Verify ambiguous or unacknowledged derisking trips DERISKING_EXECUTION_FAILED, halts account, and preserves position."""
+    from backend.app.quant.risk.derisking_engine import handle_ambiguous_derisking_acknowledgement
+    user, account, portfolio, spec_zero, spec_min, policy = setup_derisk_entities
+    now_utc = datetime.now(timezone.utc)
+
+    # Create position
+    pos = Position(
+        account_id=account.id,
+        portfolio_id=portfolio.id,
+        symbol="XAUUSD",
+        side="BUY",
+        open_volume=5.0,
+        remaining_volume=5.0,
+        volume_weighted_entry_price=2650.00,
+        current_stop_loss=2640.00,
+        total_committed_risk=5000.0,
+        status="OPEN",
+        opened_at=now_utc,
+    )
+    db_session.add(pos)
+    await db_session.flush()
+
+    # Simulate broker timeout / unacknowledged liquidation
+    await handle_ambiguous_derisking_acknowledgement(
+        session=db_session,
+        account_id=account.id,
+        portfolio_id=portfolio.id,
+        position_id=pos.id,
+        reason="Broker gateway timeout on liquidation submission; state ambiguous",
+    )
+    await db_session.flush()
+
+    # Verify:
+    # 1. Platform risk state is immediately HALTED
+    state_stmt = select(PlatformRiskState).where(
+        PlatformRiskState.account_id == account.id,
+        PlatformRiskState.portfolio_id == portfolio.id,
+    )
+    state = (await db_session.execute(state_stmt)).scalar_one()
+    assert state.is_halted is True
+    assert state.state_machine_enum == "HALTED"
+
+    # 2. DERISKING_EXECUTION_FAILED trigger is active and administrative
+    trig_stmt = select(ActiveRiskTrigger).where(
+        ActiveRiskTrigger.account_id == account.id,
+        ActiveRiskTrigger.portfolio_id == portfolio.id,
+        ActiveRiskTrigger.trigger_type == "DERISKING_EXECUTION_FAILED",
+        ActiveRiskTrigger.is_active == True,
+    )
+    trig = (await db_session.execute(trig_stmt)).scalar_one()
+    assert trig.severity == "HALT"
+    assert trig.is_administrative is True
+
+    # 3. Position status remains OPEN with full remaining volume (NOT prematurely closed without broker fill!)
+    pos_stmt = select(Position).where(Position.id == pos.id)
+    pos_after = (await db_session.execute(pos_stmt)).scalar_one()
+    assert pos_after.status == "OPEN"
+    assert pos_after.remaining_volume == 5.0
+

@@ -269,6 +269,7 @@ def upgrade() -> None:
         sa.Column('entry_price_target', sa.Numeric(precision=18, scale=5), nullable=False),
         sa.Column('stop_loss_price', sa.Numeric(precision=18, scale=5), nullable=False),
         sa.Column('take_profit_price', sa.Numeric(precision=18, scale=5), nullable=True),
+        sa.Column('spec_fingerprint', sa.String(length=64), nullable=True),
         sa.Column('submitted_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('closed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP'), nullable=False),
@@ -323,6 +324,7 @@ def upgrade() -> None:
         sa.Column('current_stop_loss', sa.Numeric(precision=18, scale=5), nullable=False),
         sa.Column('current_take_profit', sa.Numeric(precision=18, scale=5), nullable=True),
         sa.Column('total_committed_risk', sa.Numeric(precision=18, scale=4), nullable=False),
+        sa.Column('spec_fingerprint', sa.String(length=64), nullable=True),
         sa.Column('status', sa.String(length=30), nullable=False, server_default='OPEN'),
         sa.Column('opened_at', sa.DateTime(timezone=True), server_default=sa.text('CURRENT_TIMESTAMP'), nullable=False),
         sa.Column('closed_at', sa.DateTime(timezone=True), nullable=True),
@@ -411,6 +413,38 @@ def upgrade() -> None:
         batch_op.create_index('ix_risk_events_account_id', ['account_id'], unique=False)
         batch_op.create_index('ix_risk_events_portfolio_id', ['portfolio_id'], unique=False)
 
+    # 16. Database-Enforced Immutability Triggers on account_ledger_events
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        op.execute("""
+            CREATE OR REPLACE FUNCTION trg_protect_account_ledger_immutability()
+            RETURNS TRIGGER AS $$
+            BEGIN
+                RAISE EXCEPTION 'CRITICAL INTEGRITY VIOLATION: account_ledger_events is append-only. UPDATE, DELETE, and TRUNCATE are prohibited.';
+            END;
+            $$ LANGUAGE plpgsql;
+        """)
+        op.execute("""
+            CREATE TRIGGER trg_account_ledger_immutable
+            BEFORE UPDATE OR DELETE OR TRUNCATE ON account_ledger_events
+            FOR EACH STATEMENT EXECUTE FUNCTION trg_protect_account_ledger_immutability();
+        """)
+    elif bind.dialect.name == "sqlite":
+        op.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_account_ledger_no_update
+            BEFORE UPDATE ON account_ledger_events
+            BEGIN
+                SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: account_ledger_events is append-only. UPDATE is prohibited.');
+            END;
+        """)
+        op.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_account_ledger_no_delete
+            BEFORE DELETE ON account_ledger_events
+            BEGIN
+                SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: account_ledger_events is append-only. DELETE is prohibited.');
+            END;
+        """)
+
 
 def downgrade() -> None:
     # Safe downgrade: Check if financial records exist before dropping
@@ -425,6 +459,13 @@ def downgrade() -> None:
 
     if has_events:
         raise RuntimeError("Safe downgrade violation: Cannot drop populated financial ledger history.")
+
+    if bind.dialect.name == "postgresql":
+        op.execute("DROP TRIGGER IF EXISTS trg_account_ledger_immutable ON account_ledger_events;")
+        op.execute("DROP FUNCTION IF EXISTS trg_protect_account_ledger_immutability();")
+    elif bind.dialect.name == "sqlite":
+        op.execute("DROP TRIGGER IF EXISTS trg_account_ledger_no_update;")
+        op.execute("DROP TRIGGER IF EXISTS trg_account_ledger_no_delete;")
 
     with op.batch_alter_table('risk_events', schema=None) as batch_op:
         batch_op.drop_index('ix_risk_events_portfolio_id')

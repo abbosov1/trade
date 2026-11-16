@@ -1,7 +1,7 @@
 """
 Phase 5 Milestone 4: Deterministic Local Simulated Derisking Engine.
 Supports ZERO_ORIGIN and MIN_ORIGIN volume lattices, dust position prevention,
-maximum-volume chunking, and post-fill exposure recalculation.
+maximum-volume chunking, ambiguous acknowledgement handling, and post-fill exposure recalculation.
 Local simulation only: Zero external broker order submission.
 """
 
@@ -54,6 +54,7 @@ def calculate_derisk_order_volume(
     2. Ceil rounding to ensure target risk reduction is satisfied.
     3. Maximum volume chunking.
     4. Sub-minimum dust position prevention (if remaining < v_min, close 100%).
+    5. Invariant: never exceeds v_remaining.
     """
     v_rem_dec = Decimal(str(round(v_remaining, 4)))
     v_target_dec = Decimal(str(round(v_target_reduction, 4)))
@@ -63,9 +64,11 @@ def calculate_derisk_order_volume(
 
     target = min(v_rem_dec, v_target_dec)
 
-    # If target is greater than or equal to remaining, close 100%
+    # If target is greater than or equal to remaining, close 100% unless bounded by volume_max
     if target >= v_rem_dec:
-        return float(v_rem_dec), True
+        if v_rem_dec <= v_max_dec:
+            return float(v_rem_dec), True
+        return float(v_max_dec), False
 
     lattice = (spec.volume_step_lattice or "ZERO_ORIGIN").upper()
 
@@ -98,9 +101,68 @@ def calculate_derisk_order_volume(
     if residual <= Decimal("0.0000") or residual < v_min_dec:
         return float(v_rem_dec), True
 
+    # Invariant: Never exceed remaining holdings
     v_final = min(v_derisk, v_rem_dec)
     is_full = (v_final >= v_rem_dec)
     return float(v_final), is_full
+
+
+def plan_chunked_derisking_volumes(
+    v_remaining: float,
+    v_target_reduction: float,
+    spec: BrokerInstrumentSpecification,
+    total_target_lots: Optional[float] = None,
+) -> List[float]:
+    """
+    Decomposes large liquidation requirements into valid chunked orders satisfying volume_max.
+    Strictly avoids over-liquidation by bounding target reduction to v_remaining.
+    """
+    effective_target = v_target_reduction if total_target_lots is None else total_target_lots
+    chunks = []
+    rem_target = min(v_remaining, effective_target)
+    rem_pos = v_remaining
+
+    while rem_target > 0.0001 and rem_pos > 0.0001:
+        chunk_vol, is_full = calculate_derisk_order_volume(
+            v_remaining=rem_pos,
+            v_target_reduction=rem_target,
+            spec=spec,
+        )
+        if chunk_vol <= 0.0:
+            break
+        chunks.append(chunk_vol)
+        rem_pos -= chunk_vol
+        rem_target -= chunk_vol
+        if is_full:
+            break
+
+    return chunks
+
+
+async def handle_ambiguous_derisking_acknowledgement(
+    session: AsyncSession,
+    account_id: str,
+    portfolio_id: str,
+    position_id: str,
+    reason: str = "Ambiguous or unconfirmed derisking acknowledgement from broker gateway",
+) -> None:
+    """
+    Handles ambiguous, unacknowledged or timed-out liquidation attempts.
+    Crucially:
+    1. Immediately trips DERISKING_EXECUTION_FAILED administrative HALT.
+    2. Leaves the position in its current state (never marks position closed without broker fill).
+    3. Requires administrative clearance.
+    """
+    await PlatformRecoveryManager.trip_trigger(
+        session=session,
+        account_id=account_id,
+        portfolio_id=portfolio_id,
+        trigger_type="DERISKING_EXECUTION_FAILED",
+        severity="HALT",
+        fault_domain=TriggerFaultDomain.FEED_INTEGRITY.value,
+        reason=f"Ambiguous derisking acknowledgement for position {position_id}: {reason}",
+        is_administrative=True,
+    )
 
 
 class SimulatedDeriskingEngine:
@@ -158,10 +220,14 @@ class SimulatedDeriskingEngine:
         commission_rate: float = 0.0,
         valuation_timestamp: Optional[datetime] = None,
         max_quote_staleness_seconds: float = 5.0,
+        acknowledgement_status: str = "CONFIRMED",
+        confirmed_fill_volume: Optional[float] = None,
     ) -> Position:
         """
-        Executes deterministic local simulated liquidation.
-        Validates quotes (fails closed on stale quotes) and updates position/settlement.
+        Executes deterministic local simulated liquidation with acknowledgement validation.
+        - If acknowledgement_status == 'AMBIGUOUS' or 'UNCONFIRMED': fails closed,
+          does NOT assume liquidation succeeded, trips DERISKING_EXECUTION_FAILED -> HALTED.
+        - Liquidated volume is strictly capped at actual remaining position volume.
         """
         val_ts = valuation_timestamp or datetime.now(timezone.utc)
 
@@ -188,25 +254,52 @@ class SimulatedDeriskingEngine:
             )
             raise DeriskingError(f"Derisking quote validation failed: {e}")
 
-        # 2. Executable Fill Price (Liquidating Long at Bid, Short at Ask)
+        # 2. Ambiguous Acknowledgement Handling
+        if acknowledgement_status in ("AMBIGUOUS", "UNCONFIRMED", "REJECTED"):
+            # Never assume liquidation succeeded on ambiguous acknowledgements
+            await PlatformRecoveryManager.trip_trigger(
+                session=session,
+                account_id=account_id,
+                portfolio_id=portfolio_id,
+                trigger_type="DERISKING_EXECUTION_FAILED",
+                severity="HALT",
+                fault_domain=TriggerFaultDomain.FEED_INTEGRITY.value,
+                reason=f"Ambiguous or unconfirmed derisking acknowledgement: status={acknowledgement_status}",
+                is_administrative=True,
+            )
+            raise DeriskingError(f"Derisking acknowledgement ambiguous: {acknowledgement_status}")
+
+        # 3. Determine actual confirmed volume (never exceed actual remaining holdings)
+        pos_stmt = select(Position).where(Position.id == position_id).with_for_update()
+        current_pos = (await session.execute(pos_stmt)).scalar_one_or_none()
+        if not current_pos or current_pos.status == "CLOSED":
+            raise DeriskingError(f"Position {position_id} not available for liquidation")
+
+        effective_vol = confirmed_fill_volume if confirmed_fill_volume is not None else plan.order_volume_lots
+        actual_close_vol = min(effective_vol, float(current_pos.remaining_volume))
+
+        if actual_close_vol <= 0.0:
+            return current_pos
+
+        # 4. Executable Fill Price (Liquidating Long at Bid, Short at Ask)
         closing_px = quote_bid if plan.close_side == "SELL" else quote_ask
 
-        # 3. Commission calculation
-        commission = plan.order_volume_lots * float(spec.contract_size) * commission_rate
+        # 5. Commission calculation
+        commission = actual_close_vol * float(spec.contract_size) * commission_rate
 
-        # 4. Settle Position Tranche
+        # 6. Settle Position Tranche
         await OrderLifecycleService.settle_and_close_position(
             session=session,
             account_id=account_id,
             portfolio_id=portfolio_id,
             position_id=position_id,
             closing_price=closing_px,
-            closed_volume=plan.order_volume_lots,
+            closed_volume=actual_close_vol,
             spec=spec,
             policy=policy,
             commission_fee=commission,
         )
 
-        pos_stmt = select(Position).where(Position.id == position_id)
-        updated_pos = (await session.execute(pos_stmt)).scalar_one()
+        pos_stmt2 = select(Position).where(Position.id == position_id)
+        updated_pos = (await session.execute(pos_stmt2)).scalar_one()
         return updated_pos

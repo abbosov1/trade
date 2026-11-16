@@ -53,6 +53,7 @@ class OrderLifecycleService:
         reserved_gross_units: float,
         reserved_net_units: float,
         signal_id: Optional[str] = None,
+        spec_fingerprint: Optional[str] = None,
     ) -> Tuple[Order, RiskReservation]:
         """
         Atomically creates a simulated order and in-flight risk reservation under lock.
@@ -76,6 +77,7 @@ class OrderLifecycleService:
             entry_price_target=entry_price_target,
             stop_loss_price=stop_loss_price,
             take_profit_price=take_profit_price,
+            spec_fingerprint=spec_fingerprint,
             submitted_at=now_utc,
             created_at=now_utc,
             updated_at=now_utc,
@@ -179,7 +181,8 @@ class OrderLifecycleService:
             position = None
 
         if not position:
-            # Create new Position
+            # Create new Position retaining original specification provenance
+            origin_fingerprint = spec.fingerprint if spec else order.spec_fingerprint
             position_id = str(uuid.uuid4())
             position = Position(
                 id=position_id,
@@ -193,14 +196,16 @@ class OrderLifecycleService:
                 current_stop_loss=order.stop_loss_price,
                 current_take_profit=order.take_profit_price,
                 total_committed_risk=committed_tranche_risk,
+                spec_fingerprint=origin_fingerprint,
                 status="OPEN",
                 opened_at=now_utc,
                 created_at=now_utc,
                 updated_at=now_utc,
             )
             session.add(position)
+            await session.flush()
         else:
-            # Update existing Position VWAP
+            # Update existing Position VWAP while preserving original spec_fingerprint
             old_vol = float(position.open_volume)
             new_vol = old_vol + effective_fill_vol
             old_vwap = float(position.volume_weighted_entry_price)
@@ -211,6 +216,7 @@ class OrderLifecycleService:
             position.volume_weighted_entry_price = new_vwap
             position.total_committed_risk = float(position.total_committed_risk) + committed_tranche_risk
             position.updated_at = now_utc
+            await session.flush()
 
         # 7. Record Fill Tranche
         fill = Fill(
