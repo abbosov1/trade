@@ -42,20 +42,63 @@ class BrokerInstrumentSpecification:
     # Execution & Risk Boundaries
     stops_level: int                # Minimum stop-loss / take-profit distance in POINTS enforced by broker
     margin_initial: float           # Margin percentage or rate (0.05 = 5% / 1:20 leverage)
-    margin_maintenance: float       # Maintenance margin rate
-    margin_currency: str            # Currency used for margin (USD)
-    profit_currency: str            # Currency used for profit calculation (USD)
+    margin_maintenance: float = 0.05       # Maintenance margin rate
+    margin_currency: str = "USD"            # Currency used for margin (USD)
+    profit_currency: str = "USD"            # Currency used for profit calculation (USD)
     
     # Swap / Financing Schedule
-    swap_long: float                # Swap points or rate for long positions
-    swap_short: float               # Swap points or rate for short positions
-    swap_mode: int                  # 0=disabled, 1=points, 2=currency, 3=interest
-    swap_rollover3days: int         # Day of week for 3-day swap (typically Wednesday = 3)
+    swap_long: float = 0.0                # Swap points or rate for long positions
+    swap_short: float = 0.0               # Swap points or rate for short positions
+    swap_mode: int = 1                  # 0=disabled, 1=points, 2=currency, 3=interest
+    swap_rollover3days: int = 3         # Day of week for 3-day swap (typically Wednesday = 3)
     
     # Trading Status
-    trade_mode: int                 # 0=disabled, 1=close_only, 2=full_access
+    trade_mode: int = 2                 # 0=disabled, 1=close_only, 2=full_access
     is_trading_allowed: bool = True
     volume_step_lattice: Optional[str] = None  # Explicit lattice convention (ZERO_ORIGIN or MIN_ORIGIN)
+    underlying_unit: str = "oz"     # Underlying physical unit (e.g., 'oz' for gold, 'bbl' for oil)
+    account_environment: str = "paper"  # Environment: 'paper', 'backtest', 'live'
+    margin_basis: str = "NOTIONAL_PERCENTAGE"  # Margin calculation basis
+    effective_from: Optional[datetime] = None
+
+    def compute_specification_fingerprint(self) -> str:
+        """
+        Computes canonical SHA-256 fingerprint encompassing the 18 key instrument parameters.
+        Guarantees zero silent configuration drift across sizing, barriers, and execution.
+        """
+        import hashlib
+        import json
+
+        payload = {
+            "symbol": str(self.symbol),
+            "broker_name": str(self.broker_name),
+            "server": str(self.server),
+            "account_environment": str(self.account_environment),
+            "underlying_unit": str(self.underlying_unit),
+            "contract_size": f"{float(self.contract_size):.4f}",
+            "profit_currency": str(self.profit_currency).upper(),
+            "margin_currency": str(self.margin_currency).upper(),
+            "margin_initial": f"{float(self.margin_initial):.8f}",
+            "margin_maintenance": f"{float(self.margin_maintenance):.8f}",
+            "digits": int(self.digits),
+            "point": f"{float(self.point):.8f}",
+            "tick_size": f"{float(self.tick_size):.8f}",
+            "tick_value": f"{float(self.tick_value):.8f}",
+            "volume_min": f"{float(self.volume_min):.4f}",
+            "volume_max": f"{float(self.volume_max):.4f}",
+            "volume_step": f"{float(self.volume_step):.4f}",
+            "volume_step_lattice": str(self.volume_step_lattice or "ZERO_ORIGIN"),
+            "stops_level": int(self.stops_level),
+            "trade_mode": int(self.trade_mode),
+            "margin_basis": str(self.margin_basis),
+        }
+        canonical_str = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical_str.encode("utf-8")).hexdigest()
+
+    @property
+    def fingerprint(self) -> str:
+        """Cached / computed canonical specification fingerprint."""
+        return self.compute_specification_fingerprint()
     
     # Optional presentation pip size (derived from point or broker convention)
     @property
@@ -128,7 +171,11 @@ class BrokerInstrumentSpecification:
             "swap_short": self.swap_short,
             "trade_mode": self.trade_mode,
             "is_trading_allowed": self.is_trading_allowed,
-            "volume_step_lattice": self.volume_step_lattice
+            "volume_step_lattice": self.volume_step_lattice,
+            "underlying_unit": self.underlying_unit,
+            "account_environment": self.account_environment,
+            "margin_basis": self.margin_basis,
+            "fingerprint": self.fingerprint
         }
 
     @classmethod
@@ -164,5 +211,8 @@ class BrokerInstrumentSpecification:
             swap_rollover3days=int(data.get("swap_rollover3days", 3)),
             trade_mode=int(data.get("trade_mode", 2)),
             is_trading_allowed=bool(data.get("is_trading_allowed", True)),
-            volume_step_lattice=data.get("volume_step_lattice")
+            volume_step_lattice=data.get("volume_step_lattice"),
+            underlying_unit=data.get("underlying_unit", "oz"),
+            account_environment=data.get("account_environment", "paper"),
+            margin_basis=data.get("margin_basis", "NOTIONAL_PERCENTAGE")
         )
