@@ -104,27 +104,28 @@ All tests were executed using isolated synthetic in-memory fixtures. Zero protec
 | `test_phase5_milestone4_reservations.py` | Order lifecycle, partial fills, races, overfills, settlements | 6 | 6 | 0 | 0 |
 | `test_phase5_milestone4_risk_gates.py` | Multi-dimensional risk gates, drawdown, volatility, streak | 9 | 9 | 0 | 0 |
 | `test_phase5_milestone4_derisking.py` | Lattice derisking, dust prevention, chunking, ambiguous ack | 7 | 7 | 0 | 0 |
-| `test_phase5_milestone4_spec_fingerprint.py` | 18-field fingerprinting, cache invalidation, provenance, fail-closed policy | 6 | 6 | 0 | 0 |
-| `test_phase5_milestone4_postgresql_guarantees.py` | Real PostgreSQL 18.4 triggers, concurrency, restart durability | 4 | 4 | 0 | 0 |
-| **Total Milestone 4 Synthetic Tests** | | **46** | **46** | **0** | **0** |
+| `test_phase5_milestone4_spec_fingerprint.py` | Comprehensive parameter fingerprinting, provenance, timestamps, fail-closed | 10 | 10 | 0 | 0 |
+| `test_phase5_milestone4_postgresql_guarantees.py` | Real PostgreSQL 18.4 triggers, isolated TRUNCATE, concurrency, durability | 5 | 5 | 0 | 0 |
+| **Total Milestone 4 Synthetic Tests** | | **51** | **51** | **0** | **0** |
 
 ### 5.2 Real PostgreSQL 18.4 Server Durability Verification
 Executed against real local PostgreSQL instance (`test_milestone4_db` on PostgreSQL 18.4-1.pgdg24.04+1):
 1. **Trigger Immutability Protection**: `trg_account_ledger_immutable` blocks raw SQL UPDATE, DELETE, and TRUNCATE statements on `account_ledger_events` with `CRITICAL INTEGRITY VIOLATION`.
-2. **Pessimistic Concurrency Serialization**: 10 concurrent async writers on the locked `account_ledger_heads` row commit sequentially without gaps, duplicate sequences, or deadlocks, advancing monotonically from sequence 1 to 11.
-3. **ON DELETE RESTRICT Protection**: Direct SQL DELETE on `accounts` or `portfolios` is strictly blocked by foreign key constraints when financial history exists.
-4. **Application Restart Durability**: Simulating a complete process crash and application restart from a completely fresh database connection, all states are reconstructed from PostgreSQL: settled balance ($75,000.00), open position (0.4 lots @ 2650.20), active headroom reservations (600.0 remaining stop risk), and administrative halt state with active `EXECUTION_OVERFILL_FAULT` trigger. Zero state is lost.
+2. **Isolated TRUNCATE Trigger Verification**: Verified on an isolated table with zero foreign keys that `trg_protect_account_ledger_immutability()` blocks TRUNCATE independently of any foreign key constraints.
+3. **Pessimistic Concurrency Serialization**: 10 concurrent async writers on the locked `account_ledger_heads` row commit sequentially without gaps, duplicate sequences, or deadlocks, advancing monotonically from sequence 1 to 11.
+4. **ON DELETE RESTRICT Protection**: Direct SQL DELETE on `accounts` or `portfolios` is strictly blocked by foreign key constraints when financial history exists.
+5. **Application Restart Durability**: Simulating a complete process crash and application restart from a completely fresh database connection, all states are reconstructed from PostgreSQL: settled balance ($75,000.00), open position (0.4 lots @ 2650.20), active headroom reservations (600.0 remaining stop risk), and administrative halt state with active `EXECUTION_OVERFILL_FAULT` trigger. Zero state is lost.
 
 ### 5.3 Cumulative Phase 5 Test Suite
 - **Milestone 1 (Regimes & MTF Confirmation)**: 60 passed
 - **Milestone 2 & 2.1 (Dynamic ATR Triple-Barriers)**: 71 passed
 - **Milestone 3 & 3.1 (Position Sizing & Margin Budgeting)**: 65 passed
-- **Milestone 4 (Portfolio Risk, Ledger & PostgreSQL Guarantees)**: 46 passed
-- **Total Phase 5 Tests**: **242 / 242 passed (100% pass rate in 1.82s)**
+- **Milestone 4 (Portfolio Risk, Ledger, Fingerprint & PostgreSQL Guarantees)**: 51 passed
+- **Total Phase 5 Tests**: **247 / 247 passed (100% pass rate in 1.94s)**
 
 ### 5.4 Full Safe Regression Suite
 - Additional platform unit and API tests: 41 passed
-- **Total Platform Tests Verified**: **283 / 283 passed (100% pass rate in 7.82s)**
+- **Total Platform Tests Verified**: **288 / 288 passed (100% pass rate)**
 
 ---
 
@@ -151,8 +152,8 @@ Executed against real local PostgreSQL instance (`test_milestone4_db` on Postgre
 | 7 | Recovery and permanent halt work as specified | **MET** | Deadlock-free streak recovery, admin-only halt clearance with audit |
 | 8 | Derisking handles both volume-lattice conventions | **MET** | `ZERO_ORIGIN` & `MIN_ORIGIN`, dust prevention, chunking |
 | 9 | Instrument specification fingerprinting implemented | **MET** | 18-parameter SHA-256 fingerprint, cache invalidation |
-| 10 | New synthetic tests pass | **MET** | 46 / 46 synthetic unit tests passed |
-| 11 | Relevant safe regression tests pass | **MET** | 283 / 283 safe tests passed |
+| 10 | New synthetic tests pass | **MET** | 51 / 51 synthetic unit tests passed |
+| 11 | Relevant safe regression tests pass | **MET** | 288 / 288 safe tests passed |
 | 12 | No protected data or Phase 4 artifacts accessed | **MET** | Strictly in-memory synthetic fixtures |
 | 13 | Live trading remains disabled | **MET** | `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper` |
 | 14 | Documentation accurately reflects implementation | **MET** | Roadmap, status, and implementation reports updated |
