@@ -2,9 +2,9 @@
 
 import React from "react";
 import Link from "next/link";
-import { QuoteData, Timeframe, WebSocketStatus } from "@/lib/types";
+import { QuoteData, Timeframe, WebSocketStatus, ForwardFeedHealth, DataProvenance } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
-import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders } from "lucide-react";
+import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders, Zap } from "lucide-react";
 
 interface TerminalHeaderProps {
   symbol: string;
@@ -14,6 +14,8 @@ interface TerminalHeaderProps {
   isLoadingQuote?: boolean;
   wsStatus?: WebSocketStatus;
   isAdminView?: boolean;
+  feedHealth?: ForwardFeedHealth;
+  provenance?: DataProvenance;
 }
 
 const TIMEFRAMES: Timeframe[] = ["M1", "M5", "M15", "H1", "H4"];
@@ -26,6 +28,8 @@ export function TerminalHeader({
   isLoadingQuote,
   wsStatus,
   isAdminView = false,
+  feedHealth,
+  provenance,
 }: TerminalHeaderProps) {
   return (
     <header className="border-b border-surfaceBorder bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -125,10 +129,44 @@ export function TerminalHeader({
           <span>{isAdminView ? "Terminal View" : "Admin Plane"}</span>
         </Link>
 
-        <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/50 text-amber-300 text-[10px]">
-          <ShieldAlert className="w-3 h-3" />
-          <span>LOCAL SIMULATION ONLY</span>
-        </div>
+        {feedHealth && (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/60 border border-slate-700/60 text-slate-300 text-[10px] font-mono">
+            <Zap className="w-3 h-3 text-gold" />
+            <span>{Math.round(feedHealth.receipt_latency_ms)}ms</span>
+          </div>
+        )}
+
+        {feedHealth?.state === "DISCONNECTED" ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-950/40 border border-red-800/50 text-red-300 text-[10px] font-semibold">
+            <ShieldAlert className="w-3 h-3" />
+            <span>DISCONNECTED</span>
+          </div>
+        ) : feedHealth?.state === "STALE" ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-orange-950/40 border border-orange-800/50 text-orange-300 text-[10px] font-semibold">
+            <ShieldAlert className="w-3 h-3" />
+            <span>STALE FEED</span>
+          </div>
+        ) : provenance === "LIVE_SOURCE" ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-800/50 text-emerald-300 text-[10px] font-semibold">
+            <ShieldAlert className="w-3 h-3" />
+            <span>LIVE SOURCE</span>
+          </div>
+        ) : provenance === "DISPLAY_ONLY" ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/40 border border-slate-700/50 text-slate-400 text-[10px] font-semibold">
+            <ShieldAlert className="w-3 h-3" />
+            <span>DISPLAY ONLY</span>
+          </div>
+        ) : provenance === "HISTORICAL" ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-purple-950/40 border border-purple-800/50 text-purple-300 text-[10px] font-semibold">
+            <ShieldAlert className="w-3 h-3" />
+            <span>HISTORICAL</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/50 text-amber-300 text-[10px]">
+            <ShieldAlert className="w-3 h-3" />
+            <span>LOCAL SIMULATION ONLY</span>
+          </div>
+        )}
       </div>
     </header>
   );

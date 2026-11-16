@@ -206,7 +206,18 @@
 
 ---
 
-### Phase 9: Forward Market Data Feed & Real-Time Microstructure Integration (PENDING AUTHORIZATION)
-- [ ] Genuine forward streaming market data ingestion without forward-looking bias.
-- [ ] Real-time tick and quote normalization for XAU/USD.
-- [ ] Integration with local paper execution engine.
+### Phase 9: Forward Market Data Feed & Real-Time Microstructure Integration (IMPLEMENTED — INCOMPLETE)
+- [x] Forward Alembic migration `a1b2c3d4e5f6`: `forward_market_quotes`, `forward_market_bars`, `feed_health_logs`.
+- [x] Strictly read-only connector framework (`BaseMarketDataConnector`, `MT5BridgeConnector`, `SyntheticForwardConnector`) with `ReadOnlySecurityError` execution guard.
+- [x] Point-in-time quote validator: positive finite prices, immediate crossed quote rejection ($Bid > Ask$), zero spread flagging, trailing 5σ price spike filter, and Phase 5 spread surge integration.
+- [x] Idempotent deduplication & monotonic sequence tracking: SHA-256 content fingerprint cache, sequence gap detection, out-of-order drop, session isolation.
+- [x] Causal streaming resampler: M1 and M5 interval boundaries $[start, end)$, watermark finalization, bar immutability, separate Bid/Ask OHLC series.
+- [x] Incremental microstructure feature pipeline: rolling spread baseline, spread expansion ratio, incremental ATR-14, Parkinson volatility-14, EMAs.
+- [x] Feed health monitor state machine (`HEALTHY`, `DEGRADED`, `STALE`, `DISCONNECTED`, `UNAVAILABLE`, `INVALID`) with latency/clock skew tracking and 3-quote hysteresis recovery.
+- [x] Phase 8 execution gate & outage safety: only healthy, non-display-only quotes dispatched to `PaperExecutionService.process_market_quote`; active positions and reservations preserved during feed outages.
+- [x] Chart fallback contract split: empty-database fallback candles tagged `data_source="DISPLAY_ONLY"`, `provenance="DISPLAY_ONLY"`, `execution_eligible=False`.
+- [x] Real-time event broadcasting via transactional outbox (`market.quote`, `market.bar.m1`, `market.bar.m5`, `market.feed_health`, `market.anomaly`).
+- [x] Frontend terminal integration: provenance badges (`LIVE SOURCE`, `LOCAL SIMULATION`, `HISTORICAL`, `DISPLAY ONLY`, `STALE FEED`, `DISCONNECTED`) and feed latency display.
+- [x] Test suites: 29 dedicated Phase 9 backend tests, 924 full backend regression tests (100% pass), 25 frontend Vitest tests (100% pass), Next.js 15 build clean.
+- [x] Assessment status: Phase 9 reported as `INCOMPLETE` with `GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED` due to absence of accessible live broker feed in offline container environment. Report: `docs/PHASE_9_IMPLEMENTATION_REPORT.md`.
+

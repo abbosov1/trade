@@ -1,0 +1,294 @@
+"""
+Phase 9: Forward Market Data Ingestion Models & Microstructure Taxonomy.
+Defines immutable data provenance, feed health states, normalized forward quotes,
+causal forward bars, feed health snapshots, and microstructure anomaly records.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+import hashlib
+from typing import Any, Dict, Optional
+
+
+class DataProvenance(str, Enum):
+    """
+    Authoritative taxonomy for market data provenance.
+    LIVE_SOURCE: Genuine, authenticated forward incoming market feed.
+    LOCAL_SIMULATION: Deterministic or generated simulation quotes/candles.
+    HISTORICAL: Stored historical database candles.
+    DISPLAY_ONLY: Synthesized UI demonstration data with zero execution eligibility.
+    """
+    LIVE_SOURCE = "LIVE_SOURCE"
+    LOCAL_SIMULATION = "LOCAL_SIMULATION"
+    HISTORICAL = "HISTORICAL"
+    DISPLAY_ONLY = "DISPLAY_ONLY"
+
+
+class FeedHealthState(str, Enum):
+    """Feed health status state machine values."""
+    HEALTHY = "HEALTHY"
+    DEGRADED = "DEGRADED"
+    STALE = "STALE"
+    DISCONNECTED = "DISCONNECTED"
+    UNAVAILABLE = "UNAVAILABLE"
+    INVALID = "INVALID"
+
+
+class MicrostructureAnomalyType(str, Enum):
+    """Classifies anomalous microstructure quotes and feed conditions."""
+    CROSSED_QUOTE = "CROSSED_QUOTE"
+    ZERO_SPREAD = "ZERO_SPREAD"
+    SPREAD_SURGE = "SPREAD_SURGE"
+    PRICE_SPIKE = "PRICE_SPIKE"
+    STALE_QUOTE = "STALE_QUOTE"
+    CLOCK_SKEW = "CLOCK_SKEW"
+    OUT_OF_ORDER = "OUT_OF_ORDER"
+    SEQUENCE_GAP = "SEQUENCE_GAP"
+    INVALID_DATA = "INVALID_DATA"
+
+
+@dataclass(frozen=True)
+class ForwardQuote:
+    """
+    Normalized, point-in-time point quote observation for forward market ingestion.
+    Preserves separate Bid and Ask quotes, dual provider and receipt timestamps,
+    monotonic provider sequence, feed session identity, and provenance.
+    """
+    instrument: str
+    provider_symbol: str
+    normalized_symbol: str
+    bid: float
+    ask: float
+    provider_timestamp: datetime
+    receipt_timestamp: datetime
+    provider_sequence: Optional[int] = None
+    source_id: str = "unknown_source"
+    source_type: str = "MT5_BRIDGE"
+    feed_session_id: str = "session_0"
+    provenance: DataProvenance = DataProvenance.LOCAL_SIMULATION
+    execution_eligible: bool = True
+    data_quality_status: str = "VALID"
+    audit_metadata: Optional[Dict[str, Any]] = None
+
+    def __post_init__(self) -> None:
+        if self.provider_timestamp.tzinfo is None:
+            raise ValueError("provider_timestamp must be timezone-aware (UTC)")
+        if self.receipt_timestamp.tzinfo is None:
+            raise ValueError("receipt_timestamp must be timezone-aware (UTC)")
+
+    @property
+    def spread(self) -> float:
+        """Point-in-time executable spread."""
+        return round(self.ask - self.bid, 5)
+
+    @property
+    def mid_price(self) -> float:
+        """Midpoint of bid and ask."""
+        return round((self.bid + self.ask) / 2.0, 5)
+
+    def fingerprint(self) -> str:
+        """Deterministic cryptographic content fingerprint for idempotent deduplication."""
+        payload = f"{self.normalized_symbol}:{self.provider_timestamp.isoformat()}:{self.bid:.5f}:{self.ask:.5f}"
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "instrument": self.instrument,
+            "provider_symbol": self.provider_symbol,
+            "normalized_symbol": self.normalized_symbol,
+            "bid": self.bid,
+            "ask": self.ask,
+            "spread": self.spread,
+            "mid_price": self.mid_price,
+            "provider_timestamp": self.provider_timestamp.isoformat(),
+            "receipt_timestamp": self.receipt_timestamp.isoformat(),
+            "provider_sequence": self.provider_sequence,
+            "source_id": self.source_id,
+            "source_type": self.source_type,
+            "feed_session_id": self.feed_session_id,
+            "provenance": self.provenance.value,
+            "execution_eligible": self.execution_eligible,
+            "data_quality_status": self.data_quality_status,
+            "audit_metadata": self.audit_metadata or {},
+        }
+
+
+@dataclass
+class ForwardBar:
+    """
+    Causal forward streaming bar (M1 or M5).
+    Strict interval semantics: [interval_start, interval_end).
+    Preserves separate Bid and Ask OHLC, volume accumulation, and finalization watermark.
+    """
+    symbol: str
+    timeframe: str
+    interval_start: datetime
+    interval_end: datetime
+    first_observation_timestamp: datetime
+    last_observation_timestamp: datetime
+    bid_open: float
+    bid_high: float
+    bid_low: float
+    bid_close: float
+    ask_open: float
+    ask_high: float
+    ask_low: float
+    ask_close: float
+    open: float
+    high: float
+    low: float
+    close: float
+    tick_count: int
+    tick_volume: float = 0.0
+    provenance: DataProvenance = DataProvenance.LOCAL_SIMULATION
+    feed_session_id: str = "session_0"
+    is_finalized: bool = False
+    finalized_at: Optional[datetime] = None
+
+    def update_quote(self, quote: ForwardQuote) -> None:
+        """Incorporate a new causal point quote observation into this bar."""
+        if self.is_finalized:
+            raise ValueError(f"Cannot update finalized bar {self.timeframe} [{self.interval_start} - {self.interval_end})")
+
+        self.tick_count += 1
+        self.last_observation_timestamp = quote.provider_timestamp
+
+        # Update Bid OHLC
+        if quote.bid > self.bid_high:
+            self.bid_high = quote.bid
+        if quote.bid < self.bid_low:
+            self.bid_low = quote.bid
+        self.bid_close = quote.bid
+
+        # Update Ask OHLC
+        if quote.ask > self.ask_high:
+            self.ask_high = quote.ask
+        if quote.ask < self.ask_low:
+            self.ask_low = quote.ask
+        self.ask_close = quote.ask
+
+        # Update Mid OHLC
+        mid = quote.mid_price
+        if mid > self.high:
+            self.high = mid
+        if mid < self.low:
+            self.low = mid
+        self.close = mid
+
+    def finalize(self, finalized_at: Optional[datetime] = None) -> None:
+        """Mark bar as finalized and immutable."""
+        self.is_finalized = True
+        self.finalized_at = finalized_at or datetime.now(timezone.utc)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "timeframe": self.timeframe,
+            "interval_start": self.interval_start.isoformat(),
+            "interval_end": self.interval_end.isoformat(),
+            "first_observation_timestamp": self.first_observation_timestamp.isoformat(),
+            "last_observation_timestamp": self.last_observation_timestamp.isoformat(),
+            "bid_open": self.bid_open,
+            "bid_high": self.bid_high,
+            "bid_low": self.bid_low,
+            "bid_close": self.bid_close,
+            "ask_open": self.ask_open,
+            "ask_high": self.ask_high,
+            "ask_low": self.ask_low,
+            "ask_close": self.ask_close,
+            "open": self.open,
+            "high": self.high,
+            "low": self.low,
+            "close": self.close,
+            "tick_count": self.tick_count,
+            "tick_volume": self.tick_volume,
+            "provenance": self.provenance.value,
+            "feed_session_id": self.feed_session_id,
+            "is_finalized": self.is_finalized,
+            "finalized_at": self.finalized_at.isoformat() if self.finalized_at else None,
+        }
+
+
+@dataclass(frozen=True)
+class AnomalyRecord:
+    """Audit record of a detected microstructure or feed health anomaly."""
+    anomaly_id: str
+    anomaly_type: MicrostructureAnomalyType
+    symbol: str
+    detected_at: datetime
+    quote_provider_time: datetime
+    bid: float
+    ask: float
+    spread: float
+    baseline_value: Optional[float] = None
+    threshold_value: Optional[float] = None
+    details: str = ""
+    action_taken: str = "REJECTED"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "anomaly_id": self.anomaly_id,
+            "anomaly_type": self.anomaly_type.value,
+            "symbol": self.symbol,
+            "detected_at": self.detected_at.isoformat(),
+            "quote_provider_time": self.quote_provider_time.isoformat(),
+            "bid": self.bid,
+            "ask": self.ask,
+            "spread": self.spread,
+            "baseline_value": self.baseline_value,
+            "threshold_value": self.threshold_value,
+            "details": self.details,
+            "action_taken": self.action_taken,
+        }
+
+
+@dataclass
+class FeedHealthSnapshot:
+    """Snapshot of real-time feed connectivity, latency, and quality state."""
+    state: FeedHealthState
+    source_id: str
+    feed_session_id: str
+    is_connected: bool
+    last_observation_timestamp: Optional[datetime] = None
+    last_receipt_timestamp: Optional[datetime] = None
+    data_age_seconds: float = 0.0
+    receipt_latency_ms: float = 0.0
+    clock_skew_ms: float = 0.0
+    current_sequence: int = 0
+    sequence_gaps: int = 0
+    reconnect_count: int = 0
+    invalid_quote_count: int = 0
+    dropped_duplicates_count: int = 0
+    out_of_order_count: int = 0
+    spread_status: str = "NORMAL"
+    surge_active: bool = False
+    spike_anomaly_active: bool = False
+    provenance: DataProvenance = DataProvenance.LOCAL_SIMULATION
+    details: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "state": self.state.value,
+            "source_id": self.source_id,
+            "feed_session_id": self.feed_session_id,
+            "is_connected": self.is_connected,
+            "last_observation_timestamp": self.last_observation_timestamp.isoformat() if self.last_observation_timestamp else None,
+            "last_receipt_timestamp": self.last_receipt_timestamp.isoformat() if self.last_receipt_timestamp else None,
+            "data_age_seconds": round(self.data_age_seconds, 3),
+            "receipt_latency_ms": round(self.receipt_latency_ms, 2),
+            "clock_skew_ms": round(self.clock_skew_ms, 2),
+            "current_sequence": self.current_sequence,
+            "sequence_gaps": self.sequence_gaps,
+            "reconnect_count": self.reconnect_count,
+            "invalid_quote_count": self.invalid_quote_count,
+            "dropped_duplicates_count": self.dropped_duplicates_count,
+            "out_of_order_count": self.out_of_order_count,
+            "spread_status": self.spread_status,
+            "surge_active": self.surge_active,
+            "spike_anomaly_active": self.spike_anomaly_active,
+            "provenance": self.provenance.value,
+            "details": self.details,
+        }

@@ -42,6 +42,11 @@ from backend.app.models.admin_audit import (
 )
 from backend.app.models.outbox import EventOutbox
 from backend.app.models.ws_ticket import WebSocketTicket
+from backend.app.models.forward_market import (
+    ForwardMarketQuote,
+    ForwardMarketBar,
+    FeedHealthLog,
+)
 
 __all__ = [
     "Base",
@@ -77,4 +82,7 @@ __all__ = [
     "RiskPolicyVersionRecord",
     "EventOutbox",
     "WebSocketTicket",
+    "ForwardMarketQuote",
+    "ForwardMarketBar",
+    "FeedHealthLog",
 ]

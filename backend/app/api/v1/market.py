@@ -7,13 +7,25 @@ from backend.app.api.deps import get_db
 from backend.app.core.config import settings
 from backend.app.core.instruments import get_instrument_spec
 from backend.app.models.candle import Candle
-from backend.app.schemas.market import CandleResponse, QuoteResponse
+from backend.app.schemas.market import (
+    CandleResponse,
+    QuoteResponse,
+    ForwardFeedHealthResponse,
+    ForwardQuoteResponse,
+    ForwardBarResponse,
+)
 from backend.app.schemas.synthesis import (
     NewsStatusResponse,
     UpcomingEconomicEventItem,
 )
+from backend.app.market_data.forward import (
+    ForwardMarketDataService,
+    ForwardQuote,
+    DataProvenance,
+)
 
 router = APIRouter(prefix="/market", tags=["Market Data"])
+forward_market_service = ForwardMarketDataService(symbol=settings.PRIMARY_SYMBOL)
 
 
 def determine_market_session(dt: datetime, symbol: str = "XAUUSD") -> str:
@@ -75,7 +87,7 @@ async def get_candles(
         if not df.empty:
             synthetic_candles = []
             for idx, (_, row) in enumerate(df.iterrows()):
-                candle = Candle(
+                candle = CandleResponse(
                     id=idx + 1,
                     symbol=str(row["symbol"]).upper(),
                     timeframe=timeframe.upper(),
@@ -88,7 +100,9 @@ async def get_candles(
                     bid=float(row["bid"]),
                     ask=float(row["ask"]),
                     spread=float(row["spread"]),
-                    data_source="mt5_mock_simulation",
+                    data_source="DISPLAY_ONLY",
+                    provenance="DISPLAY_ONLY",
+                    execution_eligible=False,
                 )
                 synthetic_candles.append(candle)
             return synthetic_candles
@@ -198,3 +212,118 @@ async def get_news_and_market_quality_status(
         expansion_ratio=1.0,
         upcoming_events=upcoming,
     )
+
+
+@router.get("/forward/health", response_model=ForwardFeedHealthResponse)
+async def get_forward_feed_health():
+    """Returns real-time feed health state, latency, clock skew, sequence gaps, and provenance."""
+    health = forward_market_service.get_feed_health()
+    return ForwardFeedHealthResponse(
+        state=health.state.value,
+        source_id=health.source_id,
+        feed_session_id=health.feed_session_id,
+        is_connected=health.is_connected,
+        data_age_seconds=health.data_age_seconds,
+        receipt_latency_ms=health.receipt_latency_ms,
+        clock_skew_ms=health.clock_skew_ms,
+        current_sequence=health.current_sequence,
+        sequence_gaps=health.sequence_gaps,
+        reconnect_count=health.reconnect_count,
+        invalid_quote_count=health.invalid_quote_count,
+        dropped_duplicates_count=health.dropped_duplicates_count,
+        out_of_order_count=health.out_of_order_count,
+        spread_status=health.spread_status,
+        surge_active=health.surge_active,
+        spike_anomaly_active=health.spike_anomaly_active,
+        provenance=health.provenance.value,
+        details=health.details,
+    )
+
+
+@router.get("/forward/quote", response_model=ForwardQuoteResponse)
+async def get_forward_quote(
+    symbol: str = Query(default=settings.PRIMARY_SYMBOL),
+    db: AsyncSession = Depends(get_db)
+):
+    """Returns the latest validated forward point-in-time market quote."""
+    latest = forward_market_service.get_latest_quote()
+    if latest:
+        return ForwardQuoteResponse(
+            instrument=latest.instrument,
+            symbol=latest.normalized_symbol,
+            bid=latest.bid,
+            ask=latest.ask,
+            spread=latest.spread,
+            mid_price=latest.mid_price,
+            provider_timestamp=latest.provider_timestamp,
+            receipt_timestamp=latest.receipt_timestamp,
+            provider_sequence=latest.provider_sequence,
+            source_id=latest.source_id,
+            source_type=latest.source_type,
+            feed_session_id=latest.feed_session_id,
+            provenance=latest.provenance.value,
+            execution_eligible=latest.execution_eligible,
+            data_quality_status=latest.data_quality_status,
+        )
+
+    # If no forward quote has arrived yet, generate baseline with LOCAL_SIMULATION provenance
+    now = datetime.now(timezone.utc)
+    spec = get_instrument_spec(symbol)
+    last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
+    spread = spec.typical_spread_usd
+    bid = round(last_price - spread / 2, spec.price_precision)
+    ask = round(last_price + spread / 2, spec.price_precision)
+
+    return ForwardQuoteResponse(
+        instrument=spec.symbol,
+        symbol=spec.symbol,
+        bid=bid,
+        ask=ask,
+        spread=spread,
+        mid_price=last_price,
+        provider_timestamp=now,
+        receipt_timestamp=now,
+        provider_sequence=None,
+        source_id="initial_baseline",
+        source_type="SYNTHETIC_BASELINE",
+        feed_session_id="baseline_0",
+        provenance=DataProvenance.LOCAL_SIMULATION.value,
+        execution_eligible=False,
+        data_quality_status="INITIAL_BASELINE",
+    )
+
+
+@router.get("/forward/bars", response_model=List[ForwardBarResponse])
+async def get_forward_bars(
+    timeframe: str = Query(default="M1", pattern="^(M1|M5)$"),
+    symbol: str = Query(default=settings.PRIMARY_SYMBOL),
+):
+    """Returns causal streaming forward bars (M1 or M5) with separate Bid and Ask OHLC."""
+    bars = forward_market_service.get_bars(timeframe=timeframe)
+    return [
+        ForwardBarResponse(
+            symbol=b.symbol,
+            timeframe=b.timeframe,
+            interval_start=b.interval_start,
+            interval_end=b.interval_end,
+            bid_open=b.bid_open,
+            bid_high=b.bid_high,
+            bid_low=b.bid_low,
+            bid_close=b.bid_close,
+            ask_open=b.ask_open,
+            ask_high=b.ask_high,
+            ask_low=b.ask_low,
+            ask_close=b.ask_close,
+            open=b.open,
+            high=b.high,
+            low=b.low,
+            close=b.close,
+            tick_count=b.tick_count,
+            tick_volume=b.tick_volume,
+            provenance=b.provenance.value,
+            is_finalized=b.is_finalized,
+            finalized_at=b.finalized_at,
+        )
+        for b in bars
+    ]
+

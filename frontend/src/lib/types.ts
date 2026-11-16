@@ -465,3 +465,81 @@ export interface ReconciliationData {
   ledger_events_checked: number;
 }
 
+export type DataProvenance =
+  | "LIVE_SOURCE"
+  | "LOCAL_SIMULATION"
+  | "HISTORICAL"
+  | "DISPLAY_ONLY";
+
+export type FeedHealthState =
+  | "HEALTHY"
+  | "DEGRADED"
+  | "STALE"
+  | "DISCONNECTED"
+  | "UNAVAILABLE"
+  | "INVALID";
+
+export interface ForwardFeedHealth {
+  state: FeedHealthState;
+  source_id: string;
+  feed_session_id: string;
+  is_connected: boolean;
+  data_age_seconds: number;
+  receipt_latency_ms: number;
+  clock_skew_ms: number;
+  current_sequence: number;
+  sequence_gaps: number;
+  reconnect_count: number;
+  invalid_quote_count: number;
+  dropped_duplicates_count: number;
+  out_of_order_count: number;
+  spread_status: string;
+  surge_active: boolean;
+  spike_anomaly_active: boolean;
+  provenance: DataProvenance;
+  details?: string | null;
+}
+
+export interface ForwardQuoteData {
+  instrument: string;
+  symbol: string;
+  bid: number;
+  ask: number;
+  spread: number;
+  mid_price: number;
+  provider_timestamp: string;
+  receipt_timestamp: string;
+  provider_sequence?: number | null;
+  source_id: string;
+  source_type: string;
+  feed_session_id: string;
+  provenance: DataProvenance;
+  execution_eligible: boolean;
+  data_quality_status: string;
+}
+
+export interface ForwardBarData {
+  symbol: string;
+  timeframe: string;
+  interval_start: string;
+  interval_end: string;
+  bid_open: number;
+  bid_high: number;
+  bid_low: number;
+  bid_close: number;
+  ask_open: number;
+  ask_high: number;
+  ask_low: number;
+  ask_close: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tick_count: number;
+  tick_volume: number;
+  provenance: DataProvenance;
+  is_finalized: boolean;
+  finalized_at?: string | null;
+}
+
+
