@@ -1,5 +1,13 @@
 export type Timeframe = "M1" | "M5" | "M15" | "H1" | "H4";
 
+export type WebSocketStatus =
+  | "CONNECTING"
+  | "CONNECTED"
+  | "RECONNECTING"
+  | "DISCONNECTED"
+  | "STALE"
+  | "ERROR";
+
 export interface CandleData {
   id?: number;
   symbol: string;
@@ -352,9 +360,14 @@ export interface AdminModelItem {
 
 export interface RealtimeEventEnvelope<T = unknown> {
   schema_version: string;
-  sequence: number;
+  event_id: string;
   event_type: string;
-  source: "LOCAL_SIMULATION";
+  stream_id: string;
+  sequence: number;
+  occurred_at: string;
   published_at: string;
+  source: "LOCAL_SIMULATION";
+  source_type: string;
+  correlation_id?: string | null;
   payload: T;
 }

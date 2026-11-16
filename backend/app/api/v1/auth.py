@@ -17,6 +17,7 @@ from backend.app.schemas.auth import (
     UserLogin,
     UserResponse
 )
+from backend.app.realtime.ticket import WebSocketTicketService
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Accounts"])
 
@@ -115,3 +116,26 @@ async def get_current_user_profile(
 ):
     """Fetch currently authenticated trader profile."""
     return current_user
+
+
+@router.post("/ws-ticket")
+async def issue_websocket_ticket(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Issues a dedicated, single-use, 60-second WebSocket connection ticket.
+    Protects long-lived JWT access tokens from browser URL exposure.
+    """
+    ticket = await WebSocketTicketService.create_ticket(
+        session=db,
+        user_id=str(current_user.id),
+        role=str(current_user.role),
+    )
+    return {
+        "ticket": ticket,
+        "expires_in_seconds": 60,
+        "ticket_type": "ONE_TIME_WS_TICKET",
+        "user_id": str(current_user.id),
+        "role": str(current_user.role),
+    }

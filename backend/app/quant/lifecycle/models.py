@@ -64,6 +64,7 @@ class SignalLifecycleResponse(BaseModel):
     barrier_fingerprint: str
     decision_fingerprint: str
     lifecycle_version: str
+    version: int = 1
     provenance: Dict[str, Any]
     created_at: datetime
     updated_at: datetime

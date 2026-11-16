@@ -50,6 +50,18 @@ class RiskPolicyUpdateRequest(BaseModel):
         le=30.0,
         description="Max quote staleness threshold (1.0s to 30.0s)"
     )
+    enable_adaptive_intraday_volatility: Optional[bool] = Field(
+        default=None,
+        description="Unapproved research hypothesis (MUST REMAIN FALSE)"
+    )
+    enable_cross_pair_correlation_offset: Optional[bool] = Field(
+        default=None,
+        description="Unapproved research hypothesis (MUST REMAIN FALSE)"
+    )
+    enable_dynamic_spread_prediction: Optional[bool] = Field(
+        default=None,
+        description="Unapproved research hypothesis (MUST REMAIN FALSE)"
+    )
     reason: str = Field(..., min_length=5, max_length=500, description="Mandatory audit reason for parameter modification")
 
 

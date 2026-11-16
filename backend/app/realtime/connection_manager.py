@@ -22,7 +22,7 @@ class WebSocketConnectionManager:
     def __init__(self):
         # Active connections mapped to metadata: {ws: {"user_id": str, "role": str, "topics": Set[str]}}
         self._connections: Dict[WebSocket, Dict[str, Any]] = {}
-        self._global_sequence: int = 0
+        self._stream_sequences: Dict[str, int] = {}
         self._lock = asyncio.Lock()
 
     async def connect(
@@ -86,21 +86,26 @@ class WebSocketConnectionManager:
         event_type: str,
         payload: Dict[str, Any],
         correlation_id: Optional[str] = None,
+        stream_id: Optional[str] = None,
+        source_type: str = "SIMULATION_ENGINE",
     ) -> int:
         """
         Broadcasts an envelope to all clients subscribed to topic.
-        Returns the number of clients successfully messaged.
+        Maintains monotonic stream-scoped sequence tracking and returns count of reached clients.
         """
+        stream = stream_id or f"stream:{topic}"
         async with self._lock:
-            self._global_sequence += 1
-            seq = self._global_sequence
+            self._stream_sequences[stream] = self._stream_sequences.get(stream, 0) + 1
+            seq = self._stream_sequences[stream]
 
         envelope = RealtimeEventEnvelope(
             event_type=event_type,
+            stream_id=stream,
             sequence=seq,
             occurred_at=utc_now(),
             published_at=utc_now(),
             source="LOCAL_SIMULATION",
+            source_type=source_type,
             correlation_id=correlation_id,
             payload=payload,
         )
@@ -128,18 +133,23 @@ class WebSocketConnectionManager:
         event_type: str,
         payload: Dict[str, Any],
         correlation_id: Optional[str] = None,
+        stream_id: Optional[str] = None,
+        source_type: str = "SIMULATION_ENGINE",
     ) -> int:
         """Sends a private message to a specific user across all their active sessions."""
+        stream = stream_id or f"user:{user_id}"
         async with self._lock:
-            self._global_sequence += 1
-            seq = self._global_sequence
+            self._stream_sequences[stream] = self._stream_sequences.get(stream, 0) + 1
+            seq = self._stream_sequences[stream]
 
         envelope = RealtimeEventEnvelope(
             event_type=event_type,
+            stream_id=stream,
             sequence=seq,
             occurred_at=utc_now(),
             published_at=utc_now(),
             source="LOCAL_SIMULATION",
+            source_type=source_type,
             correlation_id=correlation_id,
             payload=payload,
         )

@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { QuoteData, Timeframe } from "@/lib/types";
+import { QuoteData, Timeframe, WebSocketStatus } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
 import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders } from "lucide-react";
 
@@ -12,7 +12,7 @@ interface TerminalHeaderProps {
   onTimeframeChange: (tf: Timeframe) => void;
   quote?: QuoteData;
   isLoadingQuote?: boolean;
-  wsStatus?: "CONNECTING" | "CONNECTED" | "DISCONNECTED" | "ERROR";
+  wsStatus?: WebSocketStatus;
   isAdminView?: boolean;
 }
 
@@ -103,6 +103,8 @@ export function TerminalHeader({
                 ? "bg-emerald-950/40 border-emerald-800/50 text-emerald-300"
                 : wsStatus === "CONNECTING"
                 ? "bg-cyan-950/40 border-cyan-800/50 text-cyan-300"
+                : wsStatus === "STALE"
+                ? "bg-amber-950/40 border-amber-800/50 text-amber-300"
                 : "bg-slate-800/40 border-slate-700/50 text-slate-400"
             }`}
           >
