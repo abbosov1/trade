@@ -1,12 +1,22 @@
 import {
+  AdminAuditLogData,
+  AdminKillSwitchRequest,
+  AdminKillSwitchResponse,
+  AdminModelItem,
+  AdminRiskPolicyData,
+  AdminRiskPolicyUpdateRequest,
+  AdminSystemHealthData,
   CandleData,
   DrawingCollectionResponse,
   DrawingItem,
+  LifecycleState,
   NewsStatusData,
   QuoteData,
   RegimeMTFData,
   RiskSizingPreviewRequest,
   RiskSizingPreviewResponse,
+  SignalLifecycleData,
+  SignalLifecycleEventData,
   Timeframe,
   TradeDecisionCandidate,
 } from "./types";
@@ -133,4 +143,139 @@ export async function clearDrawings(
   if (!res.ok) {
     throw new Error(`Failed to clear drawings: ${res.statusText}`);
   }
+}
+
+// -------------------------------------------------------------
+// Phase 7: Signal Lifecycle & Admin Control Plane API
+// -------------------------------------------------------------
+
+export async function fetchLifecycles(
+  state?: LifecycleState,
+  symbol?: string,
+  limit = 50,
+  token?: string
+): Promise<SignalLifecycleData[]> {
+  const params = new URLSearchParams();
+  if (state) params.set("state", state);
+  if (symbol) params.set("symbol", symbol);
+  if (limit) params.set("limit", String(limit));
+
+  const url = `${API_BASE}/lifecycle?${params.toString()}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<SignalLifecycleData[]>(res);
+}
+
+export async function fetchLifecycleById(
+  id: string,
+  token?: string
+): Promise<SignalLifecycleData> {
+  const url = `${API_BASE}/lifecycle/${encodeURIComponent(id)}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<SignalLifecycleData>(res);
+}
+
+export async function fetchLifecycleEvents(
+  id: string,
+  token?: string
+): Promise<SignalLifecycleEventData[]> {
+  const url = `${API_BASE}/lifecycle/${encodeURIComponent(id)}/events`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<SignalLifecycleEventData[]>(res);
+}
+
+export async function fetchAdminSystemHealth(
+  token?: string
+): Promise<AdminSystemHealthData> {
+  const url = `${API_BASE}/admin/system-health`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<AdminSystemHealthData>(res);
+}
+
+export async function postAdminKillSwitch(
+  payload: AdminKillSwitchRequest,
+  token?: string
+): Promise<AdminKillSwitchResponse> {
+  const url = `${API_BASE}/admin/killswitch`;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<AdminKillSwitchResponse>(res);
+}
+
+export async function fetchAdminRiskPolicy(
+  token?: string
+): Promise<AdminRiskPolicyData> {
+  const url = `${API_BASE}/admin/risk-policy`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<AdminRiskPolicyData>(res);
+}
+
+export async function updateAdminRiskPolicy(
+  payload: AdminRiskPolicyUpdateRequest,
+  token?: string
+): Promise<AdminRiskPolicyData> {
+  const url = `${API_BASE}/admin/risk-policy`;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<AdminRiskPolicyData>(res);
+}
+
+export async function fetchAdminAuditLogs(
+  limit = 50,
+  action?: string,
+  token?: string
+): Promise<AdminAuditLogData[]> {
+  const params = new URLSearchParams();
+  if (limit) params.set("limit", String(limit));
+  if (action) params.set("action", action);
+
+  const url = `${API_BASE}/admin/audit-logs?${params.toString()}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<AdminAuditLogData[]>(res);
+}
+
+export async function fetchAdminModels(
+  token?: string
+): Promise<{ models: AdminModelItem[]; count: number; active_inference_count: number }> {
+  const url = `${API_BASE}/admin/models`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<{ models: AdminModelItem[]; count: number; active_inference_count: number }>(res);
 }

@@ -206,3 +206,155 @@ export interface DrawingCollectionResponse {
   created_at: string;
   updated_at: string;
 }
+
+// -------------------------------------------------------------
+// Phase 7: Signal Lifecycle & Admin Control Plane Types
+// -------------------------------------------------------------
+
+export type LifecycleState =
+  | "PENDING"
+  | "ACTIVE"
+  | "HIT_TP"
+  | "HIT_SL"
+  | "EXPIRED"
+  | "CANCELLED";
+
+export type ResolutionMethod =
+  | "EXACT_QUOTE"
+  | "BAR_CONSERVATIVE_STOP_FIRST"
+  | "VERTICAL_HORIZON_EXPIRY"
+  | "PRE_BLACKOUT_SWEEP";
+
+export interface SignalLifecycleData {
+  id: string;
+  decision_id: string;
+  symbol: string;
+  direction: TradeDirection;
+  lifecycle_state: LifecycleState;
+  entry_reference_price: number;
+  take_profit_price: number;
+  stop_loss_price: number;
+  volume_lots: number;
+  activated_at?: string | null;
+  activation_price?: number | null;
+  resolved_at?: string | null;
+  exit_price?: number | null;
+  simulated_pnl_usd?: number | null;
+  resolution_method?: ResolutionMethod | null;
+  barrier_fingerprint?: string | null;
+  risk_policy_fingerprint?: string | null;
+  is_simulation: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SignalLifecycleEventData {
+  id: string;
+  lifecycle_id: string;
+  from_state: LifecycleState;
+  to_state: LifecycleState;
+  observation_timestamp: string;
+  market_price: number;
+  trigger_reason: string;
+  resolution_method: string;
+  metadata?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AdminSystemHealthData {
+  status: "healthy" | "degraded";
+  timestamp: string;
+  zero_budget_enforcement: {
+    allow_paid_data: boolean;
+    allow_paid_apis: boolean;
+    allow_paid_cloud_services: boolean;
+    trading_mode: string;
+    live_trading_enabled: boolean;
+    compliance_status: string;
+  };
+  database: Record<string, unknown>;
+  broadcaster: {
+    status: string;
+    protocol: string;
+    endpoint: string;
+    provenance: string;
+  };
+  risk_engine: {
+    status: string;
+    is_halted: boolean;
+    state_machine: string;
+    global_kill_switch: boolean;
+    policy_fingerprint: string;
+  };
+  news_calendar: Record<string, unknown>;
+  lifecycle_worker: Record<string, unknown>;
+}
+
+export interface AdminKillSwitchRequest {
+  action: "HALT" | "CLEAR";
+  reason: string;
+  account_id?: string;
+  portfolio_id?: string;
+}
+
+export interface AdminKillSwitchResponse {
+  global_kill_switch_active: boolean;
+  platform_halted: boolean;
+  action: string;
+  reason: string;
+  actor: string;
+  timestamp: string;
+}
+
+export interface AdminRiskPolicyData {
+  version: string;
+  configuration_fingerprint: string;
+  policy_name: string;
+  is_production_approved: boolean;
+  parameters: Record<string, unknown>;
+  allowlisted_parameters: string[];
+  bounds: Record<string, { min?: number; max?: number; description?: string }>;
+  last_updated_at: string;
+  approved_by_admin?: string | null;
+}
+
+export interface AdminRiskPolicyUpdateRequest {
+  max_per_trade_risk_fraction?: number;
+  max_portfolio_heat_fraction?: number;
+  max_consecutive_losses?: number;
+  max_quote_staleness_seconds?: number;
+  reason: string;
+}
+
+export interface AdminAuditLogData {
+  id: string;
+  user_id?: string | null;
+  actor_email: string;
+  action: string;
+  target_resource: string;
+  before_state?: Record<string, unknown> | null;
+  after_state?: Record<string, unknown> | null;
+  reason: string;
+  ip_address?: string | null;
+  created_at: string;
+}
+
+export interface AdminModelItem {
+  model_name: string;
+  version: string;
+  architecture: string;
+  status: string;
+  brier_score?: number | null;
+  expected_calibration_error?: number | null;
+  auc_roc?: number | null;
+  approved_for_inference: boolean;
+}
+
+export interface RealtimeEventEnvelope<T = unknown> {
+  schema_version: string;
+  sequence: number;
+  event_type: string;
+  source: "LOCAL_SIMULATION";
+  published_at: string;
+  payload: T;
+}

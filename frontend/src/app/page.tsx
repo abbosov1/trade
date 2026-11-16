@@ -20,12 +20,19 @@ import { RegimeMTFMatrix } from "@/components/terminal/RegimeMTFMatrix";
 import { NewsMarketQualityHUD } from "@/components/terminal/NewsMarketQualityHUD";
 import { RiskSizingCalculator } from "@/components/terminal/RiskSizingCalculator";
 import { DrawingToolbar } from "@/components/terminal/DrawingToolbar";
+import { LifecycleMonitor } from "@/components/terminal/LifecycleMonitor";
+import { useWebSocket } from "@/hooks/useWebSocket";
 import { ShieldAlert, Terminal, Layers } from "lucide-react";
 
 export default function TerminalPage() {
   const [symbol] = useState<string>("XAUUSD");
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
   const [isSavingDrawings, setIsSavingDrawings] = useState<boolean>(false);
+
+  // Real-time WebSocket connection
+  const { status: wsStatus, lastEvent } = useWebSocket({
+    initialTopics: ["market", "signals", "lifecycle", "risk", "news"],
+  });
 
   // 1. Fetch Candlesticks
   const { data: candles = [], isLoading: isLoadingCandles } = useQuery({
@@ -106,60 +113,68 @@ export default function TerminalPage() {
         onTimeframeChange={setTimeframe}
         quote={quote}
         isLoadingQuote={isLoadingQuote}
+        wsStatus={wsStatus}
       />
 
       {/* Main Grid Content */}
-      <main className="flex-1 p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 max-w-[1920px] mx-auto w-full">
-        {/* Left Column (Chart & Risk Calculator): 8 cols on large screens */}
-        <section className="lg:col-span-8 flex flex-col gap-3">
-          {/* Drawing Annotation Toolbar */}
-          <div className="relative">
-            <DrawingToolbar
-              symbol={symbol}
-              timeframe={timeframe}
-              drawings={drawings}
-              onAddDrawing={handleAddDrawing}
-              onClearDrawings={handleClearDrawings}
-              isSaving={isSavingDrawings}
-            />
-          </div>
+      <main className="flex-1 p-3 flex flex-col gap-3 max-w-[1920px] mx-auto w-full">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          {/* Left Column (Chart & Risk Calculator): 8 cols on large screens */}
+          <section className="lg:col-span-8 flex flex-col gap-3">
+            {/* Drawing Annotation Toolbar */}
+            <div className="relative">
+              <DrawingToolbar
+                symbol={symbol}
+                timeframe={timeframe}
+                drawings={drawings}
+                onAddDrawing={handleAddDrawing}
+                onClearDrawings={handleClearDrawings}
+                isSaving={isSavingDrawings}
+              />
+            </div>
 
-          {/* Interactive Lightweight Chart Container */}
-          <div className="flex-1 min-h-[440px] flex flex-col">
-            <ChartContainer
-              candles={candles}
-              isLoading={isLoadingCandles}
-              timeframe={timeframe}
-              symbol={symbol}
-              decisionCandidate={decisionCandidate}
-              drawings={drawings}
-            />
-          </div>
+            {/* Interactive Lightweight Chart Container */}
+            <div className="flex-1 min-h-[440px] flex flex-col">
+              <ChartContainer
+                candles={candles}
+                isLoading={isLoadingCandles}
+                timeframe={timeframe}
+                symbol={symbol}
+                decisionCandidate={decisionCandidate}
+                drawings={drawings}
+              />
+            </div>
 
-          {/* Interactive Risk & Position Sizing Calculator (Non-executing preview) */}
-          <RiskSizingCalculator currentPrice={currentPrice} symbol={symbol} />
+            {/* Interactive Risk & Position Sizing Calculator (Non-executing preview) */}
+            <RiskSizingCalculator currentPrice={currentPrice} symbol={symbol} />
+          </section>
+
+          {/* Right Column (HUDs & Matrices): 4 cols on large screens */}
+          <aside className="lg:col-span-4 flex flex-col gap-3">
+            {/* Phase 5 Pre-Trade Decision Synthesizer HUD */}
+            <DecisionHUD
+              candidate={decisionCandidate}
+              isLoading={isLoadingDecision}
+            />
+
+            {/* Multi-Timeframe & 3D Regime Alignment Matrix */}
+            <RegimeMTFMatrix
+              data={regimeMTF}
+              isLoading={isLoadingRegime}
+            />
+
+            {/* Macroeconomic News Blackout & Spread Surge HUD */}
+            <NewsMarketQualityHUD
+              data={newsStatus}
+              isLoading={isLoadingNews}
+            />
+          </aside>
+        </div>
+
+        {/* Phase 7: Persistent Signal Lifecycle Monitor */}
+        <section className="w-full">
+          <LifecycleMonitor lastWsEvent={lastEvent} />
         </section>
-
-        {/* Right Column (HUDs & Matrices): 4 cols on large screens */}
-        <aside className="lg:col-span-4 flex flex-col gap-3">
-          {/* Phase 5 Pre-Trade Decision Synthesizer HUD */}
-          <DecisionHUD
-            candidate={decisionCandidate}
-            isLoading={isLoadingDecision}
-          />
-
-          {/* Multi-Timeframe & 3D Regime Alignment Matrix */}
-          <RegimeMTFMatrix
-            data={regimeMTF}
-            isLoading={isLoadingRegime}
-          />
-
-          {/* Macroeconomic News Blackout & Spread Surge HUD */}
-          <NewsMarketQualityHUD
-            data={newsStatus}
-            isLoading={isLoadingNews}
-          />
-        </aside>
       </main>
 
       {/* Institutional Audit Footer */}

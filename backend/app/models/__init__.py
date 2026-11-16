@@ -30,6 +30,14 @@ from backend.app.models.calendar import (
     EconomicEventRevision,
     CalendarProviderStatus,
 )
+from backend.app.models.lifecycle import (
+    SignalLifecycle,
+    SignalLifecycleEvent,
+)
+from backend.app.models.admin_audit import (
+    AdminAuditLog,
+    RiskPolicyVersionRecord,
+)
 
 __all__ = [
     "Base",
@@ -57,4 +65,8 @@ __all__ = [
     "EconomicCalendarEvent",
     "EconomicEventRevision",
     "CalendarProviderStatus",
+    "SignalLifecycle",
+    "SignalLifecycleEvent",
+    "AdminAuditLog",
+    "RiskPolicyVersionRecord",
 ]
