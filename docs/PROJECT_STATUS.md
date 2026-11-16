@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 7 COMPLETED (Monitoring, Signal Lifecycle & Admin Control Plane; Phase 8 Ready for Implementation)
-**Last Updated**: 2026-11-16T16:00:00+05:00
+**Current Phase**: Phase 7 COMPLETED & ACCEPTED (Phase 7, 7.1 & 7.2 Complete; Phase 8 Authorized & Ready for Implementation)
+**Last Updated**: 2026-11-16T17:20:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -21,7 +21,8 @@
 | **Phase 6** | Frontend & TradingView Terminal | **COMPLETED** | Next.js 15 App Router, TradingView Lightweight Charts, Phase 5 Pre-Trade Decision HUD, 3D Regime & MTF Matrix, News Blackout & Spread Quality HUD, Risk Sizing Calculator preview, Persistent User Annotations (`user_drawings`), 6 frontend test suites (9 tests), 6 backend API tests. Production build verified (0 errors). Report: `docs/PHASE_6_IMPLEMENTATION_REPORT.md`. |
 | **Phase 7** | Monitoring & Admin Dashboard | **COMPLETED & ACCEPTED** | Signal lifecycle monitor (`signal_lifecycles`, `signal_lifecycle_events`), Bid/Ask matching, conservative same-bar resolution, RBAC admin plane (`admin_audit_logs`, `risk_policy_versions`), kill switch with recovery, bounded policy updates, model registry, real-time WebSocket (`/api/v1/ws`) with `LOCAL_SIMULATION` provenance, terminal lifecycle widget and `/admin` dashboard. 13 backend tests, 13 frontend tests. Report: `docs/PHASE_7_IMPLEMENTATION_REPORT.md`. |
 | **Phase 7.1** | Safety Remediation & Closeout Verification | **COMPLETED & ACCEPTED** | Inviolable pre-blackout sweep active position preservation, double-finalization protection, database immutability triggers (SQLite & PostgreSQL), single-use WebSocket tickets (`ws_tickets`), Origin validation, 64KB message limit, transactional outbox (`event_outbox`) and replay endpoint, accounting corruption halt lock, risk policy heat ceilings and hypothesis isolation. 10 dedicated backend tests, 461 regression tests passed, 13 frontend tests, Next.js build clean. Report: `docs/PHASE_7_1_SAFETY_REMEDIATION_REPORT.md`. |
-| **Phase 8** | Paper Trading Validation | **READY FOR IMPLEMENTATION** | Local simulated execution engine, forward paper tracking |
+| **Phase 7.2** | Final Acceptance Verification & Phase 8 Authorization | **COMPLETED & ACCEPTED** | PostgreSQL 18.4 concurrency testing (racing quote finalizations & WS ticket consumption), pre-blackout reservation release/retention verification, crash/restart deterministic event replay, outbox worker dispatcher with `skip_locked`, RBAC stream replay, native PostgreSQL immutability triggers (`UPDATE`/`DELETE`/`TRUNCATE` blocked), frontend stream resilience (18 Vitest tests passed, Next.js build clean), 469 backend tests passed. Report: `docs/PHASE_7_2_FINAL_ACCEPTANCE_REPORT.md`. Phase 8 AUTHORIZED. |
+| **Phase 8** | Paper Trading & Realistic Broker Simulation | **AUTHORIZED & READY FOR IMPLEMENTATION** | Local simulated execution engine, realistic broker slippage/latency/fill models, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
 
 ---

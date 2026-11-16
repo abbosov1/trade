@@ -59,7 +59,7 @@ def upgrade() -> None:
         sa.Column('user_id', sa.String(length=36), nullable=False),
         sa.Column('role', sa.String(length=30), nullable=False),
         sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
-        sa.Column('is_consumed', sa.Boolean(), nullable=False, server_default=sa.text('0')),
+        sa.Column('is_consumed', sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column('consumed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint('id')

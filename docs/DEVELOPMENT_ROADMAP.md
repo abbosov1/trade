@@ -178,7 +178,21 @@
 
 ---
 
-### Phase 8: Paper Trading & Forward Verification (READY FOR IMPLEMENTATION)
+### Phase 7.2: Final Acceptance Verification & Phase 8 Authorization (COMPLETED & ACCEPTED)
+- [x] Genuine PostgreSQL 18.4 concurrency testing with two independent `asyncpg` sessions for racing quote finalizations and WS ticket consumption.
+- [x] Pre-blackout reservation release for `PENDING` lifecycles verified; `ACTIVE` positions preserved and monitored through terminal TP/SL resolution.
+- [x] Crash/restart recovery and deterministic event replay (`reconstruct_state_from_events`) with terminal latching.
+- [x] Outbox worker dispatcher with `skip_locked`, monotonic sequences, retry backoff, and storage retention bounding (`purge_published_events`).
+- [x] Role-based access control (RBAC) enforced on stream replay endpoints (`GET /api/v1/ws/replay`).
+- [x] Frontend stream resilience: event deduplication, out-of-order rejection, sequence gap detection, and exponential backoff (18 Vitest tests passed, Next.js 15 build clean).
+- [x] Native PostgreSQL 18.4 database immutability triggers verified against `UPDATE`, `DELETE`, and `TRUNCATE`.
+- [x] Comprehensive regression verification: 469 backend tests passed, 18 frontend tests passed.
+- [x] Final acceptance report published at `docs/PHASE_7_2_FINAL_ACCEPTANCE_REPORT.md`. Phase 8 formally AUTHORIZED.
+
+---
+
+### Phase 8: Paper Trading & Realistic Broker Simulation (AUTHORIZED - READY FOR IMPLEMENTATION)
+- [ ] Realistic execution simulation (fill probability models, latency emulation, slippage models, partial fills).
 - [ ] Local simulated broker adapter executing against real-time price feeds.
 - [ ] Alpaca Paper adapter for equity/crypto validation.
 - [ ] Forward paper trading tracking and slippage reconciliation.

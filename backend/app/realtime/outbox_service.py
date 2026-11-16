@@ -104,6 +104,71 @@ class OutboxService:
             return False
 
     @classmethod
+    async def claim_pending_events(
+        cls,
+        session: AsyncSession,
+        limit: int = 50,
+        max_retries: int = 5,
+    ) -> List[EventOutbox]:
+        """Claims pending or retryable outbox events for publishing."""
+        stmt = (
+            select(EventOutbox)
+            .where(
+                EventOutbox.status.in_(["PENDING", "FAILED"]),
+                EventOutbox.retry_count < max_retries,
+            )
+            .order_by(EventOutbox.created_at.asc())
+            .limit(limit)
+        )
+        bind = session.bind
+        dialect_name = getattr(bind.dialect, "name", "") if bind else ""
+        if dialect_name == "postgresql":
+            stmt = stmt.with_for_update(skip_locked=True)
+        else:
+            stmt = stmt.with_for_update()
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+    @classmethod
+    async def dispatch_pending_events(
+        cls,
+        session: AsyncSession,
+        limit: int = 50,
+        max_retries: int = 5,
+    ) -> int:
+        """
+        Dispatches claimed pending events to the broadcast manager.
+        Returns number of successfully published events.
+        """
+        events = await cls.claim_pending_events(session=session, limit=limit, max_retries=max_retries)
+        published_count = 0
+        for event in events:
+            success = await cls.publish_outbox_event(session=session, outbox_event=event)
+            if success:
+                published_count += 1
+        await session.commit()
+        return published_count
+
+    @classmethod
+    async def purge_published_events(
+        cls,
+        session: AsyncSession,
+        older_than: datetime,
+    ) -> int:
+        """Purges old published events to bound outbox table storage."""
+        from sqlalchemy import delete
+        stmt = (
+            delete(EventOutbox)
+            .where(
+                EventOutbox.status == "PUBLISHED",
+                EventOutbox.published_at < older_than,
+            )
+        )
+        result = await session.execute(stmt)
+        await session.commit()
+        return result.rowcount or 0
+
+    @classmethod
     async def get_stream_events_since(
         cls,
         session: AsyncSession,

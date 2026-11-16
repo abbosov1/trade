@@ -656,3 +656,31 @@ class SignalLifecycleService:
 
         await session.flush()
         return record
+
+    @classmethod
+    def reconstruct_state_from_events(cls, events: List[SignalLifecycleEvent]) -> str:
+        """
+        Deterministically reconstructs authoritative lifecycle state from its immutable
+        event history. Ignores duplicates and enforces terminal state finality.
+        """
+        sorted_events = sorted(events, key=lambda e: e.created_at)
+        current_state = LifecycleState.PENDING.value
+        seen_keys = set()
+
+        for ev in sorted_events:
+            if ev.idempotency_key in seen_keys:
+                continue
+            seen_keys.add(ev.idempotency_key)
+
+            if current_state in (
+                LifecycleState.HIT_TP.value,
+                LifecycleState.HIT_SL.value,
+                LifecycleState.EXPIRED.value,
+                LifecycleState.CANCELLED.value,
+            ):
+                continue
+
+            if ev.to_state:
+                current_state = ev.to_state
+
+        return current_state

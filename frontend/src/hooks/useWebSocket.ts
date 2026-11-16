@@ -123,9 +123,17 @@ export function useWebSocket({
               }
             }
 
-            // Stream sequence gap detection
+            // Stream sequence tracking and stale/out-of-order rejection
             const streamId = envelope.stream_id || "global";
             const lastSeq = streamSequencesRef.current[streamId] || 0;
+
+            if (lastSeq > 0 && envelope.sequence <= lastSeq) {
+              console.warn(
+                `Dropping stale/out-of-order event on stream '${streamId}': expected > ${lastSeq}, received ${envelope.sequence}`
+              );
+              return;
+            }
+
             if (lastSeq > 0 && envelope.sequence > lastSeq + 1) {
               console.warn(
                 `WebSocket sequence gap detected on stream '${streamId}': expected ${lastSeq + 1}, received ${envelope.sequence}`
@@ -134,7 +142,7 @@ export function useWebSocket({
                 onSequenceGapRef.current(streamId, lastSeq + 1, envelope.sequence);
               }
             }
-            streamSequencesRef.current[streamId] = Math.max(lastSeq, envelope.sequence);
+            streamSequencesRef.current[streamId] = envelope.sequence;
 
             setLastEvent(envelope);
             setLastMessageTimestamp(new Date().toISOString());
