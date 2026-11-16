@@ -13,8 +13,9 @@ from backend.app.models.admin_audit import AdminAuditLog, RiskPolicyVersionRecor
 from backend.app.models.model_registry import ModelRegistry
 from backend.app.models.risk_state import PlatformRiskState
 from backend.app.models.user import User
-from backend.app.quant.risk.recovery_manager import PlatformRecoveryManager
-from backend.app.quant.risk.risk_policy import RiskPolicyConfig
+from backend.app.quant.risk.recovery_manager import PlatformRecoveryManager, RecoveryAuthorizationError
+from backend.app.quant.risk.risk_policy import RiskPolicyConfig, RiskPolicyConfigError
+from backend.app.realtime.outbox_service import OutboxService
 from backend.app.schemas.admin import (
     AdminAuditLogResponse,
     KillSwitchRequest,
@@ -53,11 +54,11 @@ async def get_admin_system_diagnostics(db: AsyncSession = Depends(get_db)):
     db_health = await check_database_health()
     now_utc = datetime.now(timezone.utc)
 
-    # Check risk state
+    # Check risk state (database-backed circuit breaker state)
     risk_state_stmt = select(PlatformRiskState).limit(1)
     risk_state = (await db.execute(risk_state_stmt)).scalar_one_or_none()
-    is_halted = risk_state.is_halted if risk_state else GLOBAL_KILL_SWITCH
-    state_enum = risk_state.state_machine_enum if risk_state else ("HALTED" if GLOBAL_KILL_SWITCH else "NORMAL")
+    is_halted = risk_state.is_halted if risk_state else False
+    state_enum = risk_state.state_machine_enum if risk_state else "NORMAL"
 
     return {
         "status": "healthy" if db_health.get("status") == "healthy" and not is_halted else ("degraded" if is_halted else "degraded"),
@@ -157,16 +158,22 @@ async def toggle_emergency_killswitch(
         platform_halted = True
         action_text = "HALTED_ALL_EXECUTION"
     else:  # CLEAR
-        state = await PlatformRecoveryManager.administrative_clear_halt(
-            session=db,
-            account_id=account_id,
-            portfolio_id=portfolio_id,
-            admin_username=current_user.email,
-            audit_reason=reason,
-        )
-        GLOBAL_KILL_SWITCH = False
-        platform_halted = state.is_halted
-        action_text = "INITIATED_PROBATIONARY_RECOVERY"
+        try:
+            state = await PlatformRecoveryManager.administrative_clear_halt(
+                session=db,
+                account_id=account_id,
+                portfolio_id=portfolio_id,
+                admin_username=current_user.email,
+                audit_reason=reason,
+            )
+            GLOBAL_KILL_SWITCH = False
+            platform_halted = state.is_halted
+            action_text = "INITIATED_PROBATIONARY_RECOVERY"
+        except RecoveryAuthorizationError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(e),
+            )
 
     # Write immutable audit log
     audit_log = AdminAuditLog(
@@ -182,6 +189,26 @@ async def toggle_emergency_killswitch(
         created_at=now_utc,
     )
     db.add(audit_log)
+
+    # Record durable outbox event
+    await OutboxService.record_event(
+        session=db,
+        event_type=f"risk.killswitch_{action.lower()}",
+        stream_id="admin:control",
+        payload={
+            "action": action_text,
+            "reason": reason,
+            "actor": current_user.email,
+            "platform_halted": platform_halted,
+            "account_id": account_id,
+            "portfolio_id": portfolio_id,
+        },
+        correlation_id=str(uuid.uuid4()),
+        source="LOCAL_SIMULATION",
+        source_type="ADMIN_CONTROL",
+        occurred_at=now_utc,
+    )
+
     await db.flush()
 
     return KillSwitchResponse(
@@ -238,6 +265,13 @@ async def update_risk_policy_configuration(
     now_utc = datetime.now(timezone.utc)
     client_ip = request.client.host if request.client else "unknown"
 
+    # Phase 7.1 Defect Closure: Unapproved research hypotheses are strictly read-only and cannot be enabled
+    if req.enable_adaptive_intraday_volatility or req.enable_cross_pair_correlation_offset or req.enable_dynamic_spread_prediction:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unapproved research hypothesis parameters are read-only and cannot be enabled in production."
+        )
+
     before_params = {
         "max_per_trade_risk_fraction": ACTIVE_RISK_POLICY.max_per_trade_risk_fraction,
         "max_portfolio_heat_fraction": ACTIVE_RISK_POLICY.max_portfolio_heat_fraction,
@@ -259,20 +293,32 @@ async def update_risk_policy_configuration(
     except Exception:
         new_version = "v1.1"
 
-    ACTIVE_RISK_POLICY = RiskPolicyConfig(
-        policy_name=ACTIVE_RISK_POLICY.policy_name,
-        policy_version=new_version,
-        is_production_approved=True,
-        max_per_trade_risk_fraction=new_per_trade,
-        max_portfolio_heat_fraction=new_heat,
-        max_symbol_heat_fraction=ACTIVE_RISK_POLICY.max_symbol_heat_fraction,
-        max_margin_allocation_fraction=ACTIVE_RISK_POLICY.max_margin_allocation_fraction,
-        consecutive_loss_limit=new_losses,
-        cooldown_duration_seconds=ACTIVE_RISK_POLICY.cooldown_duration_seconds,
-        max_quote_staleness_seconds=new_staleness,
-        max_fx_staleness_seconds=ACTIVE_RISK_POLICY.max_fx_staleness_seconds,
-        enable_dynamic_spread_prediction=ACTIVE_RISK_POLICY.enable_dynamic_spread_prediction,
-    )
+    # Construct and validate candidate policy
+    try:
+        candidate_policy = RiskPolicyConfig(
+            policy_name=ACTIVE_RISK_POLICY.policy_name,
+            policy_version=new_version,
+            is_production_approved=True,
+            max_per_trade_risk_fraction=new_per_trade,
+            max_portfolio_heat_fraction=new_heat,
+            max_symbol_heat_fraction=ACTIVE_RISK_POLICY.max_symbol_heat_fraction,
+            max_margin_allocation_fraction=ACTIVE_RISK_POLICY.max_margin_allocation_fraction,
+            consecutive_loss_limit=new_losses,
+            cooldown_duration_seconds=ACTIVE_RISK_POLICY.cooldown_duration_seconds,
+            max_quote_staleness_seconds=new_staleness,
+            max_fx_staleness_seconds=ACTIVE_RISK_POLICY.max_fx_staleness_seconds,
+            enable_adaptive_intraday_volatility=False,
+            enable_cross_pair_correlation_offset=False,
+            enable_dynamic_spread_prediction=False,
+        )
+        candidate_policy.validate()
+    except RiskPolicyConfigError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Risk policy validation failed: {str(e)}",
+        )
+
+    ACTIVE_RISK_POLICY = candidate_policy
 
     after_params = {
         "max_per_trade_risk_fraction": new_per_trade,
@@ -307,6 +353,26 @@ async def update_risk_policy_configuration(
         created_at=now_utc,
     )
     db.add(audit_log)
+
+    # Record durable outbox event
+    await OutboxService.record_event(
+        session=db,
+        event_type="policy.updated",
+        stream_id="admin:policy",
+        payload={
+            "policy_name": ACTIVE_RISK_POLICY.policy_name,
+            "version": new_version,
+            "configuration_fingerprint": ACTIVE_RISK_POLICY.policy_fingerprint,
+            "parameters": after_params,
+            "reason": req.reason,
+            "approved_by": current_user.email,
+        },
+        correlation_id=str(uuid.uuid4()),
+        source="LOCAL_SIMULATION",
+        source_type="ADMIN_CONTROL",
+        occurred_at=now_utc,
+    )
+
     await db.flush()
 
     return RiskPolicyConfigResponse(

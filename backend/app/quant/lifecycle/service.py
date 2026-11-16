@@ -4,9 +4,11 @@ from typing import Any, Dict, List, Optional
 import uuid
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from backend.app.models.execution import RiskReservation
 from backend.app.models.lifecycle import SignalLifecycle, SignalLifecycleEvent
 from backend.app.quant.lifecycle.models import LifecycleState, ResolutionMethod
 from backend.app.quant.synthesis.models import DecisionStatus, TradeDecisionCandidate, TradeDirection
+from backend.app.realtime.outbox_service import OutboxService
 
 
 def utc_now() -> datetime:
@@ -101,6 +103,29 @@ class SignalLifecycleService:
             created_at=now,
         )
         session.add(initial_event)
+
+        # Record outbox event for durable delivery
+        await OutboxService.record_event(
+            session=session,
+            event_type="lifecycle.created",
+            stream_id=f"lifecycle:{record.symbol}",
+            payload={
+                "lifecycle_id": lifecycle_id,
+                "decision_id": candidate.decision_id,
+                "symbol": candidate.symbol,
+                "direction": candidate.direction.value,
+                "state": LifecycleState.PENDING.value,
+                "entry_reference_price": float(entry_ref),
+                "take_profit_price": float(tp_price),
+                "stop_loss_price": float(sl_price),
+                "version": record.version,
+            },
+            correlation_id=candidate.decision_id,
+            source="LOCAL_SIMULATION",
+            source_type="SIMULATION_ENGINE",
+            occurred_at=now,
+        )
+
         await session.flush()
         return record
 
@@ -120,7 +145,7 @@ class SignalLifecycleService:
         - BUY entry activates at ASK; BUY exit evaluates at BID.
         - SELL entry activates at BID; SELL exit evaluates at ASK.
         """
-        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id)
+        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id).with_for_update()
         result = await session.execute(stmt)
         record = result.scalar_one_or_none()
 
@@ -144,12 +169,19 @@ class SignalLifecycleService:
         if record.state == LifecycleState.PENDING.value:
             if record.direction == "BUY":
                 # BUY entry executes at Ask
+                event_key = f"{lifecycle_id}:ACTIVE:{observation_time.isoformat()}"
+                check_evt = await session.execute(
+                    select(SignalLifecycleEvent).where(SignalLifecycleEvent.idempotency_key == event_key)
+                )
+                if check_evt.scalar_one_or_none():
+                    return record
+
                 record.state = LifecycleState.ACTIVE.value
                 record.activation_price = ask
                 record.activated_at = observation_time
+                record.version += 1
                 record.updated_at = now
 
-                event_key = f"{lifecycle_id}:ACTIVE:{observation_time.isoformat()}"
                 event = SignalLifecycleEvent(
                     id=str(uuid.uuid4()),
                     lifecycle_id=lifecycle_id,
@@ -165,17 +197,44 @@ class SignalLifecycleService:
                     created_at=now,
                 )
                 session.add(event)
+
+                await OutboxService.record_event(
+                    session=session,
+                    event_type="lifecycle.activated",
+                    stream_id=f"lifecycle:{record.symbol}",
+                    payload={
+                        "lifecycle_id": lifecycle_id,
+                        "decision_id": record.decision_id,
+                        "symbol": record.symbol,
+                        "direction": "BUY",
+                        "state": LifecycleState.ACTIVE.value,
+                        "activation_price": ask,
+                        "version": record.version,
+                    },
+                    correlation_id=record.decision_id,
+                    source="LOCAL_SIMULATION",
+                    source_type="SIMULATION_ENGINE",
+                    occurred_at=observation_time,
+                )
+
                 await session.flush()
                 return record
 
             elif record.direction == "SELL":
                 # SELL entry executes at Bid
+                event_key = f"{lifecycle_id}:ACTIVE:{observation_time.isoformat()}"
+                check_evt = await session.execute(
+                    select(SignalLifecycleEvent).where(SignalLifecycleEvent.idempotency_key == event_key)
+                )
+                if check_evt.scalar_one_or_none():
+                    return record
+
                 record.state = LifecycleState.ACTIVE.value
                 record.activation_price = bid
                 record.activated_at = observation_time
+                record.version += 1
                 record.updated_at = now
 
-                event_key = f"{lifecycle_id}:ACTIVE:{observation_time.isoformat()}"
                 event = SignalLifecycleEvent(
                     id=str(uuid.uuid4()),
                     lifecycle_id=lifecycle_id,
@@ -191,6 +250,26 @@ class SignalLifecycleService:
                     created_at=now,
                 )
                 session.add(event)
+
+                await OutboxService.record_event(
+                    session=session,
+                    event_type="lifecycle.activated",
+                    stream_id=f"lifecycle:{record.symbol}",
+                    payload={
+                        "lifecycle_id": lifecycle_id,
+                        "decision_id": record.decision_id,
+                        "symbol": record.symbol,
+                        "direction": "SELL",
+                        "state": LifecycleState.ACTIVE.value,
+                        "activation_price": bid,
+                        "version": record.version,
+                    },
+                    correlation_id=record.decision_id,
+                    source="LOCAL_SIMULATION",
+                    source_type="SIMULATION_ENGINE",
+                    occurred_at=observation_time,
+                )
+
                 await session.flush()
                 return record
 
@@ -271,7 +350,7 @@ class SignalLifecycleService:
         If both Stop-Loss and Take-Profit are touched in the same bar, applies conservative
         stop-first resolution (HIT_SL). Never assumes the profitable outcome.
         """
-        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id)
+        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id).with_for_update()
         result = await session.execute(stmt)
         record = result.scalar_one_or_none()
 
@@ -396,12 +475,22 @@ class SignalLifecycleService:
         reason: str,
         actor: str = "PRE_BLACKOUT_SWEEP",
     ) -> Optional[SignalLifecycle]:
-        """Cancels a pending or active lifecycle (e.g. prior to high-impact economic news)."""
-        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id)
+        """
+        Cancels a PENDING simulated candidate prior to economic news blackout or on explicit admin cancellation.
+
+        CRITICAL SAFETY RULE:
+        ACTIVE simulated positions represent already executed entries and MUST NOT be cancelled by pre-blackout sweeps!
+        ACTIVE positions remain monitored for take-profit, stop-loss, and vertical expiry with full risk accounting.
+        """
+        stmt = select(SignalLifecycle).where(SignalLifecycle.id == lifecycle_id).with_for_update()
         result = await session.execute(stmt)
         record = result.scalar_one_or_none()
 
-        if not record or record.state in (
+        if not record:
+            return None
+
+        # If already terminal, return unchanged (idempotent no-op)
+        if record.state in (
             LifecycleState.HIT_TP.value,
             LifecycleState.HIT_SL.value,
             LifecycleState.EXPIRED.value,
@@ -409,6 +498,14 @@ class SignalLifecycleService:
         ):
             return record
 
+        # CRITICAL SAFETY INVARIANT: Active positions are NEVER cancelled by pre-blackout sweeps
+        if record.state == LifecycleState.ACTIVE.value:
+            if actor == "PRE_BLACKOUT_SWEEP":
+                # Explicitly preserved: remains ACTIVE, retaining SL/TP, risk accounting, and reservations
+                return record
+            raise ValueError("Cannot cancel ACTIVE lifecycle. Active positions must resolve via TP, SL, or expiry.")
+
+        # At this point, record.state must be PENDING
         return await cls._transition_terminal(
             session=session,
             record=record,
@@ -420,6 +517,46 @@ class SignalLifecycleService:
             method=ResolutionMethod.PRE_BLACKOUT_SWEEP.value,
             actor=actor,
         )
+
+    @classmethod
+    async def sweep_pending_lifecycles_prior_to_blackout(
+        cls,
+        session: AsyncSession,
+        symbol: str,
+        blackout_event_name: str,
+        actor: str = "PRE_BLACKOUT_SWEEP",
+    ) -> List[SignalLifecycle]:
+        """
+        Identifies and safely cancels all PENDING simulated lifecycles for symbol prior to an upcoming news blackout.
+        Guarantees:
+        1. Only PENDING lifecycles are cancelled.
+        2. ACTIVE simulated positions are NEVER cancelled and remain monitored under original SL/TP.
+        3. Headroom reservations for cancelled pending lifecycles are released exactly once.
+        4. Re-running the sweep is completely idempotent (no duplicate events, no duplicate releases).
+        """
+        stmt = (
+            select(SignalLifecycle)
+            .where(
+                SignalLifecycle.symbol == symbol,
+                SignalLifecycle.state == LifecycleState.PENDING.value,
+            )
+            .with_for_update()
+        )
+        records = (await session.execute(stmt)).scalars().all()
+        cancelled_records: List[SignalLifecycle] = []
+
+        for record in records:
+            reason = f"Pre-blackout entry cancellation: High-impact economic news '{blackout_event_name}' approaching."
+            cancelled = await cls.cancel_lifecycle(
+                session=session,
+                lifecycle_id=record.id,
+                reason=reason,
+                actor=actor,
+            )
+            if cancelled and cancelled.state == LifecycleState.CANCELLED.value:
+                cancelled_records.append(cancelled)
+
+        return cancelled_records
 
     @classmethod
     async def _transition_terminal(
@@ -434,17 +571,34 @@ class SignalLifecycleService:
         method: str,
         actor: str,
     ) -> SignalLifecycle:
-        """Internal helper for atomic terminal state transition and immutable event recording."""
+        """Internal helper for atomic terminal state transition, idempotency, and immutable event recording."""
         now = utc_now()
         from_state = record.state
+
+        # Terminal state protection: terminal state cannot transition again
+        if from_state in (
+            LifecycleState.HIT_TP.value,
+            LifecycleState.HIT_SL.value,
+            LifecycleState.EXPIRED.value,
+            LifecycleState.CANCELLED.value,
+        ):
+            return record
+
+        event_key = f"{record.id}:{to_state}:{observation_time.isoformat()}"
+        # Check idempotency key to prevent duplicate transition events
+        existing_stmt = select(SignalLifecycleEvent).where(SignalLifecycleEvent.idempotency_key == event_key)
+        existing_evt = (await session.execute(existing_stmt)).scalar_one_or_none()
+        if existing_evt:
+            return record
+
         record.state = to_state
         record.exit_price = price
         record.closed_at = observation_time
         record.terminal_reason = reason
         record.resolution_method = method
+        record.version += 1
         record.updated_at = now
 
-        event_key = f"{record.id}:{to_state}:{observation_time.isoformat()}"
         event = SignalLifecycleEvent(
             id=str(uuid.uuid4()),
             lifecycle_id=record.id,
@@ -460,5 +614,45 @@ class SignalLifecycleService:
             created_at=now,
         )
         session.add(event)
+
+        # Release reservation if cancelling PENDING order
+        if to_state == LifecycleState.CANCELLED.value and record.reservation_id:
+            res_stmt = select(RiskReservation).where(
+                (RiskReservation.id == record.reservation_id) | (RiskReservation.order_id == record.reservation_id),
+                RiskReservation.status.in_(["ACTIVE", "PARTIALLY_CONSUMED"]),
+            ).with_for_update()
+            reservation = (await session.execute(res_stmt)).scalar_one_or_none()
+            if reservation:
+                reservation.status = "RELEASED"
+                reservation.released_at = now
+                reservation.reserved_stop_risk = 0.0
+                reservation.reserved_margin = 0.0
+                reservation.reserved_gross_units = 0.0
+                reservation.reserved_net_units = 0.0
+
+        # Durable outbox event recording
+        await OutboxService.record_event(
+            session=session,
+            event_type=f"lifecycle.{to_state.lower()}",
+            stream_id=f"lifecycle:{record.symbol}",
+            payload={
+                "lifecycle_id": record.id,
+                "decision_id": record.decision_id,
+                "symbol": record.symbol,
+                "direction": record.direction,
+                "from_state": from_state,
+                "to_state": to_state,
+                "price": price,
+                "reason": reason,
+                "resolution_method": method,
+                "version": record.version,
+                "terminal_at": observation_time.isoformat(),
+            },
+            correlation_id=record.decision_id,
+            source="LOCAL_SIMULATION",
+            source_type="SIMULATION_ENGINE",
+            occurred_at=observation_time,
+        )
+
         await session.flush()
         return record

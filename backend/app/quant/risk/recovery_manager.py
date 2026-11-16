@@ -311,6 +311,19 @@ class PlatformRecoveryManager:
             ActiveRiskTrigger.is_active == True,
         )
         triggers = (await session.execute(trig_stmt)).scalars().all()
+
+        # Check for unresolved non-administrative integrity or accounting corruption triggers
+        non_admin_halts = [
+            t for t in triggers
+            if t.severity == "HALT" and (not t.is_administrative and t.fault_domain in ("ACCOUNTING_CORRUPTION", "FEED_INTEGRITY"))
+        ]
+        if non_admin_halts:
+            reasons = ", ".join(f"[{t.trigger_type}: {t.reason}]" for t in non_admin_halts)
+            raise RecoveryAuthorizationError(
+                f"Cannot clear administrative halt: Unresolved critical integrity halt triggers exist: {reasons}. "
+                "Integrity reconciliation must be completed before recovery."
+            )
+
         for t in triggers:
             t.is_active = False
             t.resolved_at = now_utc

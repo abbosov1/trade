@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Integer,
     JSON,
     String,
     UniqueConstraint,
@@ -62,6 +63,7 @@ class SignalLifecycle(Base):
     barrier_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     decision_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     lifecycle_version: Mapped[str] = mapped_column(String(20), default="v1.0.0", nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     provenance: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

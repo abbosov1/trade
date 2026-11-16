@@ -38,9 +38,39 @@ TestingSessionLocal = async_sessionmaker(
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def prepare_database():
-    """Create all schema tables in test database once per session."""
+    """Create all schema tables and immutability triggers in test database once per session."""
+    from sqlalchemy import text
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if test_engine.dialect.name == "sqlite":
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_lifecycle_events_no_update
+                BEFORE UPDATE ON signal_lifecycle_events
+                BEGIN
+                    SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: signal_lifecycle_events is append-only. UPDATE is prohibited.');
+                END;
+            """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_lifecycle_events_no_delete
+                BEFORE DELETE ON signal_lifecycle_events
+                BEGIN
+                    SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: signal_lifecycle_events is append-only. DELETE is prohibited.');
+                END;
+            """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_admin_audit_no_update
+                BEFORE UPDATE ON admin_audit_logs
+                BEGIN
+                    SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: admin_audit_logs is append-only. UPDATE is prohibited.');
+                END;
+            """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_admin_audit_no_delete
+                BEFORE DELETE ON admin_audit_logs
+                BEGIN
+                    SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: admin_audit_logs is append-only. DELETE is prohibited.');
+                END;
+            """))
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

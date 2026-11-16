@@ -154,7 +154,7 @@
 
 ---
 
-### Phase 7: Monitoring, Signal Lifecycle & Admin Control Plane (COMPLETED)
+### Phase 7: Monitoring, Signal Lifecycle & Admin Control Plane (COMPLETED & ACCEPTED)
 - [x] Signal lifecycle monitor (`signal_lifecycles`, `signal_lifecycle_events`, PENDING $\to$ ACTIVE $\to$ HIT_TP / HIT_SL / EXPIRED / CANCELLED).
 - [x] Causal Bid/Ask quote evaluation and ambiguous-bar conservative stop-first resolution (`BAR_CONSERVATIVE_STOP_FIRST`).
 - [x] Admin control plane for platform health diagnostics, emergency kill switch activation with mandatory reason, and audit logging (`admin_audit_logs`).
@@ -162,7 +162,19 @@
 - [x] Phase 4 ML Model Registry visibility and inspection.
 - [x] Real-time WebSocket broadcasting (`/api/v1/ws`) of market quotes, decision events, lifecycle transitions, and risk state with explicit `LOCAL_SIMULATION` provenance.
 - [x] Frontend Next.js 15 terminal lifecycle monitoring table and dedicated `/admin` control plane dashboard.
-- [x] Comprehensive test suites (13 Phase 7 backend tests, 290 safe regression tests, 13 frontend Vitest tests, Next.js production build verified).
+- [x] Comprehensive test suites (13 Phase 7 backend tests, 461 safe regression tests, 13 frontend Vitest tests, Next.js production build verified).
+
+---
+
+### Phase 7.1: Safety Remediation & Independent Closeout Verification (COMPLETED & ACCEPTED)
+- [x] Pre-blackout sweep lifecycle safety: only cancels `PENDING` candidates; `ACTIVE` simulated positions remain strictly preserved under active risk accounting.
+- [x] Lifecycle concurrency and double-finalization protection: added `version` column, row-level locking (`with_for_update()`), and idempotent terminal transitions.
+- [x] Database-enforced immutability triggers on `signal_lifecycle_events` and `admin_audit_logs` (SQLite and PostgreSQL).
+- [x] WebSocket credential security: eliminated JWTs in query parameters, implemented single-use 60s tickets (`POST /api/v1/auth/ws-ticket`), Origin validation, and 64KB message payload ceilings.
+- [x] Transactional outbox pattern (`event_outbox`, `OutboxService`) and cursor-based stream replay (`GET /api/v1/ws/replay`).
+- [x] Administrative governance hardening: persistence across process restarts, accounting corruption blocks recovery, mandatory transition to `PROBATIONARY_RECOVERY` (0.50x budget).
+- [x] Risk policy governance: hierarchical heat validation (`per_trade <= symbol_heat <= portfolio_heat`), allowlist parameter bounding, and strict isolation of unapproved research hypotheses.
+- [x] Verification report published at `docs/PHASE_7_1_SAFETY_REMEDIATION_REPORT.md` (10 dedicated safety tests, 461 regression tests passing).
 
 ---
 

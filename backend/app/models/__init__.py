@@ -38,6 +38,8 @@ from backend.app.models.admin_audit import (
     AdminAuditLog,
     RiskPolicyVersionRecord,
 )
+from backend.app.models.outbox import EventOutbox
+from backend.app.models.ws_ticket import WebSocketTicket
 
 __all__ = [
     "Base",
@@ -69,4 +71,6 @@ __all__ = [
     "SignalLifecycleEvent",
     "AdminAuditLog",
     "RiskPolicyVersionRecord",
+    "EventOutbox",
+    "WebSocketTicket",
 ]

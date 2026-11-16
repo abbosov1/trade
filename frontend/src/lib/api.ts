@@ -12,6 +12,7 @@ import {
   LifecycleState,
   NewsStatusData,
   QuoteData,
+  RealtimeEventEnvelope,
   RegimeMTFData,
   RiskSizingPreviewRequest,
   RiskSizingPreviewResponse,
@@ -278,4 +279,34 @@ export async function fetchAdminModels(
 
   const res = await fetch(url, { headers });
   return handleResponse<{ models: AdminModelItem[]; count: number; active_inference_count: number }>(res);
+}
+
+export async function fetchWsTicket(
+  token?: string
+): Promise<{ ticket: string; expires_in_seconds: number; ticket_type: string }> {
+  const url = `${API_BASE}/auth/ws-ticket`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { method: "POST", headers });
+  return handleResponse<{ ticket: string; expires_in_seconds: number; ticket_type: string }>(res);
+}
+
+export async function fetchReplayEvents(
+  streamId: string,
+  sinceSequence = 0,
+  limit = 100,
+  token?: string
+): Promise<{ stream_id: string; since_sequence: number; count: number; events: RealtimeEventEnvelope[] }> {
+  const params = new URLSearchParams({
+    stream_id: streamId,
+    since_sequence: String(sinceSequence),
+    limit: String(limit),
+  });
+  const url = `${API_BASE}/ws/replay?${params.toString()}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  return handleResponse<{ stream_id: string; since_sequence: number; count: number; events: RealtimeEventEnvelope[] }>(res);
 }
