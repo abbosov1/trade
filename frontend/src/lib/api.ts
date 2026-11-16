@@ -25,6 +25,9 @@ import {
   FillTrancheData,
   ExecutionAnalyticsData,
   ReconciliationData,
+  ForwardFeedHealth,
+  ForwardQuoteData,
+  ForwardBarData,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
@@ -400,4 +403,23 @@ export async function cancelPaperOrder(
   const res = await fetch(url, { method: "POST", headers });
   return handleResponse<PaperOrderData>(res);
 }
+
+export async function fetchForwardFeedHealth(): Promise<ForwardFeedHealth> {
+  const url = `${API_BASE}/market/forward/health`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  return handleResponse<ForwardFeedHealth>(res);
+}
+
+export async function fetchForwardQuote(symbol = "XAUUSD"): Promise<ForwardQuoteData> {
+  const url = `${API_BASE}/market/forward/quote?symbol=${encodeURIComponent(symbol)}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  return handleResponse<ForwardQuoteData>(res);
+}
+
+export async function fetchForwardBars(timeframe = "M1", symbol = "XAUUSD"): Promise<ForwardBarData[]> {
+  const url = `${API_BASE}/market/forward/bars?timeframe=${encodeURIComponent(timeframe)}&symbol=${encodeURIComponent(symbol)}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  return handleResponse<ForwardBarData[]>(res);
+}
+
 

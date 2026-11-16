@@ -98,7 +98,7 @@ async def test_pg_migration_head_revision(pg_session: AsyncSession):
     """Verifies that alembic_version on PostgreSQL 18.4 is at an authoritative head revision."""
     result = await pg_session.execute(text("SELECT version_num FROM alembic_version;"))
     version = result.scalar_one()
-    assert version in ("e9f3156b82c3", "f0a1b2c3d4e5")
+    assert version in ("e9f3156b82c3", "f0a1b2c3d4e5", "a1b2c3d4e5f6")
 
 
 # ==============================================================================

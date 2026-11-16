@@ -1,0 +1,147 @@
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { TerminalHeader } from "@/components/terminal/TerminalHeader";
+import { ForwardFeedHealth, QuoteData } from "@/lib/types";
+
+describe("Phase 9 ForwardMarketHeader Provenance & Feed Health Badges", () => {
+  const mockQuote: QuoteData = {
+    symbol: "XAUUSD",
+    timestamp: "2026-02-10T14:00:00Z",
+    bid: 2650.10,
+    ask: 2650.35,
+    spread: 0.25,
+    last_price: 2650.20,
+    session: "London / New York Overlap",
+  };
+
+  it("renders LIVE SOURCE badge when provenance is LIVE_SOURCE and feed is healthy", () => {
+    const feedHealth: ForwardFeedHealth = {
+      state: "HEALTHY",
+      source_id: "mt5_bridge_primary",
+      feed_session_id: "session_123",
+      is_connected: true,
+      data_age_seconds: 0.5,
+      receipt_latency_ms: 45.2,
+      clock_skew_ms: 12.0,
+      current_sequence: 101,
+      sequence_gaps: 0,
+      reconnect_count: 0,
+      invalid_quote_count: 0,
+      dropped_duplicates_count: 0,
+      out_of_order_count: 0,
+      spread_status: "NORMAL",
+      surge_active: false,
+      spike_anomaly_active: false,
+      provenance: "LIVE_SOURCE",
+    };
+
+    render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={feedHealth}
+        provenance="LIVE_SOURCE"
+      />
+    );
+
+    expect(screen.getByText("LIVE SOURCE")).toBeInTheDocument();
+    expect(screen.getByText("45ms")).toBeInTheDocument();
+  });
+
+  it("renders STALE FEED badge when feed health state is STALE", () => {
+    const feedHealth: ForwardFeedHealth = {
+      state: "STALE",
+      source_id: "mt5_bridge_primary",
+      feed_session_id: "session_123",
+      is_connected: true,
+      data_age_seconds: 35.0,
+      receipt_latency_ms: 55.0,
+      clock_skew_ms: 10.0,
+      current_sequence: 102,
+      sequence_gaps: 0,
+      reconnect_count: 0,
+      invalid_quote_count: 0,
+      dropped_duplicates_count: 0,
+      out_of_order_count: 0,
+      spread_status: "NORMAL",
+      surge_active: false,
+      spike_anomaly_active: false,
+      provenance: "LIVE_SOURCE",
+    };
+
+    render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={feedHealth}
+        provenance="LIVE_SOURCE"
+      />
+    );
+
+    expect(screen.getByText("STALE FEED")).toBeInTheDocument();
+  });
+
+  it("renders DISCONNECTED badge when feed health state is DISCONNECTED", () => {
+    const feedHealth: ForwardFeedHealth = {
+      state: "DISCONNECTED",
+      source_id: "mt5_bridge_primary",
+      feed_session_id: "session_123",
+      is_connected: false,
+      data_age_seconds: 120.0,
+      receipt_latency_ms: 0.0,
+      clock_skew_ms: 0.0,
+      current_sequence: 102,
+      sequence_gaps: 0,
+      reconnect_count: 1,
+      invalid_quote_count: 0,
+      dropped_duplicates_count: 0,
+      out_of_order_count: 0,
+      spread_status: "NORMAL",
+      surge_active: false,
+      spike_anomaly_active: false,
+      provenance: "LOCAL_SIMULATION",
+    };
+
+    render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={feedHealth}
+        provenance="LOCAL_SIMULATION"
+      />
+    );
+
+    expect(screen.getByText("DISCONNECTED")).toBeInTheDocument();
+  });
+
+  it("renders DISPLAY ONLY and HISTORICAL badges appropriately", () => {
+    const { rerender } = render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        provenance="DISPLAY_ONLY"
+      />
+    );
+    expect(screen.getByText("DISPLAY ONLY")).toBeInTheDocument();
+
+    rerender(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        provenance="HISTORICAL"
+      />
+    );
+    expect(screen.getByText("HISTORICAL")).toBeInTheDocument();
+  });
+});

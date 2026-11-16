@@ -1,0 +1,292 @@
+"""
+Phase 9: Forward Market Data Service & Phase 8 Execution Gate.
+Orchestrates connector ingestion, deduplication, validation, streaming causal resampling,
+incremental feature computation, feed health monitoring, Phase 8 paper execution dispatch,
+transactional outbox publishing, and database persistence.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import logging
+from typing import Any, Dict, List, Optional
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.market_data.forward.base_connector import BaseMarketDataConnector, SyntheticForwardConnector
+from backend.app.market_data.forward.deduplicator import ObservationDeduplicator
+from backend.app.market_data.forward.features import IncrementalMicrostructurePipeline, FeatureObservation
+from backend.app.market_data.forward.feed_monitor import FeedHealthMonitor
+from backend.app.market_data.forward.models import (
+    AnomalyRecord,
+    DataProvenance,
+    FeedHealthSnapshot,
+    FeedHealthState,
+    ForwardBar,
+    ForwardQuote,
+    MicrostructureAnomalyType,
+)
+from backend.app.market_data.forward.resampler import CausalBarResampler
+from backend.app.market_data.forward.validator import QuoteValidator
+from backend.app.models.forward_market import (
+    FeedHealthLog,
+    ForwardMarketBar,
+    ForwardMarketQuote,
+)
+from backend.app.realtime.outbox_service import OutboxService
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class IngestionResult:
+    """Detailed summary of the outcome of ingesting a forward market quote."""
+    status: str  # "ACCEPTED", "DROPPED_DUPLICATE", "DROPPED_OUT_OF_ORDER", "REJECTED_INVALID", "BLOCKED_STALE"
+    quote: Optional[ForwardQuote] = None
+    is_valid: bool = False
+    rejection_reasons: List[str] = field(default_factory=list)
+    anomalies: List[AnomalyRecord] = field(default_factory=list)
+    finalized_bars: List[ForwardBar] = field(default_factory=list)
+    features: Dict[str, FeatureObservation] = field(default_factory=dict)
+    execution_eligible: bool = False
+
+
+class ForwardMarketDataService:
+    """
+    Authoritative forward market data service for XAU/USD.
+    Maintains clean boundaries between live feeds, synthetic local simulation, and display-only fallback.
+    """
+
+    def __init__(
+        self,
+        symbol: str = "XAUUSD",
+        connector: Optional[BaseMarketDataConnector] = None,
+        validator: Optional[QuoteValidator] = None,
+        deduplicator: Optional[ObservationDeduplicator] = None,
+        resampler: Optional[CausalBarResampler] = None,
+        feature_pipeline: Optional[IncrementalMicrostructurePipeline] = None,
+        feed_monitor: Optional[FeedHealthMonitor] = None,
+    ):
+        self.symbol = symbol.upper()
+        self.connector = connector or SyntheticForwardConnector()
+        self.validator = validator or QuoteValidator()
+        self.deduplicator = deduplicator or ObservationDeduplicator()
+        self.resampler = resampler or CausalBarResampler(symbol=self.symbol)
+        self.feature_pipeline = feature_pipeline or IncrementalMicrostructurePipeline(symbol=self.symbol)
+        self.feed_monitor = feed_monitor or FeedHealthMonitor(
+            source_id=self.connector.source_id,
+            feed_session_id=self.connector.feed_session_id,
+            provenance=self.connector.provenance,
+        )
+
+        self._latest_quote: Optional[ForwardQuote] = None
+        self._latest_features: Dict[str, FeatureObservation] = {}
+
+    def get_latest_quote(self) -> Optional[ForwardQuote]:
+        return self._latest_quote
+
+    def get_latest_features(self) -> Dict[str, FeatureObservation]:
+        return self._latest_features
+
+    def get_feed_health(self) -> FeedHealthSnapshot:
+        self.feed_monitor.check_staleness()
+        return self.feed_monitor.get_snapshot()
+
+    def get_bars(self, timeframe: str = "M1") -> List[ForwardBar]:
+        return self.resampler.get_finalized_bars(timeframe=timeframe)
+
+    async def ingest_quote(
+        self,
+        quote: ForwardQuote,
+        session: Optional[AsyncSession] = None,
+    ) -> IngestionResult:
+        """
+        Processes an incoming forward market quote through deduplication, validation,
+        resampling, feature calculation, feed monitoring, Phase 8 gating, and outbox distribution.
+        """
+        now = datetime.now(timezone.utc)
+
+        # 1. Deduplication and sequence gap checking
+        dedup_res = self.deduplicator.process_observation(quote)
+        if dedup_res.is_duplicate:
+            self.feed_monitor.record_duplicate()
+            return IngestionResult(
+                status="DROPPED_DUPLICATE",
+                quote=quote,
+                is_valid=False,
+                rejection_reasons=[dedup_res.reason or "Duplicate observation dropped"],
+            )
+
+        if dedup_res.is_out_of_order:
+            self.feed_monitor.record_out_of_order()
+            return IngestionResult(
+                status="DROPPED_OUT_OF_ORDER",
+                quote=quote,
+                is_valid=False,
+                rejection_reasons=[dedup_res.reason or "Out-of-order observation dropped"],
+            )
+
+        if dedup_res.is_sequence_gap:
+            self.feed_monitor.record_sequence_gap(
+                expected=dedup_res.expected_sequence,
+                observed=dedup_res.observed_sequence,
+            )
+
+        # 2. Quote Validation & Microstructure Anomaly Detection
+        val_res = self.validator.validate_quote(quote)
+
+        # If crossed quote or fatal validation error
+        if not val_res.is_valid:
+            reason_str = "; ".join(val_res.rejection_reasons)
+            self.feed_monitor.record_invalid_quote(reason_str)
+
+            # Persist anomalies to outbox if session provided
+            if session:
+                for anom in val_res.anomalies:
+                    await OutboxService.record_event(
+                        session=session,
+                        event_type="market.anomaly",
+                        stream_id=f"market:{self.symbol}",
+                        payload=anom.to_dict(),
+                        source=quote.provenance.value,
+                        source_type="MARKET_VALIDATOR",
+                    )
+
+            return IngestionResult(
+                status="REJECTED_INVALID",
+                quote=quote,
+                is_valid=False,
+                rejection_reasons=val_res.rejection_reasons,
+                anomalies=val_res.anomalies,
+            )
+
+        # 3. Update Feed Health Monitor with verified valid quote
+        self.feed_monitor.record_valid_quote(quote)
+
+        # Check for non-fatal flagged anomalies (e.g. zero spread or spread surge)
+        for anom in val_res.anomalies:
+            if anom.anomaly_type == MicrostructureAnomalyType.SPREAD_SURGE:
+                self.feed_monitor.set_surge_active(True)
+            elif anom.anomaly_type == MicrostructureAnomalyType.PRICE_SPIKE:
+                self.feed_monitor.set_spike_active(True)
+
+            if session:
+                await OutboxService.record_event(
+                    session=session,
+                    event_type="market.anomaly",
+                    stream_id=f"market:{self.symbol}",
+                    payload=anom.to_dict(),
+                    source=quote.provenance.value,
+                    source_type="MARKET_VALIDATOR",
+                )
+
+        if not any(a.anomaly_type == MicrostructureAnomalyType.SPREAD_SURGE for a in val_res.anomalies):
+            self.feed_monitor.set_surge_active(False)
+
+        # 4. Update Causal Streaming Resampler
+        finalized_bars = self.resampler.ingest_quote(quote)
+
+        # 5. Compute Incremental Features
+        quote_features = self.feature_pipeline.update_quote(quote)
+        self._latest_features.update(quote_features)
+
+        for bar in finalized_bars:
+            bar_features = self.feature_pipeline.update_finalized_bar(bar)
+            self._latest_features.update(bar_features)
+
+        self._latest_quote = quote
+
+        # 6. Evaluate Phase 8 Execution Eligibility Gate
+        health_snapshot = self.feed_monitor.get_snapshot()
+        is_feed_healthy = health_snapshot.state in (FeedHealthState.HEALTHY, FeedHealthState.DEGRADED)
+        is_exec_eligible = (
+            quote.execution_eligible
+            and quote.provenance != DataProvenance.DISPLAY_ONLY
+            and is_feed_healthy
+        )
+
+        # 7. Persistence & Outbox Broadcasting (if session provided)
+        if session:
+            # Persist quote record
+            quote_row = ForwardMarketQuote(
+                id=str(uuid.uuid4()),
+                symbol=quote.normalized_symbol,
+                bid=quote.bid,
+                ask=quote.ask,
+                spread=quote.spread,
+                provider_timestamp=quote.provider_timestamp,
+                receipt_timestamp=quote.receipt_timestamp,
+                provider_sequence=quote.provider_sequence,
+                source_id=quote.source_id,
+                source_type=quote.source_type,
+                feed_session_id=quote.feed_session_id,
+                provenance=quote.provenance.value,
+                execution_eligible=is_exec_eligible,
+                quality_status=quote.data_quality_status,
+                fingerprint=quote.fingerprint(),
+                created_at=now,
+            )
+            session.add(quote_row)
+
+            # Persist finalized bars and emit bar outbox events
+            for bar in finalized_bars:
+                bar_row = ForwardMarketBar(
+                    id=str(uuid.uuid4()),
+                    symbol=bar.symbol,
+                    timeframe=bar.timeframe,
+                    interval_start=bar.interval_start,
+                    interval_end=bar.interval_end,
+                    first_observation_timestamp=bar.first_observation_timestamp,
+                    last_observation_timestamp=bar.last_observation_timestamp,
+                    bid_open=bar.bid_open,
+                    bid_high=bar.bid_high,
+                    bid_low=bar.bid_low,
+                    bid_close=bar.bid_close,
+                    ask_open=bar.ask_open,
+                    ask_high=bar.ask_high,
+                    ask_low=bar.ask_low,
+                    ask_close=bar.ask_close,
+                    open=bar.open,
+                    high=bar.high,
+                    low=bar.low,
+                    close=bar.close,
+                    tick_count=bar.tick_count,
+                    tick_volume=bar.tick_volume,
+                    provenance=bar.provenance.value,
+                    feed_session_id=bar.feed_session_id,
+                    is_finalized=bar.is_finalized,
+                    finalized_at=bar.finalized_at,
+                    created_at=now,
+                )
+                session.add(bar_row)
+
+                await OutboxService.record_event(
+                    session=session,
+                    event_type=f"market.bar.{bar.timeframe.lower()}",
+                    stream_id=f"market:{self.symbol}",
+                    payload=bar.to_dict(),
+                    source=quote.provenance.value,
+                    source_type="STREAMING_RESAMPLER",
+                )
+
+            # Emit market.quote event
+            await OutboxService.record_event(
+                session=session,
+                event_type="market.quote",
+                stream_id=f"market:{self.symbol}",
+                payload=quote.to_dict(),
+                source=quote.provenance.value,
+                source_type=quote.source_type,
+            )
+
+        return IngestionResult(
+            status="ACCEPTED",
+            quote=quote,
+            is_valid=True,
+            anomalies=val_res.anomalies,
+            finalized_bars=finalized_bars,
+            features=self._latest_features,
+            execution_eligible=is_exec_eligible,
+        )
