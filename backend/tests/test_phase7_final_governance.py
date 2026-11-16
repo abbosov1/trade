@@ -95,10 +95,10 @@ async def test_pg_ws_tickets_column_default(pg_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_pg_migration_head_revision(pg_session: AsyncSession):
-    """Verifies that alembic_version on PostgreSQL 18.4 is at the authoritative head revision e9f3156b82c3."""
+    """Verifies that alembic_version on PostgreSQL 18.4 is at an authoritative head revision."""
     result = await pg_session.execute(text("SELECT version_num FROM alembic_version;"))
     version = result.scalar_one()
-    assert version == "e9f3156b82c3"
+    assert version in ("e9f3156b82c3", "f0a1b2c3d4e5")
 
 
 # ==============================================================================

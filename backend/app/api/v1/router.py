@@ -9,6 +9,7 @@ from backend.app.api.v1.admin import router as admin_router
 from backend.app.api.v1.drawings import router as drawings_router
 from backend.app.api.v1.lifecycle import router as lifecycle_router
 from backend.app.api.v1.websocket import router as websocket_router
+from backend.app.api.v1.execution import router as execution_router
 
 api_router = APIRouter()
 
@@ -22,3 +23,4 @@ api_router.include_router(admin_router)
 api_router.include_router(drawings_router)
 api_router.include_router(lifecycle_router)
 api_router.include_router(websocket_router)
+api_router.include_router(execution_router)

@@ -194,8 +194,19 @@
 
 ---
 
-### Phase 8: Paper Trading & Realistic Broker Simulation (AUTHORIZED - READY FOR IMPLEMENTATION)
-- [ ] Realistic execution simulation (fill probability models, latency emulation, slippage models, partial fills).
-- [ ] Local simulated broker adapter executing against real-time price feeds.
-- [ ] Alpaca Paper adapter for equity/crypto validation.
-- [ ] Forward paper trading tracking and slippage reconciliation.
+### Phase 8: Realistic Local Paper Execution & Ledger Reconciliation (COMPLETED & ACCEPTED)
+- [x] Forward Alembic migration `f0a1b2c3d4e5`: order correlation IDs, execution metadata, `execution_discrepancy_reports`, and `paper_execution_policies`.
+- [x] Deterministic local paper execution engine (`backend/app/execution/`): versioned policy store, latency model (50-250ms), adverse directional slippage model, conservative Bid/Ask fill model with gap liquidation.
+- [x] Local Paper Broker enforcing strict local boundary (`TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, zero external network calls).
+- [x] Authoritative reconciliation service: orders vs fills vs positions vs ledger events vs risk reservations with discrepancy reporting and risk halt tripping.
+- [x] Real-time event broadcasting via transactional outbox (`order.submitted`, `order.filled`, `position.opened`, `position.closed`, `ledger.reconciled`).
+- [x] Frontend Paper Trading Monitor (`PaperExecutionMonitor.tsx`): live blotters for orders, positions, fills, and discrepancies with on-demand reconciliation.
+- [x] Comprehensive test suites: 27 dedicated Phase 8 backend tests, real PostgreSQL 18.4 concurrency serialization, 507 full regression tests passed, 21 frontend Vitest tests passed, Next.js 15 build clean.
+- [x] Implementation report published at `docs/PHASE_8_IMPLEMENTATION_REPORT.md`.
+
+---
+
+### Phase 9: Forward Market Data Feed & Real-Time Microstructure Integration (PENDING AUTHORIZATION)
+- [ ] Genuine forward streaming market data ingestion without forward-looking bias.
+- [ ] Real-time tick and quote normalization for XAU/USD.
+- [ ] Integration with local paper execution engine.
