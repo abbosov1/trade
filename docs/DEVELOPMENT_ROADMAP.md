@@ -154,14 +154,19 @@
 
 ---
 
-### Phase 7: Monitoring, Lifecycle Tracking & Admin Panel
-- [ ] Signal lifecycle monitor (PENDING $\to$ ACTIVE $\to$ HIT_TP / HIT_SL / EXPIRED).
-- [ ] Admin panel for model health, kill switch activation, and risk threshold adjustments.
-- [ ] Real-time WebSocket broadcasting of prices, signal events, and execution updates.
+### Phase 7: Monitoring, Signal Lifecycle & Admin Control Plane (COMPLETED)
+- [x] Signal lifecycle monitor (`signal_lifecycles`, `signal_lifecycle_events`, PENDING $\to$ ACTIVE $\to$ HIT_TP / HIT_SL / EXPIRED / CANCELLED).
+- [x] Causal Bid/Ask quote evaluation and ambiguous-bar conservative stop-first resolution (`BAR_CONSERVATIVE_STOP_FIRST`).
+- [x] Admin control plane for platform health diagnostics, emergency kill switch activation with mandatory reason, and audit logging (`admin_audit_logs`).
+- [x] Bounded risk policy governance with monotonically versioned snapshots (`risk_policy_versions`) and cryptographic fingerprinting.
+- [x] Phase 4 ML Model Registry visibility and inspection.
+- [x] Real-time WebSocket broadcasting (`/api/v1/ws`) of market quotes, decision events, lifecycle transitions, and risk state with explicit `LOCAL_SIMULATION` provenance.
+- [x] Frontend Next.js 15 terminal lifecycle monitoring table and dedicated `/admin` control plane dashboard.
+- [x] Comprehensive test suites (13 Phase 7 backend tests, 290 safe regression tests, 13 frontend Vitest tests, Next.js production build verified).
 
 ---
 
-### Phase 8: Paper Trading & Live Verification
+### Phase 8: Paper Trading & Forward Verification (READY FOR IMPLEMENTATION)
 - [ ] Local simulated broker adapter executing against real-time price feeds.
 - [ ] Alpaca Paper adapter for equity/crypto validation.
 - [ ] Forward paper trading tracking and slippage reconciliation.

@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 6 COMPLETED (Frontend TradingView Terminal & HUD; Phase 7 Ready for Implementation)
-**Last Updated**: 2026-11-16T15:30:00+05:00
+**Current Phase**: Phase 7 COMPLETED (Monitoring, Signal Lifecycle & Admin Control Plane; Phase 8 Ready for Implementation)
+**Last Updated**: 2026-11-16T16:00:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -19,8 +19,8 @@
 | **Phase 4** | ML Research, Validation & Backtesting | **CLOSED (Conditional Acceptance)** | Out-of-fold walk-forward validation and counterfactual replay completed (141,551 bars). Incident INC-2026-P4-001 remediated in Step 5.9 with quarantined canonical file and clean development dataset. Incident classification: `ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED`. Version 3.0 results authoritative. Closeout audit report: `docs/PHASE_4_STEP_5_10_CLOSEOUT_AUDIT.md`. |
 | **Phase 5** | Signal & Risk Engine | **COMPLETED** | All 6 milestones complete (284 tests): Milestone 1 (3D Regime & MTF, 60 tests), Milestone 2/2.1 (Dynamic ATR Barriers & Remediation, 71 tests), Milestone 3/3.1 (Position Sizing & Margin, 65 tests), Milestone 4 (Portfolio Heat, Immutable Ledger, Atomic Reservations, State Machine & Derisking, 51 tests), Milestone 5 (News Blackout, PIT Calendar Revisions, Spread Surge & Pending Order Sweep, 19 tests), and Milestone 6 (Pre-Trade Decision Synthesizer, 18 tests). Full Phase 5 suite: 284 passed. Safe regression suite: 325 passed. Reports: `docs/PHASE_5_MILESTONE_1_IMPLEMENTATION_REPORT.md` through `docs/PHASE_5_MILESTONE_6_IMPLEMENTATION_REPORT.md`. |
 | **Phase 6** | Frontend & TradingView Terminal | **COMPLETED** | Next.js 15 App Router, TradingView Lightweight Charts, Phase 5 Pre-Trade Decision HUD, 3D Regime & MTF Matrix, News Blackout & Spread Quality HUD, Risk Sizing Calculator preview, Persistent User Annotations (`user_drawings`), 6 frontend test suites (9 tests), 6 backend API tests. Production build verified (0 errors). Report: `docs/PHASE_6_IMPLEMENTATION_REPORT.md`. |
-| **Phase 7** | Monitoring & Admin Dashboard | **READY FOR IMPLEMENTATION** | Signal lifecycle worker, admin controls, WebSocket streaming |
-| **Phase 8** | Paper Trading Validation | **PENDING** | Local simulated execution engine, forward paper tracking |
+| **Phase 7** | Monitoring & Admin Dashboard | **COMPLETED** | Signal lifecycle monitor (`signal_lifecycles`, `signal_lifecycle_events`), Bid/Ask matching, conservative same-bar resolution, RBAC admin plane (`admin_audit_logs`, `risk_policy_versions`), kill switch with recovery, bounded policy updates, model registry, real-time WebSocket (`/api/v1/ws`) with `LOCAL_SIMULATION` provenance, terminal lifecycle widget and `/admin` dashboard. 13 backend tests, 13 frontend tests. Report: `docs/PHASE_7_IMPLEMENTATION_REPORT.md`. |
+| **Phase 8** | Paper Trading Validation | **READY FOR IMPLEMENTATION** | Local simulated execution engine, forward paper tracking |
 | **Phase 9** | Production Deployment | **PENDING** | Containerized deployment, healthchecks, rollback mechanisms |
 
 ---

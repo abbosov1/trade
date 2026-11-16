@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { QuoteData, Timeframe } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
-import { Activity, ShieldAlert, Clock, Layers } from "lucide-react";
+import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders } from "lucide-react";
 
 interface TerminalHeaderProps {
   symbol: string;
@@ -11,6 +12,8 @@ interface TerminalHeaderProps {
   onTimeframeChange: (tf: Timeframe) => void;
   quote?: QuoteData;
   isLoadingQuote?: boolean;
+  wsStatus?: "CONNECTING" | "CONNECTED" | "DISCONNECTED" | "ERROR";
+  isAdminView?: boolean;
 }
 
 const TIMEFRAMES: Timeframe[] = ["M1", "M5", "M15", "H1", "H4"];
@@ -21,6 +24,8 @@ export function TerminalHeader({
   onTimeframeChange,
   quote,
   isLoadingQuote,
+  wsStatus,
+  isAdminView = false,
 }: TerminalHeaderProps) {
   return (
     <header className="border-b border-surfaceBorder bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -89,15 +94,38 @@ export function TerminalHeader({
         )}
       </div>
 
-      {/* Right: Environment & Safety Badges */}
+      {/* Right: Environment, WS, Admin Links & Safety Badges */}
       <div className="flex items-center gap-2">
+        {wsStatus && (
+          <div
+            className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono ${
+              wsStatus === "CONNECTED"
+                ? "bg-emerald-950/40 border-emerald-800/50 text-emerald-300"
+                : wsStatus === "CONNECTING"
+                ? "bg-cyan-950/40 border-cyan-800/50 text-cyan-300"
+                : "bg-slate-800/40 border-slate-700/50 text-slate-400"
+            }`}
+          >
+            <Radio className={`w-3 h-3 ${wsStatus === "CONNECTED" ? "animate-pulse" : ""}`} />
+            <span>WS: {wsStatus}</span>
+          </div>
+        )}
+
+        <Link
+          href={isAdminView ? "/" : "/admin"}
+          className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
+            isAdminView
+              ? "bg-gold text-black border-gold hover:bg-goldHover"
+              : "bg-surfaceHover border-surfaceBorder text-slate-300 hover:text-white"
+          }`}
+        >
+          <Sliders className="w-3 h-3" />
+          <span>{isAdminView ? "Terminal View" : "Admin Plane"}</span>
+        </Link>
+
         <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/50 text-amber-300 text-[10px]">
           <ShieldAlert className="w-3 h-3" />
           <span>LOCAL SIMULATION ONLY</span>
-        </div>
-        <div className="hidden lg:flex items-center gap-1 px-2 py-0.5 rounded bg-background border border-surfaceBorder text-slate-400 text-[10px]">
-          <Layers className="w-3 h-3" />
-          <span>PHASE 5 SYNTHESIZER HUD</span>
         </div>
       </div>
     </header>

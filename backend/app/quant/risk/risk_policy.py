@@ -79,7 +79,44 @@ class RiskPolicyConfig:
 
     # Policy Identification & Governance
     policy_name: str = "CONFIRMED_INSTITUTIONAL_XAUUSD_V1"
+    policy_version: str = "v1.0"
     is_production_approved: bool = True
+
+    @property
+    def max_consecutive_losses(self) -> int:
+        return self.consecutive_loss_limit
+
+    @property
+    def max_margin_utilization_fraction(self) -> float:
+        return self.max_margin_allocation_fraction
+
+    @property
+    def daily_drawdown_limit_fraction(self) -> float:
+        return self.drawdown_tier_1_threshold
+
+    @property
+    def loss_streak_cooldown_hours(self) -> float:
+        return self.cooldown_duration_seconds / 3600.0
+
+    @property
+    def policy_fingerprint(self) -> str:
+        """Deterministic SHA-256 fingerprint of the policy configuration."""
+        import hashlib, json
+        data = {
+            "policy_name": self.policy_name,
+            "policy_version": self.policy_version,
+            "max_per_trade_risk_fraction": self.max_per_trade_risk_fraction,
+            "max_portfolio_heat_fraction": self.max_portfolio_heat_fraction,
+            "max_symbol_heat_fraction": self.max_symbol_heat_fraction,
+            "max_margin_allocation_fraction": self.max_margin_allocation_fraction,
+            "consecutive_loss_limit": self.consecutive_loss_limit,
+            "cooldown_duration_seconds": self.cooldown_duration_seconds,
+            "max_quote_staleness_seconds": self.max_quote_staleness_seconds,
+            "max_fx_staleness_seconds": self.max_fx_staleness_seconds,
+            "is_production_approved": self.is_production_approved,
+        }
+        payload = json.dumps(data, sort_keys=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     def validate(self) -> None:
         """Validates policy bounds and rejects unapproved research hypotheses."""
