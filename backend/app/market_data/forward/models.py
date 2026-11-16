@@ -42,6 +42,8 @@ class MicrostructureAnomalyType(str, Enum):
     CROSSED_QUOTE = "CROSSED_QUOTE"
     ZERO_SPREAD = "ZERO_SPREAD"
     SPREAD_SURGE = "SPREAD_SURGE"
+    SPREAD_ARITHMETIC_MISMATCH = "SPREAD_ARITHMETIC_MISMATCH"
+    OHLC_INVARIANT_VIOLATION = "OHLC_INVARIANT_VIOLATION"
     PRICE_SPIKE = "PRICE_SPIKE"
     STALE_QUOTE = "STALE_QUOTE"
     CLOCK_SKEW = "CLOCK_SKEW"
@@ -71,6 +73,7 @@ class ForwardQuote:
     provenance: DataProvenance = DataProvenance.LOCAL_SIMULATION
     execution_eligible: bool = True
     data_quality_status: str = "VALID"
+    stated_spread: Optional[float] = None
     audit_metadata: Optional[Dict[str, Any]] = None
 
     def __post_init__(self) -> None:

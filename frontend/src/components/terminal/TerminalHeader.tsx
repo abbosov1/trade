@@ -65,16 +65,28 @@ export function TerminalHeader({
 
       {/* Center: Live Quote & Bid/Ask */}
       <div className="flex items-center gap-4 tabular-nums">
-        {quote ? (
+        {feedHealth?.state === "DISCONNECTED" ? (
+          <div className="flex items-center gap-1.5 text-slate-400">
+            <Activity className="w-3 h-3 text-slate-500" />
+            <span className="text-[11px] font-medium text-slate-400">Live Bid/Ask Unavailable</span>
+            <span className="px-1.5 py-0.5 rounded bg-red-950/40 text-red-400 text-[9px] font-semibold border border-red-800/40">
+              FEED OFFLINE
+            </span>
+          </div>
+        ) : quote ? (
           <>
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 text-[10px]">BID</span>
+              <span className="text-slate-500 text-[10px]">
+                {provenance === "LOCAL_SIMULATION" ? "SIM BID" : provenance === "DISPLAY_ONLY" ? "DEMO BID" : "BID"}
+              </span>
               <span className="font-semibold text-tradeRed">
                 {formatPrice(quote.bid)}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500 text-[10px]">ASK</span>
+              <span className="text-slate-500 text-[10px]">
+                {provenance === "LOCAL_SIMULATION" ? "SIM ASK" : provenance === "DISPLAY_ONLY" ? "DEMO ASK" : "ASK"}
+              </span>
               <span className="font-semibold text-tradeGreen">
                 {formatPrice(quote.ask)}
               </span>

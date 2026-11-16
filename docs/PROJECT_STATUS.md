@@ -26,6 +26,7 @@
 | **Phase 8.1** | Execution Integrity, Slippage Validation & Accounting Acceptance | **COMPLETED & ACCEPTED** | Mathematical non-negative slippage proof, partial-fill risk accounting, PostgreSQL 18.4 concurrency, ledger balance/hash-chain separation, failure-injection rollback, chart port/fallback resolution. 895 backend tests (100% pass), 21 frontend tests, Next.js build clean. Report: `docs/PHASE_8_1_FINAL_ACCEPTANCE_REPORT.md`. Phase 9 AUTHORIZED. |
 | **Phase 9** | Forward Market Data Feed & Real-Time Microstructure Integration | **IMPLEMENTED (INCOMPLETE)** | Provider-independent ingestion architecture, dual timestamps, quote validation, crossed quote rejection, sequence deduplication, causal M1/M5 streaming resampler, incremental features (ATR, Parkinson, EMAs), feed health monitor, Phase 8 execution gate, outbox broadcasting, chart fallback isolation. 29 dedicated tests, 924 full backend regression tests (100% pass), 25 frontend tests, Next.js build clean. Genuine forward market validation not established due to offline container environment. Report: `docs/PHASE_9_IMPLEMENTATION_REPORT.md`. |
 | **Phase 9.1** | Local Runtime Connectivity & Forward-Data Provenance Gate Verification | **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)** | Resolved port 8000 conflict (`royal_tashkent_hotel_web` auto-start disabled via `restart: "no"`, project preserved intact), enforced service port architecture (3000/8000/8001), verified display-only candle fallback isolation and UI badge, verified disconnected feed status, verified authenticated WS tickets, enforced strict forward execution provenance gate (`LIVE_SOURCE` strictly required, `LOCAL_SIMULATION`/`HISTORICAL`/`DISPLAY_ONLY` rejected), separate simulation gate for local paper testing. 36 Phase 9/9.1 backend tests, 931 full regression tests (100% pass), 26 frontend Vitest tests, Next.js production build clean. Report: `docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`. |
+| **Phase 9.2** | XAU/USD Price Integrity, Quote/Candle Consistency & Market-Data Source Reconciliation | **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)** | Root cause diagnosis of local price discrepancies (offline container baseline vs live TradingView; dual uncoordinated fallback generators), spread arithmetic validation, OHLC invariants (`CandleValidator`), temporal progression verification, XAU/USD price scale sanity (USD/oz), synchronized quote/candle demonstration fallback ($last\_price == candle.close$), frontend display of `Live Bid/Ask Unavailable` and `FEED OFFLINE` during feed disconnects. 43 Phase 9/9.1/9.2 backend tests, 28 frontend Vitest tests, Next.js build clean. Report: `docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md`. |
 
 ---
 
@@ -899,4 +900,29 @@
 - **Next.js Production Build**: Compiled successfully (0 errors).
 - **Phase 9 Status**: **INCOMPLETE** — **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** (preserved institutional integrity).
 - **Phase 9.1 Status**: **COMPLETED & VERIFIED**.
+- **Phase 9.2 Status**: **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)**.
 - **Report**: Published at [`docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md).
+
+---
+
+## Phase 9.2: XAU/USD Price Integrity, Quote/Candle Consistency & Market-Data Source Reconciliation (COMPLETED & VERIFIED)
+
+### 1. Root Cause Diagnosis of Price Discrepancies
+- **Local vs TradingView Discrepancy**: The local environment runs in an isolated container with no active broker connection (`feedHealth.state = DISCONNECTED`). The $2,650 baseline is derived from the historical training dataset era (2024 Dukascopy spot gold), whereas TradingView's `FX_IDC` displays live spot gold from an active provider. Under zero-budget local constraints, external prices are not hardcoded.
+- **Internal Header vs Candle Discrepancy**: When the database was empty, `GET /api/v1/market/candles` generated a 150-step random walk ending at $2,633.94, while `GET /api/v1/market/quote` independently returned a static baseline around $2,650.00 (Bid 2649.88 / Ask 2650.12).
+- **Remediation**: `GET /api/v1/market/quote` and `GET /api/v1/market/forward/quote` now synchronize directly with the demonstration candle series when empty, ensuring $last\_price == candle.close$ ($2,633.94$). When the feed is disconnected, `TerminalHeader.tsx` suppresses simulated prices and displays `Live Bid/Ask Unavailable` and `FEED OFFLINE`.
+
+### 2. Quote and Candle Consistency Rules
+- **Spread Arithmetic**: Stated spread must strictly equal $Ask - Bid$ within $10^{-4}$. Mismatches trigger `SPREAD_ARITHMETIC_MISMATCH`.
+- **Quote Sanity**: Non-finite and non-positive quotes rejected; crossed quotes ($Bid > Ask$) fatally rejected; zero spreads flagged.
+- **Candle OHLC Invariants (`CandleValidator`)**: $High \ge \max(Open, Close, Low)$, $Low \le \min(Open, Close, High)$, $interval\_start < interval\_end$, Bid/Ask OHLC bounds.
+- **Temporal Progression**: Quotes arriving after candle close are recognized as causal forward market progression, not corruption.
+- **Provenance Quarantine**: Mismatched provenances (`DISPLAY_ONLY` vs `LIVE_SOURCE`) rejected from cross-comparison.
+
+### 3. Verification Metrics
+- **Phase 9.2 Dedicated Backend Tests**: 7 passed in 1.00s (100% pass rate).
+- **All Phase 9 Backend Tests**: 43 passed in 1.51s (100% pass rate).
+- **Frontend Test Suite (Vitest)**: 28 passed in 4.61s (100% pass rate).
+- **Next.js Production Build**: Compiled successfully in 4.3s (0 errors).
+- **Phase 9 Status**: **INCOMPLETE** — **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
+- **Report**: Published at [`docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md).

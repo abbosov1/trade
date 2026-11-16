@@ -168,4 +168,91 @@ describe("Phase 9 ForwardMarketHeader Provenance & Feed Health Badges", () => {
     );
     expect(screen.getByText("Fetching market quote...")).toBeInTheDocument();
   });
+
+  it("renders Live Bid/Ask Unavailable when feed is DISCONNECTED even if quote object is present", () => {
+    const disconnectedFeed: ForwardFeedHealth = {
+      state: "DISCONNECTED",
+      source_id: "mt5_bridge_primary",
+      feed_session_id: "session_123",
+      is_connected: false,
+      data_age_seconds: 999.0,
+      receipt_latency_ms: 0.0,
+      clock_skew_ms: 0.0,
+      current_sequence: 10,
+      sequence_gaps: 0,
+      reconnect_count: 1,
+      invalid_quote_count: 0,
+      dropped_duplicates_count: 0,
+      out_of_order_count: 0,
+      spread_status: "NORMAL",
+      surge_active: false,
+      spike_anomaly_active: false,
+      provenance: "LOCAL_SIMULATION",
+    };
+
+    render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={disconnectedFeed}
+        provenance="LOCAL_SIMULATION"
+      />
+    );
+
+    expect(screen.getByText("Live Bid/Ask Unavailable")).toBeInTheDocument();
+    expect(screen.getByText("FEED OFFLINE")).toBeInTheDocument();
+    expect(screen.queryByText("2,650.10")).not.toBeInTheDocument();
+  });
+
+  it("renders simulated and demo bid/ask labels when non-live feeds are connected", () => {
+    const connectedSimFeed: ForwardFeedHealth = {
+      state: "HEALTHY",
+      source_id: "sim_source",
+      feed_session_id: "session_sim_1",
+      is_connected: true,
+      data_age_seconds: 0.2,
+      receipt_latency_ms: 5.0,
+      clock_skew_ms: 0.0,
+      current_sequence: 20,
+      sequence_gaps: 0,
+      reconnect_count: 0,
+      invalid_quote_count: 0,
+      dropped_duplicates_count: 0,
+      out_of_order_count: 0,
+      spread_status: "NORMAL",
+      surge_active: false,
+      spike_anomaly_active: false,
+      provenance: "LOCAL_SIMULATION",
+    };
+
+    const { rerender } = render(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={connectedSimFeed}
+        provenance="LOCAL_SIMULATION"
+      />
+    );
+
+    expect(screen.getByText("SIM BID")).toBeInTheDocument();
+    expect(screen.getByText("SIM ASK")).toBeInTheDocument();
+
+    rerender(
+      <TerminalHeader
+        symbol="XAUUSD"
+        timeframe="M5"
+        onTimeframeChange={vi.fn()}
+        quote={mockQuote}
+        feedHealth={connectedSimFeed}
+        provenance="DISPLAY_ONLY"
+      />
+    );
+
+    expect(screen.getByText("DEMO BID")).toBeInTheDocument();
+    expect(screen.getByText("DEMO ASK")).toBeInTheDocument();
+  });
 });

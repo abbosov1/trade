@@ -119,6 +119,30 @@ async def get_latest_quote(
 ):
     """Fetch the latest available bid/ask quote, spread, and market session for Gold or supported assets."""
     spec = get_instrument_spec(symbol)
+    now_utc = datetime.now(timezone.utc)
+    session = determine_market_session(now_utc, spec.symbol)
+
+    # 1. First priority: Check streaming forward market data service
+    fwd_quote = forward_market_service.get_latest_quote()
+    feed_health = forward_market_service.get_feed_health()
+    if fwd_quote and feed_health.is_connected:
+        return QuoteResponse(
+            symbol=spec.symbol,
+            timestamp=fwd_quote.provider_timestamp,
+            bid=fwd_quote.bid,
+            ask=fwd_quote.ask,
+            spread=fwd_quote.spread,
+            last_price=fwd_quote.mid_price,
+            session=session,
+            provenance=fwd_quote.provenance.value,
+            execution_eligible=fwd_quote.execution_eligible,
+            feed_state=feed_health.state.value,
+            latency_ms=feed_health.receipt_latency_ms,
+            is_live=(fwd_quote.provenance == DataProvenance.LIVE_SOURCE),
+            is_available=True,
+        )
+
+    # 2. Second priority: Query latest persistent database candle
     stmt = (
         select(Candle)
         .where(Candle.symbol == spec.symbol)
@@ -128,17 +152,43 @@ async def get_latest_quote(
     result = await db.execute(stmt)
     latest_candle = result.scalar_one_or_none()
 
-    now_utc = datetime.now(timezone.utc)
-    session = determine_market_session(now_utc, spec.symbol)
-
     if latest_candle and latest_candle.bid and latest_candle.ask:
         bid = latest_candle.bid
         ask = latest_candle.ask
         spread = latest_candle.spread or round(ask - bid, spec.price_precision)
         last_price = latest_candle.close
         timestamp = latest_candle.timestamp
+        candle_prov = getattr(latest_candle, "provenance", "HISTORICAL") or "HISTORICAL"
+        return QuoteResponse(
+            symbol=spec.symbol,
+            timestamp=timestamp,
+            bid=bid,
+            ask=ask,
+            spread=spread,
+            last_price=last_price,
+            session=session,
+            provenance=candle_prov,
+            execution_eligible=False,
+            feed_state="HISTORICAL",
+            latency_ms=0.0,
+            is_live=False,
+            is_available=True,
+        )
+
+    # 3. Third priority: Empty-database fallback synchronized with demonstration candles
+    from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
+    adapter = MT5MockAdapter()
+    tf_minutes = 5
+    start = now_utc - timedelta(minutes=tf_minutes * 150)
+    df = adapter.get_historical_candles(symbol, "M5", start, now_utc, limit=150)
+    if not df.empty:
+        last_row = df.iloc[-1]
+        last_price = float(last_row["close"])
+        bid = float(last_row["bid"])
+        ask = float(last_row["ask"])
+        spread = float(last_row["spread"])
+        timestamp = last_row["timestamp"]
     else:
-        # Default fallback baseline quote matching instrument specifications
         last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
         spread = spec.typical_spread_usd
         bid = round(last_price - spread / 2, spec.price_precision)
@@ -152,7 +202,13 @@ async def get_latest_quote(
         ask=ask,
         spread=spread,
         last_price=last_price,
-        session=session
+        session=session,
+        provenance="DISPLAY_ONLY",
+        execution_eligible=False,
+        feed_state="DISCONNECTED",
+        latency_ms=0.0,
+        is_live=False,
+        is_available=False,
     )
 
 
@@ -266,13 +322,27 @@ async def get_forward_quote(
             data_quality_status=latest.data_quality_status,
         )
 
-    # If no forward quote has arrived yet, generate baseline with LOCAL_SIMULATION provenance
+    # If no forward quote has arrived yet, generate fallback synchronized with demonstration candles
     now = datetime.now(timezone.utc)
     spec = get_instrument_spec(symbol)
-    last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
-    spread = spec.typical_spread_usd
-    bid = round(last_price - spread / 2, spec.price_precision)
-    ask = round(last_price + spread / 2, spec.price_precision)
+    from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
+    adapter = MT5MockAdapter()
+    tf_minutes = 5
+    start = now - timedelta(minutes=tf_minutes * 150)
+    df = adapter.get_historical_candles(symbol, "M5", start, now, limit=150)
+    if not df.empty:
+        last_row = df.iloc[-1]
+        last_price = float(last_row["close"])
+        bid = float(last_row["bid"])
+        ask = float(last_row["ask"])
+        spread = float(last_row["spread"])
+        ts = last_row["timestamp"]
+    else:
+        last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
+        spread = spec.typical_spread_usd
+        bid = round(last_price - spread / 2, spec.price_precision)
+        ask = round(last_price + spread / 2, spec.price_precision)
+        ts = now
 
     return ForwardQuoteResponse(
         instrument=spec.symbol,
@@ -281,15 +351,15 @@ async def get_forward_quote(
         ask=ask,
         spread=spread,
         mid_price=last_price,
-        provider_timestamp=now,
-        receipt_timestamp=now,
+        provider_timestamp=ts,
+        receipt_timestamp=ts,
         provider_sequence=None,
-        source_id="initial_baseline",
-        source_type="SYNTHETIC_BASELINE",
-        feed_session_id="baseline_0",
-        provenance=DataProvenance.LOCAL_SIMULATION.value,
+        source_id="display_fallback",
+        source_type="DISPLAY_ONLY",
+        feed_session_id="none",
+        provenance=DataProvenance.DISPLAY_ONLY.value,
         execution_eligible=False,
-        data_quality_status="INITIAL_BASELINE",
+        data_quality_status="UNAVAILABLE",
     )
 
 

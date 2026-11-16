@@ -48,6 +48,8 @@ class QuoteResponse(BaseModel):
     execution_eligible: bool = False
     feed_state: str = "HEALTHY"
     latency_ms: float = 0.0
+    is_live: bool = False
+    is_available: bool = True
 
 
 class ForwardFeedHealthResponse(BaseModel):

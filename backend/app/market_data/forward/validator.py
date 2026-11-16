@@ -17,6 +17,7 @@ import uuid
 
 from backend.app.market_data.forward.models import (
     AnomalyRecord,
+    ForwardBar,
     ForwardQuote,
     MicrostructureAnomalyType,
 )
@@ -114,9 +115,36 @@ class QuoteValidator:
                     )
                 )
 
-        # 4. Non-Negative Spread
+        # 4. Non-Negative Spread & Spread Arithmetic Invariant
         if quote.spread < 0.0:
             rejections.append(f"Negative spread detected: {quote.spread}")
+        elif math.isfinite(quote.bid) and math.isfinite(quote.ask):
+            computed_spread = round(quote.ask - quote.bid, 4)
+            if quote.stated_spread is not None and abs(quote.stated_spread - computed_spread) > 1e-4:
+                rejections.append(
+                    f"Spread arithmetic mismatch: stated spread {quote.stated_spread} != Ask ({quote.ask}) - Bid ({quote.bid}) = {computed_spread}"
+                )
+                anomalies.append(
+                    AnomalyRecord(
+                        anomaly_id=f"anom_{uuid.uuid4().hex[:12]}",
+                        anomaly_type=MicrostructureAnomalyType.SPREAD_ARITHMETIC_MISMATCH,
+                        symbol=quote.normalized_symbol,
+                        detected_at=now,
+                        quote_provider_time=quote.provider_timestamp,
+                        bid=quote.bid,
+                        ask=quote.ask,
+                        spread=quote.stated_spread,
+                        details=f"Spread arithmetic mismatch: stated spread {quote.stated_spread} vs computed {computed_spread}",
+                        action_taken="REJECTED",
+                    )
+                )
+
+        # 4b. Spot Gold Price Scale Sanity (USD/oz)
+        if quote.normalized_symbol.upper() == "XAUUSD" and math.isfinite(quote.bid):
+            if quote.bid < 100.0 or quote.bid > 20000.0:
+                rejections.append(
+                    f"XAUUSD spot price {quote.bid} out of physical bounds [100.0, 20000.0] USD/oz"
+                )
 
         # 5. Timezone-Aware UTC Timestamp Checks
         if quote.provider_timestamp.tzinfo is None:
@@ -231,3 +259,139 @@ class QuoteValidator:
 
         is_valid = len(rejections) == 0
         return ValidationResult(is_valid=is_valid, rejection_reasons=rejections, anomalies=anomalies)
+
+
+class CandleValidator:
+    """
+    Deterministic validator for streaming and historical market bars.
+    Enforces non-negotiable OHLC invariants, timeframe boundary validity,
+    Bid/Ask series coherence, and provenance retention.
+    """
+
+    @staticmethod
+    def validate_bar(bar: ForwardBar) -> ValidationResult:
+        rejections: List[str] = []
+        anomalies: List[AnomalyRecord] = []
+        now = datetime.now(timezone.utc)
+
+        # 1. Finite positive OHLC
+        for name, val in [("open", bar.open), ("high", bar.high), ("low", bar.low), ("close", bar.close)]:
+            if not math.isfinite(val) or val <= 0.0:
+                rejections.append(f"Invalid non-positive or non-finite {name}: {val}")
+
+        # 2. Basic OHLC Invariant: High >= max(Open, Close, Low) and Low <= min(Open, Close, High)
+        if math.isfinite(bar.open) and math.isfinite(bar.high) and math.isfinite(bar.low) and math.isfinite(bar.close):
+            expected_max = max(bar.open, bar.close, bar.low)
+            expected_min = min(bar.open, bar.close, bar.high)
+            bid_ref = bar.bid_close if bar.bid_close is not None else bar.close
+            ask_ref = bar.ask_close if bar.ask_close is not None else bar.close
+            spread_ref = round(ask_ref - bid_ref, 4)
+
+            if bar.high < expected_max - 1e-6:
+                rejections.append(f"High ({bar.high}) is lower than max(Open, Close, Low) ({expected_max})")
+                anomalies.append(
+                    AnomalyRecord(
+                        anomaly_id=f"anom_{uuid.uuid4().hex[:12]}",
+                        anomaly_type=MicrostructureAnomalyType.OHLC_INVARIANT_VIOLATION,
+                        symbol=bar.symbol,
+                        detected_at=now,
+                        quote_provider_time=bar.last_observation_timestamp,
+                        bid=bid_ref,
+                        ask=ask_ref,
+                        spread=spread_ref,
+                        details=f"Bar high {bar.high} violated maximum boundary {expected_max}",
+                        action_taken="REJECTED",
+                    )
+                )
+            if bar.low > expected_min + 1e-6:
+                rejections.append(f"Low ({bar.low}) is higher than min(Open, Close, High) ({expected_min})")
+                anomalies.append(
+                    AnomalyRecord(
+                        anomaly_id=f"anom_{uuid.uuid4().hex[:12]}",
+                        anomaly_type=MicrostructureAnomalyType.OHLC_INVARIANT_VIOLATION,
+                        symbol=bar.symbol,
+                        detected_at=now,
+                        quote_provider_time=bar.last_observation_timestamp,
+                        bid=bid_ref,
+                        ask=ask_ref,
+                        spread=spread_ref,
+                        details=f"Bar low {bar.low} violated minimum boundary {expected_min}",
+                        action_taken="REJECTED",
+                    )
+                )
+
+        # 3. Interval boundary order: interval_start < interval_end
+        if bar.interval_start >= bar.interval_end:
+            rejections.append(
+                f"Invalid bar interval: start {bar.interval_start} >= end {bar.interval_end}"
+            )
+
+        # 4. Bid / Ask OHLC Bounds (if tracked)
+        if bar.bid_open is not None and bar.bid_high is not None and bar.bid_low is not None and bar.bid_close is not None:
+            bid_max = max(bar.bid_open, bar.bid_close, bar.bid_low)
+            bid_min = min(bar.bid_open, bar.bid_close, bar.bid_high)
+            if bar.bid_high < bid_max - 1e-6:
+                rejections.append(f"Bid High ({bar.bid_high}) is lower than max(Bid Open, Close, Low) ({bid_max})")
+            if bar.bid_low > bid_min + 1e-6:
+                rejections.append(f"Bid Low ({bar.bid_low}) is higher than min(Bid Open, Close, High) ({bid_min})")
+
+        if bar.ask_open is not None and bar.ask_high is not None and bar.ask_low is not None and bar.ask_close is not None:
+            ask_max = max(bar.ask_open, bar.ask_close, bar.ask_low)
+            ask_min = min(bar.ask_open, bar.ask_close, bar.ask_high)
+            if bar.ask_high < ask_max - 1e-6:
+                rejections.append(f"Ask High ({bar.ask_high}) is lower than max(Ask Open, Close, Low) ({ask_max})")
+            if bar.ask_low > ask_min + 1e-6:
+                rejections.append(f"Ask Low ({bar.ask_low}) is higher than min(Ask Open, Close, High) ({ask_min})")
+
+        # 5. Non-crossed Bid/Ask Close
+        if bar.bid_close is not None and bar.ask_close is not None:
+            if bar.bid_close > bar.ask_close:
+                rejections.append(f"Crossed bar close: Bid Close ({bar.bid_close}) > Ask Close ({bar.ask_close})")
+
+        # 6. Spot Gold price scale sanity (USD/oz)
+        if bar.symbol.upper() == "XAUUSD" and math.isfinite(bar.close):
+            if bar.close < 100.0 or bar.close > 20000.0:
+                rejections.append(f"XAUUSD bar close {bar.close} out of physical bounds [100.0, 20000.0] USD/oz")
+
+        return ValidationResult(is_valid=len(rejections) == 0, rejection_reasons=rejections, anomalies=anomalies)
+
+
+def validate_quote_candle_consistency(quote: ForwardQuote, bar: ForwardBar) -> ValidationResult:
+    """
+    Validates temporal and logical consistency between a quote and a candle.
+    For genuine quotes and candles derived from the same verified source:
+    - Quotes within [interval_start, interval_end) must be bounded by finalized extremes.
+    - A quote arriving after interval_end is causal forward market progression, not corruption.
+    - Quotes and candles with mismatched provenance are rejected from cross-comparison.
+    """
+    rejections: List[str] = []
+    anomalies: List[AnomalyRecord] = []
+
+    # 1. Symbol matching
+    if quote.normalized_symbol.upper() != bar.symbol.upper():
+        rejections.append(f"Symbol mismatch: quote '{quote.normalized_symbol}' != bar '{bar.symbol}'")
+        return ValidationResult(is_valid=False, rejection_reasons=rejections, anomalies=anomalies)
+
+    # 2. Strict Provenance Alignment: do not compare unrelated source provenances
+    if quote.provenance != bar.provenance:
+        rejections.append(
+            f"Provenance mismatch: quote is '{quote.provenance.value}' but bar is '{bar.provenance.value}'. "
+            "Cross-provenance consistency comparison forbidden."
+        )
+        return ValidationResult(is_valid=False, rejection_reasons=rejections, anomalies=anomalies)
+
+    # 3. Temporal Relationship Validation
+    if quote.provider_timestamp < bar.interval_start:
+        rejections.append(
+            f"Quote provider timestamp ({quote.provider_timestamp}) strictly precedes bar interval start ({bar.interval_start})"
+        )
+
+    # 4. Intrabar Quote Extreme Bounds Verification
+    if bar.interval_start <= quote.provider_timestamp < bar.interval_end and bar.is_finalized:
+        # Quote fell inside the bar interval; its price must not exceed finalized bar bounds (within 0.01 tolerance)
+        if quote.mid_price > bar.high + 0.01 or quote.mid_price < bar.low - 0.01:
+            rejections.append(
+                f"Quote mid price {quote.mid_price:.2f} outside finalized bar range [{bar.low:.2f}, {bar.high:.2f}]"
+            )
+
+    return ValidationResult(is_valid=len(rejections) == 0, rejection_reasons=rejections, anomalies=anomalies)
