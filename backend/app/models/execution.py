@@ -96,6 +96,10 @@ class Order(Base, TimestampMixin):
         Numeric(18, 5, asdecimal=False),
         nullable=True
     )
+    spec_fingerprint: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True
+    )
     submitted_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         nullable=True
@@ -245,6 +249,10 @@ class Position(Base, TimestampMixin):
     total_committed_risk: Mapped[float] = mapped_column(
         Numeric(18, 4, asdecimal=False),
         nullable=False
+    )
+    spec_fingerprint: Mapped[Optional[str]] = mapped_column(
+        String(64),
+        nullable=True
     )
     status: Mapped[str] = mapped_column(
         String(30),

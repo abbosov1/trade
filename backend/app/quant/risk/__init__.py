@@ -52,6 +52,8 @@ from backend.app.quant.risk.derisking_engine import (
     SimulatedDeriskingEngine,
     DeriskOrderPlan,
     calculate_derisk_order_volume,
+    plan_chunked_derisking_volumes,
+    handle_ambiguous_derisking_acknowledgement,
     DeriskingError,
 )
 
@@ -88,5 +90,7 @@ __all__ = [
     "SimulatedDeriskingEngine",
     "DeriskOrderPlan",
     "calculate_derisk_order_volume",
+    "plan_chunked_derisking_volumes",
+    "handle_ambiguous_derisking_acknowledgement",
     "DeriskingError",
 ]
