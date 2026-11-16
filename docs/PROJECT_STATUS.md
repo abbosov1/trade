@@ -926,3 +926,31 @@
 - **Next.js Production Build**: Compiled successfully in 4.3s (0 errors).
 - **Phase 9 Status**: **INCOMPLETE** — **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
 - **Report**: Published at [`docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md).
+
+---
+
+## Phase 9.3: Genuine XAU/USD Data Provider Discovery & Read-Only Connection Feasibility (COMPLETED & VERIFIED)
+
+### 1. Host Environment & Ingestion State Findings
+- **Host System**: Ubuntu 24.04.4 LTS (Noble Numbat), kernel 6.17.0-35-generic x86_64, bare-metal physical workstation.
+- **MetaTrader 5 Status**: MT5 is NOT installed on the Linux host (`which mt5` empty; no Wine prefix exists). The official MetaTrader5 Python package is Windows-only.
+- **Port 8001 MT5 Bridge**: Checked on `127.0.0.1:8001` and local subnet (`192.168.0.0/24`); port is closed/unreachable. No external Windows bridge currently running.
+- **Broker Credentials**: Zero broker credentials configured in the environment (`.env` does not exist).
+- **Ingestion State**: Verified zero incoming live market ticks. The backend accurately reports `feedHealth.state = "DISCONNECTED"`, `is_connected = false`, `provenance = "LOCAL_SIMULATION"`.
+- **Frontend Safeguard**: `TerminalHeader.tsx` displays `Live Bid/Ask Unavailable` and `FEED OFFLINE`, preserving complete truth-in-advertising.
+
+### 2. Provider Discovery & Zero-Budget Feasibility Matrix
+- **Option A (Recommended - MT5 Demo via Windows Bridge)**: 100% free broker demo account (MetaQuotes, IC Markets, Exness). Bridge server code in `windows_mt5_bridge/main.py` is implemented and verified read-only (zero trading functions). Connector in `backend/app/market_data/forward/base_connector.py` enforces `ReadOnlySecurityError` on any order method. Feasible once user launches the bridge on an adjacent Windows machine or VM.
+- **Option B (Native Linux Alternative - OANDA v20 Practice API)**: 100% free OANDA developer practice account streaming `XAU_USD`. Runs natively on Linux via HTTP streaming without Windows/Wine dependencies. Feasible once user provides free practice credentials in `.env`.
+- **Infeasible Commercial Web APIs**: Twelve Data (8 calls/min limit, paid for streaming metals), Finnhub/Alpaca (no spot metals), Alpha Vantage (25 calls/day), Polygon (15-min quote delay on free tier). Enterprise plans ($79–$200/mo) violate the zero-budget mandate.
+- **Infeasible Dukascopy Public S3**: Hourly batch `.bi5` files have 15–60 min publication lag; cannot serve as a live sub-second streaming feed.
+
+### 3. Verification Metrics & Preserved Invariants
+- **Phase 9 Backend Tests**: 43 passed in 1.48s (100% pass rate).
+- **Full Backend Regression Suite**: 938 passed in 258.05s (100% pass rate).
+- **Frontend Test Suite (Vitest)**: 28 passed in 4.50s (100% pass rate).
+- **Next.js Production Build**: Compiled successfully in 4.2s (0 errors).
+- **Safety Boundaries**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`, zero broker submissions.
+- **Phase 4 Data Protection**: Zero access to holdout or raw 2026 data.
+- **Phase 9 Status**: **INCOMPLETE** — **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
+- **Report**: Published at [`docs/PHASE_9_3_PROVIDER_DISCOVERY_AND_FEASIBILITY_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_3_PROVIDER_DISCOVERY_AND_FEASIBILITY_REPORT.md).
