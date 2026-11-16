@@ -33,6 +33,17 @@ class Trade(Base, TimestampMixin):
         nullable=False,
         index=True
     )
+    account_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True
+    )
+    portfolio_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        nullable=True,
+        index=True
+    )
     symbol: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
     side: Mapped[str] = mapped_column(String(10), nullable=False)  # 'BUY', 'SELL'
     quantity_lots: Mapped[float] = mapped_column(Float, nullable=False)

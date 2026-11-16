@@ -6,6 +6,25 @@ from backend.app.models.trade import Trade
 from backend.app.models.model_registry import ModelRegistry
 from backend.app.models.risk_event import RiskEvent
 from backend.app.models.drawing import UserDrawing
+from backend.app.models.account import Account, Portfolio
+from backend.app.models.ledger import (
+    AccountLedgerHead,
+    AccountLedgerEvent,
+    AccountCashFlow,
+)
+from backend.app.models.risk_state import (
+    AccountPositionHead,
+    AccountSnapshot,
+    PlatformRiskState,
+    ActiveRiskTrigger,
+)
+from backend.app.models.execution import (
+    Order,
+    RiskReservation,
+    Position,
+    Fill,
+    TradeSettlement,
+)
 
 __all__ = [
     "Base",
@@ -15,5 +34,19 @@ __all__ = [
     "Trade",
     "ModelRegistry",
     "RiskEvent",
-    "UserDrawing"
+    "UserDrawing",
+    "Account",
+    "Portfolio",
+    "AccountLedgerHead",
+    "AccountLedgerEvent",
+    "AccountCashFlow",
+    "AccountPositionHead",
+    "AccountSnapshot",
+    "PlatformRiskState",
+    "ActiveRiskTrigger",
+    "Order",
+    "RiskReservation",
+    "Position",
+    "Fill",
+    "TradeSettlement",
 ]

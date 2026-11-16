@@ -1,0 +1,101 @@
+"""
+Phase 5 Milestone 4: Risk Parameter Governance & Policy Configuration.
+Enforces strict separation between Confirmed Requirements, Unapproved Research
+Hypotheses, and Broker-Specific Values.
+Fails closed on unapproved or missing configurations.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Dict, Optional
+
+
+class ParameterGovernanceClass(str, Enum):
+    """Parameter governance taxonomy."""
+    CONFIRMED_REQUIREMENT = "CONFIRMED_REQUIREMENT"
+    UNAPPROVED_RESEARCH_HYPOTHESIS = "UNAPPROVED_RESEARCH_HYPOTHESIS"
+    BROKER_SPECIFIC_VALUE = "BROKER_SPECIFIC_VALUE"
+
+
+class RiskPolicyConfigError(Exception):
+    """Raised when risk policy configuration fails validation or uses unapproved hypotheses."""
+    pass
+
+
+@dataclass(frozen=True)
+class RiskPolicyConfig:
+    """
+    Authoritative risk policy configuration.
+    All defaults adhere strictly to Confirmed Architectural Requirements.
+    """
+    # 1. Confirmed Architectural Requirements
+    max_per_trade_risk_fraction: float = 0.0100      # 1.0% per-trade risk ceiling
+    max_portfolio_heat_fraction: float = 0.0400      # 4.0% total portfolio heat ceiling
+    max_symbol_heat_fraction: float = 0.0300         # 3.0% XAU/USD concentration heat ceiling
+    max_portfolio_gross_units: float = 500.0000      # 500.0 oz gross underlying exposure ceiling
+    max_portfolio_net_units: float = 300.0000        # 300.0 oz net directional exposure ceiling
+    max_concurrent_positions: int = 2                # Maximum 2 concurrent positions (Hedging)
+    max_margin_allocation_fraction: float = 0.5000   # 50.0% max equity allocation to margin
+
+    # Drawdown Tiers
+    drawdown_tier_1_threshold: float = 0.0400        # 4.0% drawdown -> 0.50x risk multiplier
+    drawdown_tier_2_threshold: float = 0.0600        # 6.0% drawdown -> 0.25x risk multiplier
+    drawdown_tier_3_halt_threshold: float = 0.0800   # 8.0% drawdown -> Latched Halt (0.00x)
+
+    # Loss Streak & Cooldown
+    consecutive_loss_limit: int = 3                  # 3 consecutive losses -> Cooldown
+    cooldown_duration_seconds: float = 21600.0       # 6 hours cooldown
+    probationary_risk_multiplier: float = 0.5000     # 0.50x risk budget during probation
+    probation_required_clean_bars: int = 3           # 3 clean closed M15 bars
+    probation_required_winning_trades: int = 2       # 2 consecutive winning trades
+
+    # Valuation & Feed Staleness
+    max_quote_staleness_seconds: float = 5.0         # 5.0 seconds maximum quote age
+    max_fx_staleness_seconds: float = 60.0           # 60.0 seconds maximum FX age
+
+    # 2. Unapproved Research Hypotheses (Must be explicitly approved; fail closed if active in prod)
+    enable_adaptive_intraday_volatility: bool = False
+    enable_cross_pair_correlation_offset: bool = False
+    enable_dynamic_spread_prediction: bool = False
+
+    # Policy Identification & Governance
+    policy_name: str = "CONFIRMED_INSTITUTIONAL_XAUUSD_V1"
+    is_production_approved: bool = True
+
+    def validate(self) -> None:
+        """Validates policy bounds and rejects unapproved research hypotheses."""
+        if not self.is_production_approved:
+            raise RiskPolicyConfigError(
+                f"Risk policy '{self.policy_name}' is not marked as production-approved."
+            )
+
+        # Fail closed if unapproved research hypotheses are activated
+        if self.enable_adaptive_intraday_volatility:
+            raise RiskPolicyConfigError(
+                "Unapproved research hypothesis active: 'enable_adaptive_intraday_volatility'. "
+                "Must remain disabled in Phase 5 Milestone 4."
+            )
+        if self.enable_cross_pair_correlation_offset:
+            raise RiskPolicyConfigError(
+                "Unapproved research hypothesis active: 'enable_cross_pair_correlation_offset'. "
+                "Cross-pair risk offsetting is prohibited."
+            )
+        if self.enable_dynamic_spread_prediction:
+            raise RiskPolicyConfigError(
+                "Unapproved research hypothesis active: 'enable_dynamic_spread_prediction'. "
+                "Spread must be observed directly from executable quotes."
+            )
+
+        # Range checks
+        if not (0.001 <= self.max_per_trade_risk_fraction <= 0.05):
+            raise RiskPolicyConfigError(
+                f"Invalid max_per_trade_risk_fraction: {self.max_per_trade_risk_fraction}"
+            )
+        if not (self.max_per_trade_risk_fraction <= self.max_symbol_heat_fraction <= self.max_portfolio_heat_fraction):
+            raise RiskPolicyConfigError("Heat ceilings must satisfy: per_trade <= symbol_heat <= portfolio_heat")
+        if not (0.0 < self.drawdown_tier_1_threshold < self.drawdown_tier_2_threshold < self.drawdown_tier_3_halt_threshold <= 0.20):
+            raise RiskPolicyConfigError("Drawdown thresholds must be strictly ascending: Tier1 < Tier2 < Tier3")
+        if self.max_concurrent_positions < 1:
+            raise RiskPolicyConfigError("max_concurrent_positions must be at least 1")

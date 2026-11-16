@@ -24,6 +24,17 @@ class RiskEvent(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True
     )
+    account_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        ForeignKey("accounts.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True
+    )
+    portfolio_id: Mapped[Optional[str]] = mapped_column(
+        String(36),
+        nullable=True,
+        index=True
+    )
     event_type: Mapped[str] = mapped_column(
         String(50),
         index=True,
