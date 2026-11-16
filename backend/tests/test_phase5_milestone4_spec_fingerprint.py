@@ -102,6 +102,62 @@ def test_fingerprint_sensitivity_across_parameters(base_spec):
     spec_server = BrokerInstrumentSpecification.from_dict(d_server)
     assert spec_server.fingerprint != original_fp
 
+    # 7. Change specification version
+    d_ver = base_spec.to_dict()
+    d_ver["specification_version"] = "2.0"
+    spec_ver = BrokerInstrumentSpecification.from_dict(d_ver)
+    assert spec_ver.fingerprint != original_fp
+
+    # 8. Change effective_from timestamp
+    d_eff = base_spec.to_dict()
+    d_eff["effective_from"] = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc).isoformat()
+    spec_eff = BrokerInstrumentSpecification.from_dict(d_eff)
+    assert spec_eff.fingerprint != original_fp
+
+    # 9. Change retrieval timestamp
+    d_ret = base_spec.to_dict()
+    d_ret["retrieval_timestamp"] = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc).isoformat()
+    spec_ret = BrokerInstrumentSpecification.from_dict(d_ret)
+    assert spec_ret.fingerprint != original_fp
+
+    # 10. Change provenance
+    d_prov = base_spec.to_dict()
+    d_prov["provenance"] = "MT5_AUDITED_BRIDGE"
+    spec_prov = BrokerInstrumentSpecification.from_dict(d_prov)
+    assert spec_prov.fingerprint != original_fp
+
+
+def test_fingerprint_sensitivity_specification_version(base_spec):
+    """Verify modifying specification_version alters canonical fingerprint."""
+    d = base_spec.to_dict()
+    d["specification_version"] = "1.1"
+    spec_modified = BrokerInstrumentSpecification.from_dict(d)
+    assert spec_modified.fingerprint != base_spec.fingerprint
+
+
+def test_fingerprint_sensitivity_effective_from(base_spec):
+    """Verify modifying effective_from timestamp alters canonical fingerprint."""
+    d = base_spec.to_dict()
+    d["effective_from"] = datetime(2026, 1, 15, tzinfo=timezone.utc).isoformat()
+    spec_modified = BrokerInstrumentSpecification.from_dict(d)
+    assert spec_modified.fingerprint != base_spec.fingerprint
+
+
+def test_fingerprint_sensitivity_retrieval_timestamp(base_spec):
+    """Verify modifying retrieval_timestamp alters canonical fingerprint."""
+    d = base_spec.to_dict()
+    d["retrieval_timestamp"] = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc).isoformat()
+    spec_modified = BrokerInstrumentSpecification.from_dict(d)
+    assert spec_modified.fingerprint != base_spec.fingerprint
+
+
+def test_fingerprint_sensitivity_provenance(base_spec):
+    """Verify modifying provenance source identifier alters canonical fingerprint."""
+    d = base_spec.to_dict()
+    d["provenance"] = "MANUAL_BROKER_OVERRIDE"
+    spec_modified = BrokerInstrumentSpecification.from_dict(d)
+    assert spec_modified.fingerprint != base_spec.fingerprint
+
 
 def test_fingerprint_mismatch_fails_closed_in_risk_gate(base_spec):
     """Verify that risk engine rejects pre-trade evaluation if expected fingerprint differs."""

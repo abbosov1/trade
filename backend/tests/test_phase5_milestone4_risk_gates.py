@@ -274,12 +274,15 @@ async def test_drawdown_throttling_tiers(
 
 @pytest.mark.asyncio
 async def test_volatility_regime_multipliers():
-    """Verify volatility multipliers: ELEVATED (0.75x), HIGH (0.50x), EXTREME (0.00x circuit breaker)."""
+    """Verify volatility multipliers: LOW (1.00), NORMAL (1.00), ELEVATED (0.75x), HIGH (0.50x), EXTREME (0.00x), and fail-closed on invalid/unknown."""
     assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("LOW") == 1.00
     assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("NORMAL") == 1.00
     assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("ELEVATED") == 0.75
     assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("HIGH") == 0.50
     assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("EXTREME") == 0.00
+    assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("UNKNOWN") == 0.00
+    assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("") == 0.00
+    assert MultiDimensionalRiskEngine.calculate_volatility_multiplier("INVALID_REGIME") == 0.00
 
 
 @pytest.mark.asyncio

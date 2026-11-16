@@ -60,10 +60,12 @@ class BrokerInstrumentSpecification:
     account_environment: str = "paper"  # Environment: 'paper', 'backtest', 'live'
     margin_basis: str = "NOTIONAL_PERCENTAGE"  # Margin calculation basis
     effective_from: Optional[datetime] = None
+    specification_version: str = "1.0"  # Monotonic specification schema/version
+    provenance: Optional[str] = "BROKER_SPEC_API"  # Audit provenance source identifier
 
     def compute_specification_fingerprint(self) -> str:
         """
-        Computes canonical SHA-256 fingerprint encompassing the 18 key instrument parameters.
+        Computes canonical SHA-256 fingerprint encompassing all economically relevant instrument parameters.
         Guarantees zero silent configuration drift across sizing, barriers, and execution.
         """
         import hashlib
@@ -91,6 +93,10 @@ class BrokerInstrumentSpecification:
             "stops_level": int(self.stops_level),
             "trade_mode": int(self.trade_mode),
             "margin_basis": str(self.margin_basis),
+            "specification_version": str(self.specification_version or "1.0"),
+            "effective_from": self.effective_from.isoformat() if self.effective_from else "",
+            "retrieval_timestamp": self.retrieval_timestamp.isoformat() if self.retrieval_timestamp else "",
+            "provenance": str(self.provenance or ""),
         }
         canonical_str = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical_str.encode("utf-8")).hexdigest()
@@ -175,6 +181,9 @@ class BrokerInstrumentSpecification:
             "underlying_unit": self.underlying_unit,
             "account_environment": self.account_environment,
             "margin_basis": self.margin_basis,
+            "effective_from": self.effective_from.isoformat() if self.effective_from else None,
+            "specification_version": self.specification_version,
+            "provenance": self.provenance,
             "fingerprint": self.fingerprint
         }
 
@@ -186,6 +195,12 @@ class BrokerInstrumentSpecification:
             ts = datetime.fromisoformat(raw_ts)
         else:
             ts = raw_ts
+
+        raw_eff = data.get("effective_from")
+        if raw_eff:
+            eff = datetime.fromisoformat(raw_eff) if isinstance(raw_eff, str) else raw_eff
+        else:
+            eff = None
 
         return cls(
             symbol=data["symbol"],
@@ -214,5 +229,8 @@ class BrokerInstrumentSpecification:
             volume_step_lattice=data.get("volume_step_lattice"),
             underlying_unit=data.get("underlying_unit", "oz"),
             account_environment=data.get("account_environment", "paper"),
-            margin_basis=data.get("margin_basis", "NOTIONAL_PERCENTAGE")
+            margin_basis=data.get("margin_basis", "NOTIONAL_PERCENTAGE"),
+            effective_from=eff,
+            specification_version=data.get("specification_version", "1.0"),
+            provenance=data.get("provenance", "BROKER_SPEC_API"),
         )

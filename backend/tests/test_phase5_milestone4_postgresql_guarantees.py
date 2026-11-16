@@ -101,15 +101,56 @@ async def test_postgresql_ledger_immutability_triggers(pg_session: AsyncSession)
     assert "CRITICAL INTEGRITY VIOLATION" in str(exc_delete.value)
     await pg_session.rollback()
 
-    # 3. Attempt raw TRUNCATE on account_ledger_events -> must fail via PostgreSQL trigger or FK protection
+    # 3. Attempt raw TRUNCATE on account_ledger_events with CASCADE -> must fail via PostgreSQL trigger
     with pytest.raises(DBAPIError) as exc_trunc:
-        await pg_session.execute(text("TRUNCATE TABLE account_ledger_events"))
+        await pg_session.execute(text("TRUNCATE TABLE account_ledger_events CASCADE"))
         await pg_session.commit()
-    assert (
-        "CRITICAL INTEGRITY VIOLATION" in str(exc_trunc.value)
-        or "cannot truncate a table referenced in a foreign key constraint" in str(exc_trunc.value)
-    )
+    assert "CRITICAL INTEGRITY VIOLATION" in str(exc_trunc.value)
     await pg_session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_postgresql_isolated_truncate_trigger_without_foreign_keys(pg_session: AsyncSession):
+    """
+    Verify PostgreSQL TRUNCATE protection independently on an isolated table
+    without any foreign keys, proving the trigger alone strictly prevents TRUNCATE.
+    """
+    tbl_name = f"isolated_immut_{os.urandom(4).hex()}"
+    trg_name = f"trg_{tbl_name}"
+
+    try:
+        # Create standalone isolated table with zero foreign keys
+        await pg_session.execute(text(f"""
+            CREATE TABLE {tbl_name} (
+                id serial PRIMARY KEY,
+                signed_amount numeric(18, 4) NOT NULL
+            );
+        """))
+
+        # Attach immutability trigger
+        await pg_session.execute(text(f"""
+            CREATE TRIGGER {trg_name}
+            BEFORE UPDATE OR DELETE OR TRUNCATE ON {tbl_name}
+            FOR EACH STATEMENT EXECUTE FUNCTION trg_protect_account_ledger_immutability();
+        """))
+
+        # Insert test row
+        await pg_session.execute(text(f"INSERT INTO {tbl_name} (signed_amount) VALUES (100.0);"))
+        await pg_session.commit()
+
+        # Attempt raw TRUNCATE on isolated table with ZERO foreign keys
+        with pytest.raises(DBAPIError) as exc_isolated_trunc:
+            await pg_session.execute(text(f"TRUNCATE TABLE {tbl_name}"))
+            await pg_session.commit()
+
+        # Must fail directly from the trigger, completely independent of foreign keys
+        assert "CRITICAL INTEGRITY VIOLATION" in str(exc_isolated_trunc.value)
+        await pg_session.rollback()
+
+    finally:
+        await pg_session.rollback()
+        await pg_session.execute(text(f"DROP TABLE IF EXISTS {tbl_name} CASCADE;"))
+        await pg_session.commit()
 
 
 @pytest.mark.asyncio
