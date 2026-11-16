@@ -34,6 +34,10 @@ export interface QuoteData {
   spread: number;
   last_price: number;
   session: string;
+  provenance?: DataProvenance | string;
+  feed_state?: string;
+  is_live?: boolean;
+  is_available?: boolean;
 }
 
 export type DecisionStatus = "APPROVED" | "WAIT" | "REJECTED";

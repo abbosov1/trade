@@ -237,3 +237,18 @@
 - [x] Implementation report published at `docs/PHASE_9_1_LOCAL_CONNECTIVITY_AND_PROVENANCE_REPORT.md`.
 - [x] Governance status: Phase 9 remains **INCOMPLETE** and **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** until live forward market connectivity is genuinely established.
 
+---
+
+### Phase 9.2: XAU/USD Price Integrity, Quote/Candle Consistency & Market-Data Source Reconciliation (COMPLETED & VERIFIED)
+- [x] Trace and identify every price generation path across backend REST endpoints, WebSocket feeds, and frontend UI components.
+- [x] Diagnose root cause of price discrepancies: external TradingView FX_IDC difference caused by isolated offline container baseline vs live broker; internal header vs candle difference caused by two uncoordinated fallback generators (random walk ending at $2,633.94 vs static $2,650.00).
+- [x] Enforce spread arithmetic validation rule ($Spread = Ask - Bid$) in `QuoteValidator` and flag mismatches with `SPREAD_ARITHMETIC_MISMATCH`.
+- [x] Enforce candle OHLC invariants ($High \ge \max(O, C, L)$, $Low \le \min(O, C, H)$, $interval\_start < interval\_end$) in `CandleValidator`.
+- [x] Implement `validate_quote_candle_consistency` ensuring temporal progression after candle close is recognized as valid market evolution rather than data corruption.
+- [x] Verify XAU/USD physical price scale (USD per troy ounce), contract sizing (100 oz/lot), and eliminate cents-vs-dollars confusion.
+- [x] Synchronize empty-database quote fallback with demonstration candles: `last_price` equals candle close ($2,633.94$) and Bid/Ask match candle extremes, eliminating the internal discrepancy.
+- [x] Enforce single source of truth for display: when feed is disconnected, `TerminalHeader` renders `Live Bid/Ask Unavailable` and `FEED OFFLINE`, never masquerading simulated quotes as live market prices.
+- [x] Execute test suites: 7 dedicated Phase 9.2 tests passed, 43 total Phase 9 tests passed, 398 focused regression tests passed, 28 frontend Vitest tests passed, Next.js 15 production build verified clean.
+- [x] Implementation report published at `docs/PHASE_9_2_PRICE_INTEGRITY_REPORT.md`.
+- [x] Governance status: Phase 9 remains **INCOMPLETE** and **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
+

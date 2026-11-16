@@ -111,7 +111,16 @@ export default function TerminalPage() {
     }
   };
 
-  const currentPrice = quote?.last_price || 2650.0;
+  // Determine authoritative display price and provenance without inventing disconnected quotes
+  const latestCandleClose = candles.length > 0 ? candles[candles.length - 1].close : undefined;
+  const isFeedOffline = forwardHealth?.state === "DISCONNECTED";
+  const currentPrice = (!isFeedOffline && quote?.is_live && quote?.last_price)
+    ? quote.last_price
+    : (latestCandleClose ?? quote?.last_price ?? 2650.0);
+
+  const displayProvenance = candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY")
+    ? "DISPLAY_ONLY"
+    : (forwardHealth?.provenance || "LOCAL_SIMULATION");
 
   return (
     <div className="min-h-screen bg-background text-slate-200 flex flex-col font-sans">
@@ -124,7 +133,7 @@ export default function TerminalPage() {
         isLoadingQuote={isLoadingQuote}
         wsStatus={wsStatus}
         feedHealth={forwardHealth}
-        provenance={forwardHealth?.provenance || "LOCAL_SIMULATION"}
+        provenance={displayProvenance}
       />
 
       {/* Main Grid Content */}
