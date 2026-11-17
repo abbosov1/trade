@@ -111,18 +111,16 @@ export default function TerminalPage() {
     }
   };
 
-  // Determine authoritative display price and provenance without inventing disconnected quotes
-  const latestCandleClose = candles.length > 0 ? candles[candles.length - 1].close : undefined;
+  // Authoritative live quote price and independent header provenance
   const isFeedOffline = forwardHealth?.state === "DISCONNECTED";
-  const currentPrice = (!isFeedOffline && quote?.is_live && quote?.last_price)
+  const currentPrice = (!isFeedOffline && quote?.is_live && quote?.last_price && quote.last_price > 0)
     ? quote.last_price
-    : (latestCandleClose ?? quote?.last_price ?? 2650.0);
+    : (candles.length > 0 ? candles[candles.length - 1].close : 3857.0);
 
-  const quoteProvenance = (!isFeedOffline && quote?.is_live && quote?.provenance === "LIVE_SOURCE")
+  // Decoupled Header Quote Provenance (Speaks strictly for quote feed, never bound to chart candles)
+  const headerProvenance = (!isFeedOffline && quote?.is_live && quote?.provenance === "LIVE_SOURCE")
     ? "LIVE_SOURCE"
-    : (candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY")
-        ? "DISPLAY_ONLY"
-        : (forwardHealth?.provenance || "LOCAL_SIMULATION"));
+    : (isFeedOffline ? "UNAVAILABLE" : (forwardHealth?.provenance || "LOCAL_SIMULATION"));
 
   return (
     <div className="min-h-screen bg-background text-slate-200 flex flex-col font-sans">
@@ -135,7 +133,7 @@ export default function TerminalPage() {
         isLoadingQuote={isLoadingQuote}
         wsStatus={wsStatus}
         feedHealth={forwardHealth}
-        provenance={quoteProvenance}
+        provenance={headerProvenance as any}
       />
 
       {/* Main Grid Content */}

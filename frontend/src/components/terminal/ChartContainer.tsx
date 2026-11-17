@@ -16,7 +16,7 @@ import {
   getChartTickFormatter,
   getChartTooltipFormatter,
 } from "@/lib/timezone";
-import { Info, Database, AlertCircle } from "lucide-react";
+import { Info, Database, AlertCircle, ShieldAlert } from "lucide-react";
 
 interface ChartContainerProps {
   candles: CandleData[];
@@ -44,13 +44,43 @@ export function ChartContainer({
 
   const [hoveredCandle, setHoveredCandle] = useState<CandleData | null>(null);
 
+  // Determine provenance classification of candle dataset
+  const isDemo = candles.some(
+    (c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY"
+  );
+  const isLive = candles.some(
+    (c) => c.data_source === "EXNESS_RESAMPLER" || c.provenance === "LIVE_SOURCE"
+  );
+  const isHistoricalGenuine = candles.some(
+    (c) => c.data_source === "EXNESS_REST" || c.provenance === "HISTORICAL_GENUINE"
+  );
+
+  const chartProvenanceLabel = isDemo
+    ? "DISPLAY_ONLY — DEMO"
+    : isLive
+    ? "LIVE EXNESS BARS"
+    : isHistoricalGenuine
+    ? "HISTORICAL EXNESS"
+    : candles.length === 0
+    ? "AWAITING GENUINE FEED"
+    : "HISTORICAL";
+
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    // Initialize Lightweight Chart
+    const initialWidth =
+      chartContainerRef.current.clientWidth > 0
+        ? chartContainerRef.current.clientWidth
+        : 600;
+    const initialHeight =
+      chartContainerRef.current.clientHeight > 0
+        ? chartContainerRef.current.clientHeight
+        : 480;
+
+    // Initialize Lightweight Chart with zero-width protection
     const chart = createChart(chartContainerRef.current, {
-      width: chartContainerRef.current.clientWidth,
-      height: chartContainerRef.current.clientHeight || 480,
+      width: initialWidth,
+      height: initialHeight,
       layout: {
         background: { type: ColorType.Solid, color: "#080b11" },
         textColor: "#94a3b8",
@@ -104,6 +134,13 @@ export function ChartContainer({
     candleSeriesRef.current = candleSeries;
     volumeSeriesRef.current = volumeSeries;
 
+    // Initial data population: populate immediately on chart creation to avoid unmounted blank state
+    if (candles && candles.length > 0) {
+      const { candlesticks, volumes } = mapCandlesToChart(candles);
+      candleSeries.setData(candlesticks);
+      volumeSeries.setData(volumes);
+    }
+
     // Handle crosshair move for tooltip
     chart.subscribeCrosshairMove((param) => {
       if (!param || !param.time || !param.seriesData) {
@@ -125,11 +162,13 @@ export function ChartContainer({
       }
     });
 
-    // Resize observer for responsive layout
+    // Resize observer for responsive layout with positive dimensions guard
     const resizeObserver = new ResizeObserver((entries) => {
       if (!entries || entries.length === 0 || !chartContainerRef.current) return;
       const { width, height } = entries[0].contentRect;
-      chart.applyOptions({ width, height: height || 480 });
+      if (width > 0) {
+        chart.applyOptions({ width, height: height > 0 ? height : 480 });
+      }
     });
     resizeObserver.observe(chartContainerRef.current);
 
@@ -156,7 +195,7 @@ export function ChartContainer({
     });
   }, [timezone]);
 
-  // Update candle and volume data when candles change
+  // Update candle and volume data when candles change; retain previous view during loading
   useEffect(() => {
     if (!candleSeriesRef.current || !volumeSeriesRef.current) return;
 
@@ -164,13 +203,13 @@ export function ChartContainer({
       const { candlesticks, volumes } = mapCandlesToChart(candles);
       candleSeriesRef.current.setData(candlesticks);
       volumeSeriesRef.current.setData(volumes);
-    } else {
+    } else if (!isLoading && (!candles || candles.length === 0)) {
       candleSeriesRef.current.setData([]);
       volumeSeriesRef.current.setData([]);
     }
-  }, [candles]);
+  }, [candles, isLoading]);
 
-  // Update dynamic barriers and user drawing overlays
+  // Update dynamic barriers and user drawing overlays with price scale distortion guard
   useEffect(() => {
     const candleSeries = candleSeriesRef.current;
     if (!candleSeries) return;
@@ -185,11 +224,19 @@ export function ChartContainer({
     });
     priceLinesRef.current = [];
 
+    const latestCandlePrice = candles && candles.length > 0 ? candles[candles.length - 1].close : undefined;
+
+    const isPriceDistorted = (price: number): boolean => {
+      if (!latestCandlePrice || latestCandlePrice <= 0) return false;
+      // Guard against squashing chart vertical scale: suppress lines differing by > 15% from genuine price
+      return Math.abs(price - latestCandlePrice) / latestCandlePrice > 0.15;
+    };
+
     // 1. Dynamic Barrier Overlays from Phase 5 Decision Candidate
     if (decisionCandidate?.barrier_details) {
       const b = decisionCandidate.barrier_details;
 
-      if (b.entry_reference_price) {
+      if (b.entry_reference_price && !isPriceDistorted(b.entry_reference_price)) {
         const entryLine = candleSeries.createPriceLine({
           price: b.entry_reference_price,
           color: "#94a3b8",
@@ -201,7 +248,7 @@ export function ChartContainer({
         priceLinesRef.current.push(entryLine);
       }
 
-      if (b.take_profit_price) {
+      if (b.take_profit_price && !isPriceDistorted(b.take_profit_price)) {
         const tpLine = candleSeries.createPriceLine({
           price: b.take_profit_price,
           color: "#10b981",
@@ -213,7 +260,7 @@ export function ChartContainer({
         priceLinesRef.current.push(tpLine);
       }
 
-      if (b.stop_loss_price) {
+      if (b.stop_loss_price && !isPriceDistorted(b.stop_loss_price)) {
         const slLine = candleSeries.createPriceLine({
           price: b.stop_loss_price,
           color: "#ef4444",
@@ -229,18 +276,21 @@ export function ChartContainer({
     // 2. User Drawings (Horizontal price levels)
     drawings.forEach((draw) => {
       if (draw.type === "horizontal_line" && draw.coordinates?.price) {
-        const line = candleSeries.createPriceLine({
-          price: Number(draw.coordinates.price),
-          color: (draw.style?.color as string) || "#d4af37",
-          lineWidth: 1,
-          lineStyle: LineStyle.Solid,
-          axisLabelVisible: true,
-          title: draw.text || "LEVEL",
-        });
-        priceLinesRef.current.push(line);
+        const p = Number(draw.coordinates.price);
+        if (!isPriceDistorted(p)) {
+          const line = candleSeries.createPriceLine({
+            price: p,
+            color: (draw.style?.color as string) || "#d4af37",
+            lineWidth: 1,
+            lineStyle: LineStyle.Solid,
+            axisLabelVisible: true,
+            title: draw.text || "LEVEL",
+          });
+          priceLinesRef.current.push(line);
+        }
       }
     });
-  }, [decisionCandidate, drawings]);
+  }, [decisionCandidate, drawings, candles]);
 
   const latestCandle = candles[candles.length - 1];
   const activeCandle = hoveredCandle || latestCandle;
@@ -289,17 +339,25 @@ export function ChartContainer({
           )}
         </div>
 
-        {/* Provenance Metadata Indicator */}
-        <div className="flex items-center gap-2 text-[10px] text-slate-500">
+        {/* Provenance Metadata Indicator (Independent of Header) */}
+        <div className="flex items-center gap-2 text-[10px] text-slate-400">
           <Database className="w-3 h-3 text-slate-400" />
           <span>
-            {candles.length} bars ({timeframe}) · Feed: {candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY") ? "DISPLAY ONLY" : "Local Simulation"}
+            {candles.length} bars ({timeframe}) · Source:
           </span>
-          {candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY") && (
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold border border-slate-700">
-              DISPLAY ONLY
-            </span>
-          )}
+          <span
+            className={`px-1.5 py-0.5 rounded font-semibold border ${
+              isLive
+                ? "bg-emerald-950/40 text-emerald-400 border-emerald-800/40"
+                : isHistoricalGenuine
+                ? "bg-blue-950/40 text-blue-400 border-blue-800/40"
+                : isDemo
+                ? "bg-amber-950/40 text-amber-400 border-amber-800/40"
+                : "bg-slate-800 text-slate-400 border-slate-700"
+            }`}
+          >
+            {chartProvenanceLabel}
+          </span>
         </div>
       </div>
 
@@ -315,13 +373,14 @@ export function ChartContainer({
         )}
 
         {!isLoading && candles.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 gap-2 p-4 text-center z-10">
-            <AlertCircle className="w-8 h-8 text-slate-600" />
-            <span className="text-xs font-medium text-slate-400">
-              No candles loaded for {symbol} ({timeframe})
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 gap-2 p-4 text-center z-10 bg-background/90">
+            <AlertCircle className="w-8 h-8 text-amber-500/80 animate-pulse" />
+            <span className="text-xs font-semibold text-slate-300">
+              WAITING FOR GENUINE MARKET DATA
             </span>
-            <p className="text-[11px] max-w-sm text-slate-600">
-              Candles are provided through backend simulation and stored history. No live broker stream is active.
+            <p className="text-[11px] max-w-md text-slate-400">
+              Awaiting validated streaming forward bars or historical Exness feed for {symbol} ({timeframe}).
+              Synthetic demonstration candles are disabled in genuine mode.
             </p>
           </div>
         )}

@@ -208,7 +208,7 @@ async def test_market_candles_fallback_endpoint_returns_display_only():
     """
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150")
+        res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150&include_demo=true")
         assert res.status_code == 200
         candles = res.json()
         assert len(candles) == 150
