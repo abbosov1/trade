@@ -3,6 +3,12 @@
 import React from "react";
 import { NewsStatusData } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
+import { useTimezone } from "@/context/TimezoneContext";
+import {
+  formatInTimezone,
+  getTimezoneAbbr,
+  getMarketSessionSchedule,
+} from "@/lib/timezone";
 import {
   Calendar,
   AlertTriangle,
@@ -20,6 +26,8 @@ interface NewsMarketQualityHUDProps {
 }
 
 export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDProps) {
+  const { timezone } = useTimezone();
+
   if (isLoading) {
     return (
       <div className="bg-surface border border-surfaceBorder rounded-lg p-4 animate-pulse text-xs">
@@ -37,6 +45,7 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
   const baselineSpread = data?.baseline_spread ?? 0.25;
   const expansionRatio = data?.expansion_ratio ?? 1.0;
   const upcomingEvents = data?.upcoming_events || [];
+  const marketSessions = getMarketSessionSchedule(undefined, timezone);
 
   return (
     <div className="bg-surface border border-surfaceBorder rounded-lg p-3.5 flex flex-col gap-3 text-xs">
@@ -137,7 +146,9 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
       <div className="bg-background border border-surfaceBorder rounded p-2.5 flex flex-col gap-1.5">
         <div className="flex items-center justify-between text-[10px] text-slate-400">
           <span className="uppercase font-semibold text-slate-400">Upcoming High-Impact Events</span>
-          <span className="font-mono text-slate-500">UTC Schedule</span>
+          <span className="font-mono text-slate-500">
+            {getTimezoneAbbr(new Date(), timezone)} Schedule
+          </span>
         </div>
 
         {upcomingEvents.length === 0 ? (
@@ -145,8 +156,11 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
         ) : (
           <div className="space-y-1 pt-0.5">
             {upcomingEvents.slice(0, 3).map((event) => {
-              const eventDate = new Date(event.scheduled_at_utc);
-              const formattedUtc = eventDate.toISOString().replace("T", " ").substring(0, 16) + " UTC";
+              const formattedTime = formatInTimezone(event.scheduled_at_utc, timezone, {
+                includeDate: true,
+                includeSeconds: false,
+                includeTz: true,
+              });
 
               return (
                 <div
@@ -163,13 +177,42 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
                   </div>
                   <div className="flex items-center gap-1 text-slate-400 font-mono text-[9px]">
                     <Clock className="w-2.5 h-2.5 text-slate-500" />
-                    <span>{formattedUtc}</span>
+                    <span>{formattedTime}</span>
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+      </div>
+
+      {/* Market Session Schedule Window */}
+      <div className="bg-background border border-surfaceBorder rounded p-2.5 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between text-[10px] text-slate-400">
+          <div className="flex items-center gap-1">
+            <Clock className="w-3 h-3 text-gold" />
+            <span className="uppercase font-semibold text-slate-400">
+              Session Schedule ({getTimezoneAbbr(new Date(), timezone)})
+            </span>
+          </div>
+          <span className="font-mono text-[9px] text-slate-500">Local Market Opens</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+          {marketSessions.map((s) => (
+            <div
+              key={s.id}
+              className="bg-surface border border-surfaceBorder rounded px-2 py-1 flex flex-col"
+            >
+              <span className="text-[9px] text-slate-400 truncate">{s.name}</span>
+              <div className="flex items-baseline justify-between mt-0.5">
+                <span className="font-mono text-[11px] font-bold text-slate-200">
+                  {s.localTime}
+                </span>
+                <span className="font-mono text-[8px] text-slate-500">{s.timezoneAbbr}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

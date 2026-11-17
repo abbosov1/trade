@@ -15,6 +15,8 @@ import {
   fetchAdminAuditLogs,
   fetchAdminModels,
 } from "@/lib/api";
+import { useTimezone } from "@/context/TimezoneContext";
+import { formatInTimezone } from "@/lib/timezone";
 import {
   ShieldAlert,
   AlertTriangle,
@@ -33,6 +35,7 @@ interface AdminControlPlaneProps {
 }
 
 export function AdminControlPlane({ token }: AdminControlPlaneProps) {
+  const { timezone } = useTimezone();
   // State
   const [health, setHealth] = useState<AdminSystemHealthData | null>(null);
   const [policy, setPolicy] = useState<AdminRiskPolicyData | null>(null);
@@ -590,7 +593,11 @@ export function AdminControlPlane({ token }: AdminControlPlaneProps) {
                 auditLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-surfaceHover/50 transition-colors">
                     <td className="p-2 text-slate-400 text-[10px]">
-                      {new Date(log.created_at).toLocaleString()}
+                      {formatInTimezone(log.created_at, timezone, {
+                        includeDate: true,
+                        includeSeconds: true,
+                        includeTz: true,
+                      })}
                     </td>
                     <td className="p-2 text-slate-300 font-sans">{log.actor_email}</td>
                     <td className="p-2 font-bold text-gold">{log.action}</td>

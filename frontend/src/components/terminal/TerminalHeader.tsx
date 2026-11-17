@@ -4,7 +4,9 @@ import React from "react";
 import Link from "next/link";
 import { QuoteData, Timeframe, WebSocketStatus, ForwardFeedHealth, DataProvenance } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
-import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders, Zap } from "lucide-react";
+import { useTimezone } from "@/context/TimezoneContext";
+import { SUPPORTED_TIMEZONES, TimezoneId, formatInTimezone } from "@/lib/timezone";
+import { Activity, ShieldAlert, Clock, Layers, Radio, Sliders, Zap, Globe } from "lucide-react";
 
 interface TerminalHeaderProps {
   symbol: string;
@@ -31,6 +33,7 @@ export function TerminalHeader({
   feedHealth,
   provenance,
 }: TerminalHeaderProps) {
+  const { timezone, setTimezone } = useTimezone();
   return (
     <header className="border-b border-surfaceBorder bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
       {/* Left: Instrument & Timeframe selector */}
@@ -101,6 +104,21 @@ export function TerminalHeader({
               <Clock className="w-3 h-3 text-slate-500" />
               <span>{quote.session}</span>
             </div>
+            {quote.timestamp && (
+              <div
+                className="hidden lg:flex items-center gap-1 text-slate-400 text-[10px] font-mono border-l border-surfaceBorder pl-2"
+                title="Quote timestamp in selected timezone"
+              >
+                <Clock className="w-3 h-3 text-gold" />
+                <span>
+                  {formatInTimezone(quote.timestamp, timezone, {
+                    includeDate: false,
+                    includeSeconds: true,
+                    includeTz: true,
+                  })}
+                </span>
+              </div>
+            )}
           </>
         ) : (
           <div className="flex items-center gap-1.5 text-slate-500">
@@ -112,6 +130,30 @@ export function TerminalHeader({
 
       {/* Right: Environment, WS, Admin Links & Safety Badges */}
       <div className="flex items-center gap-2">
+        {/* Timezone Selector */}
+        <div
+          className="flex items-center gap-1.5 bg-background border border-surfaceBorder rounded px-2 py-0.5 text-[10px]"
+          title="Select display timezone (internal canonical standard remains UTC)"
+        >
+          <Globe className="w-3 h-3 text-gold shrink-0" />
+          <select
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value as TimezoneId)}
+            className="bg-transparent text-slate-200 text-[10px] font-medium focus:outline-none cursor-pointer pr-1"
+            aria-label="Display Timezone Selector"
+            data-testid="timezone-selector"
+          >
+            {SUPPORTED_TIMEZONES.map((tz) => (
+              <option
+                key={tz.id}
+                value={tz.id}
+                className="bg-slate-900 text-slate-200"
+              >
+                {tz.label}
+              </option>
+            ))}
+          </select>
+        </div>
         {wsStatus && (
           <div
             className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono ${
