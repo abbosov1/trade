@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback } from "react";
 import { SignalLifecycleData, SignalLifecycleEventData, LifecycleState, RealtimeEventEnvelope } from "@/lib/types";
 import { fetchLifecycles, fetchLifecycleEvents } from "@/lib/api";
 import { formatPrice } from "@/lib/chart-utils";
+import { useTimezone } from "@/context/TimezoneContext";
+import { formatInTimezone } from "@/lib/timezone";
 import { Activity, CheckCircle, XCircle, AlertCircle, RefreshCw, Clock, Radio, ChevronRight, ChevronDown } from "lucide-react";
 
 interface LifecycleMonitorProps {
@@ -22,6 +24,7 @@ const FILTER_STATES: (LifecycleState | "ALL")[] = [
 ];
 
 export function LifecycleMonitor({ token, lastWsEvent }: LifecycleMonitorProps) {
+  const { timezone } = useTimezone();
   const [lifecycles, setLifecycles] = useState<SignalLifecycleData[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<LifecycleState | "ALL">("ALL");
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -253,10 +256,10 @@ export function LifecycleMonitor({ token, lastWsEvent }: LifecycleMonitorProps) 
                         {item.resolution_method || "PENDING_EXECUTION"}
                       </td>
                       <td className="p-2 text-slate-500 text-[10px]">
-                        {new Date(item.created_at).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          second: "2-digit",
+                        {formatInTimezone(item.created_at, timezone, {
+                          includeDate: false,
+                          includeSeconds: true,
+                          includeTz: true,
                         })}
                       </td>
                     </tr>
@@ -303,8 +306,12 @@ export function LifecycleMonitor({ token, lastWsEvent }: LifecycleMonitorProps) 
                                       <span className="text-slate-400">
                                         Trigger: {ev.trigger_reason} ({ev.resolution_method})
                                       </span>
-                                      <span className="text-slate-600">
-                                        {new Date(ev.created_at).toLocaleTimeString()}
+                                      <span className="text-slate-500 font-mono text-[9px]">
+                                        {formatInTimezone(ev.created_at, timezone, {
+                                          includeDate: false,
+                                          includeSeconds: true,
+                                          includeTz: true,
+                                        })}
                                       </span>
                                     </div>
                                   </div>

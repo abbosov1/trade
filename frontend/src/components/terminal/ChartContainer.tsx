@@ -10,6 +10,12 @@ import {
 } from "lightweight-charts";
 import { CandleData, DrawingItem, Timeframe, TradeDecisionCandidate } from "@/lib/types";
 import { formatPrice, mapCandlesToChart } from "@/lib/chart-utils";
+import { useTimezone } from "@/context/TimezoneContext";
+import {
+  formatInTimezone,
+  getChartTickFormatter,
+  getChartTooltipFormatter,
+} from "@/lib/timezone";
 import { Info, Database, AlertCircle } from "lucide-react";
 
 interface ChartContainerProps {
@@ -29,6 +35,7 @@ export function ChartContainer({
   decisionCandidate,
   drawings = [],
 }: ChartContainerProps) {
+  const { timezone } = useTimezone();
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartInstanceRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -57,6 +64,10 @@ export function ChartContainer({
         timeVisible: true,
         secondsVisible: false,
         borderColor: "#1e2638",
+        tickMarkFormatter: getChartTickFormatter(timezone),
+      },
+      localization: {
+        timeFormatter: getChartTooltipFormatter(timezone),
       },
       rightPriceScale: {
         borderColor: "#1e2638",
@@ -131,6 +142,19 @@ export function ChartContainer({
       priceLinesRef.current = [];
     };
   }, []);
+
+  // Update chart timezone formatters when user changes display timezone
+  useEffect(() => {
+    if (!chartInstanceRef.current) return;
+    chartInstanceRef.current.applyOptions({
+      timeScale: {
+        tickMarkFormatter: getChartTickFormatter(timezone),
+      },
+      localization: {
+        timeFormatter: getChartTooltipFormatter(timezone),
+      },
+    });
+  }, [timezone]);
 
   // Update candle and volume data when candles change
   useEffect(() => {
@@ -231,6 +255,13 @@ export function ChartContainer({
           </span>
           {activeCandle ? (
             <div className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+              <span className="text-slate-400 border-r border-slate-700/60 pr-2">
+                {formatInTimezone(activeCandle.timestamp, timezone, {
+                  includeDate: true,
+                  includeSeconds: false,
+                  includeTz: true,
+                })}
+              </span>
               <span>
                 O: <span className="text-slate-200">{formatPrice(activeCandle.open)}</span>
               </span>
