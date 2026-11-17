@@ -17,6 +17,16 @@ from backend.app.market_data.forward.base_connector import (
     SyntheticForwardConnector,
     ReadOnlySecurityError,
 )
+from backend.app.market_data.forward.exness_auth import (
+    ExnessSigner,
+    ExnessAuthenticationError,
+)
+from backend.app.market_data.forward.exness_rest_client import (
+    ExnessReadOnlyRestClient,
+)
+from backend.app.market_data.forward.exness_connector import (
+    ExnessWebSocketConnector,
+)
 from backend.app.market_data.forward.validator import QuoteValidator, ValidationResult
 from backend.app.market_data.forward.deduplicator import ObservationDeduplicator, DeduplicationResult
 from backend.app.market_data.forward.resampler import CausalBarResampler
@@ -35,6 +45,10 @@ __all__ = [
     "BaseMarketDataConnector",
     "MT5BridgeConnector",
     "SyntheticForwardConnector",
+    "ExnessSigner",
+    "ExnessAuthenticationError",
+    "ExnessReadOnlyRestClient",
+    "ExnessWebSocketConnector",
     "ReadOnlySecurityError",
     "QuoteValidator",
     "ValidationResult",
