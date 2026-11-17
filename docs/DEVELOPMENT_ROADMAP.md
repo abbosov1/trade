@@ -269,4 +269,20 @@
 - [x] Implementation report published at `docs/PHASE_9_3_PROVIDER_DISCOVERY_AND_FEASIBILITY_REPORT.md`.
 - [x] Governance status: Phase 9 remains **INCOMPLETE** and **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
 
+---
+
+### Phase 9.4: Native Exness Read-Only XAUUSD Market Data Connector (COMPLETED & ACCEPTED)
+- [x] Implement native Linux Ed25519 cryptographic request signer (`ExnessSigner`) with RFC 8032 compliance, SHA-256 payload hashing, unpadded base64url encoding, fresh timestamping, and 128-hex private key seed validation.
+- [x] Implement strictly read-only REST client (`ExnessReadOnlyRestClient`) with strict endpoint allowlist (`/v1/trading/access-point`, `/v1/configuration/accounts/.../instruments`, `/v1/historical/...`), dynamic gateway access-point discovery, and `ReadOnlySecurityError` enforcement on any mutating HTTP method or order/position/transfer endpoint.
+- [x] Implement asynchronous WebSocket connector (`ExnessWebSocketConnector`) connecting to `wss://{access_point}/v1/server-events/accounts/{account_id}/ws/ticks` with subprotocol `exness-ws-protocol` and `is_read_only = True` execution guard.
+- [x] Normalize live ticks into canonical `ForwardQuote` with `provenance=DataProvenance.LIVE_SOURCE`, `source_type="EXNESS_WEBSOCKET"`, microsecond timestamps, and physical contract sizing (100 oz/lot).
+- [x] Integrate connector into `ForwardMarketDataService` via decoupled synchronous pipeline (`ingest_quote_sync`), automatic startup in FastAPI `lifespan`, and graceful termination.
+- [x] Validate feed health hysteresis transition from `DEGRADED` to `HEALTHY` and verify forward execution gate admission (`verify_forward_execution_gate` returns `eligible=True`).
+- [x] Execute live integration smoke test against Exness servers: 20 genuine ticks ingested in 17s (Bid 3867.395 / Ask 3867.635, spread 0.240 USD, inter-tick interval ~0.76s).
+- [x] Execute complete verification suite: 11 dedicated Phase 9.4 tests passed (100%), 54 Phase 9 tests passed (100%), 949 backend regression tests passed (100%), 28 frontend Vitest tests passed (100%), Next.js 15 production build verified (0 errors).
+- [x] Preserved institutional safety invariants: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`, zero mutating requests, Phase 4 holdout data protected, third-party hotel container untouched, zero secrets in git repository.
+- [x] Implementation report published at `docs/PHASE_9_4_EXNESS_CONNECTOR_REPORT.md`.
+- [x] Governance status: Implementation accepted (`PHASE_9_4_IMPLEMENTATION_ACCEPTED`); Phase 9 remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** pending multi-session paper execution validation.
+
+
 

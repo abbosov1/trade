@@ -42,8 +42,22 @@ async def lifespan(app: FastAPI):
 
     # Bootstrap default administrator
     await bootstrap_initial_admin()
+
+    # Start forward market data connector if configured
+    from backend.app.api.v1.market import forward_market_service
+    if forward_market_service.connector and hasattr(forward_market_service.connector, "start_async"):
+        await forward_market_service.connector.start_async()
+    elif forward_market_service.connector:
+        forward_market_service.connector.start()
     
     yield
+
+    # Gracefully stop forward market connector
+    if forward_market_service.connector:
+        if hasattr(forward_market_service.connector, "stop_async"):
+            await forward_market_service.connector.stop_async()
+        else:
+            forward_market_service.connector.stop()
     
     # Graceful shutdown of database engine connections
     await engine.dispose()

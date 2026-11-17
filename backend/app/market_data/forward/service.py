@@ -73,7 +73,19 @@ class ForwardMarketDataService:
         feed_monitor: Optional[FeedHealthMonitor] = None,
     ):
         self.symbol = symbol.upper()
-        self.connector = connector or SyntheticForwardConnector()
+        if connector is not None:
+            self.connector = connector
+        else:
+            from backend.app.core.config import settings
+            exn_key = getattr(settings, "EXN_API_KEY", None)
+            exn_priv = getattr(settings, "EXN_PRIVATE_KEY", None)
+            exn_acc = getattr(settings, "EXN_ACCOUNT_ID", None)
+            if exn_key and exn_priv and exn_acc:
+                from backend.app.market_data.forward.exness_connector import ExnessWebSocketConnector
+                self.connector = ExnessWebSocketConnector(symbol=self.symbol)
+            else:
+                self.connector = SyntheticForwardConnector()
+
         self.validator = validator or QuoteValidator()
         self.deduplicator = deduplicator or ObservationDeduplicator()
         self.resampler = resampler or CausalBarResampler(symbol=self.symbol)
@@ -86,6 +98,13 @@ class ForwardMarketDataService:
 
         self._latest_quote: Optional[ForwardQuote] = None
         self._latest_features: Dict[str, FeatureObservation] = {}
+
+        # Subscribe service to connector observations
+        self.connector.subscribe(self._on_connector_quote)
+
+    def _on_connector_quote(self, quote: ForwardQuote) -> None:
+        """Callback invoked when connector dispatches a streaming quote."""
+        self.ingest_quote_sync(quote)
 
     def get_latest_quote(self) -> Optional[ForwardQuote]:
         return self._latest_quote
@@ -153,17 +172,11 @@ class ForwardMarketDataService:
             return False, f"Feed health state '{health.state.value}' blocks simulation execution"
         return True, None
 
-    async def ingest_quote(
-        self,
-        quote: ForwardQuote,
-        session: Optional[AsyncSession] = None,
-    ) -> IngestionResult:
+    def ingest_quote_sync(self, quote: ForwardQuote) -> IngestionResult:
         """
-        Processes an incoming forward market quote through deduplication, validation,
-        resampling, feature calculation, feed monitoring, Phase 8 gating, and outbox distribution.
+        Synchronously processes an incoming forward market quote through deduplication,
+        validation, resampling, feature calculation, feed monitoring, and Phase 8 gating.
         """
-        now = datetime.now(timezone.utc)
-
         # 1. Deduplication and sequence gap checking
         dedup_res = self.deduplicator.process_observation(quote)
         if dedup_res.is_duplicate:
@@ -197,19 +210,6 @@ class ForwardMarketDataService:
         if not val_res.is_valid:
             reason_str = "; ".join(val_res.rejection_reasons)
             self.feed_monitor.record_invalid_quote(reason_str)
-
-            # Persist anomalies to outbox if session provided
-            if session:
-                for anom in val_res.anomalies:
-                    await OutboxService.record_event(
-                        session=session,
-                        event_type="market.anomaly",
-                        stream_id=f"market:{self.symbol}",
-                        payload=anom.to_dict(),
-                        source=quote.provenance.value,
-                        source_type="MARKET_VALIDATOR",
-                    )
-
             return IngestionResult(
                 status="REJECTED_INVALID",
                 quote=quote,
@@ -227,16 +227,6 @@ class ForwardMarketDataService:
                 self.feed_monitor.set_surge_active(True)
             elif anom.anomaly_type == MicrostructureAnomalyType.PRICE_SPIKE:
                 self.feed_monitor.set_spike_active(True)
-
-            if session:
-                await OutboxService.record_event(
-                    session=session,
-                    event_type="market.anomaly",
-                    stream_id=f"market:{self.symbol}",
-                    payload=anom.to_dict(),
-                    source=quote.provenance.value,
-                    source_type="MARKET_VALIDATOR",
-                )
 
         if not any(a.anomaly_type == MicrostructureAnomalyType.SPREAD_SURGE for a in val_res.anomalies):
             self.feed_monitor.set_surge_active(False)
@@ -259,8 +249,59 @@ class ForwardMarketDataService:
         is_sim_eligible, sim_reason = self.verify_simulation_execution_gate(quote)
         is_exec_eligible = is_fwd_eligible or is_sim_eligible
 
-        # 7. Persistence & Outbox Broadcasting (if session provided)
-        if session:
+        return IngestionResult(
+            status="ACCEPTED",
+            quote=quote,
+            is_valid=True,
+            anomalies=val_res.anomalies,
+            finalized_bars=finalized_bars,
+            features=self._latest_features,
+            execution_eligible=is_exec_eligible,
+            is_verified_forward_eligible=is_fwd_eligible,
+            is_simulation_eligible=is_sim_eligible,
+            forward_rejection_reason=fwd_reason,
+        )
+
+    async def ingest_quote(
+        self,
+        quote: ForwardQuote,
+        session: Optional[AsyncSession] = None,
+    ) -> IngestionResult:
+        """
+        Processes an incoming forward market quote through synchronous validation/resampling,
+        and optionally persists to database and transactional outbox if session is provided.
+        """
+        now = datetime.now(timezone.utc)
+        result = self.ingest_quote_sync(quote)
+
+        if not session:
+            return result
+
+        # If invalid quote with anomalies, persist anomalies to outbox
+        if not result.is_valid and result.anomalies:
+            for anom in result.anomalies:
+                await OutboxService.record_event(
+                    session=session,
+                    event_type="market.anomaly",
+                    stream_id=f"market:{self.symbol}",
+                    payload=anom.to_dict(),
+                    source=quote.provenance.value,
+                    source_type="MARKET_VALIDATOR",
+                )
+            return result
+
+        if result.is_valid:
+            # Check for non-fatal flagged anomalies (e.g. spread surge)
+            for anom in result.anomalies:
+                await OutboxService.record_event(
+                    session=session,
+                    event_type="market.anomaly",
+                    stream_id=f"market:{self.symbol}",
+                    payload=anom.to_dict(),
+                    source=quote.provenance.value,
+                    source_type="MARKET_VALIDATOR",
+                )
+
             # Persist quote record
             quote_row = ForwardMarketQuote(
                 id=str(uuid.uuid4()),
@@ -275,7 +316,7 @@ class ForwardMarketDataService:
                 source_type=quote.source_type,
                 feed_session_id=quote.feed_session_id,
                 provenance=quote.provenance.value,
-                execution_eligible=is_exec_eligible,
+                execution_eligible=result.execution_eligible,
                 quality_status=quote.data_quality_status,
                 fingerprint=quote.fingerprint(),
                 created_at=now,
@@ -283,7 +324,7 @@ class ForwardMarketDataService:
             session.add(quote_row)
 
             # Persist finalized bars and emit bar outbox events
-            for bar in finalized_bars:
+            for bar in result.finalized_bars:
                 bar_row = ForwardMarketBar(
                     id=str(uuid.uuid4()),
                     symbol=bar.symbol,
@@ -333,15 +374,4 @@ class ForwardMarketDataService:
                 source_type=quote.source_type,
             )
 
-        return IngestionResult(
-            status="ACCEPTED",
-            quote=quote,
-            is_valid=True,
-            anomalies=val_res.anomalies,
-            finalized_bars=finalized_bars,
-            features=self._latest_features,
-            execution_eligible=is_exec_eligible,
-            is_verified_forward_eligible=is_fwd_eligible,
-            is_simulation_eligible=is_sim_eligible,
-            forward_rejection_reason=fwd_reason,
-        )
+        return result

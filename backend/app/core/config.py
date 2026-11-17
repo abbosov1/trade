@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     OANDA_ACCOUNT_ID: Optional[str] = None
     OANDA_REST_BASE_URL: str = "https://api-fxpractice.oanda.com"
 
+    # Exness Trader API (Read-Only Forward Market Data)
+    EXN_API_KEY: Optional[str] = None
+    EXN_PRIVATE_KEY: Optional[str] = None
+    EXN_ACCOUNT_ID: Optional[str] = None
+    EXN_DISCOVERY_BASE_URL: str = "https://api.exness-api.com"
+
     @property
     def supported_timeframes_list(self) -> List[str]:
         return [tf.strip() for tf in self.SUPPORTED_TIMEFRAMES.split(",") if tf.strip()]
@@ -103,6 +109,7 @@ class Settings(BaseSettings):
             f"{self.DATA_STORAGE_ROOT}/manifests",
             f"{self.DATA_STORAGE_ROOT}/backtests",
             f"{self.DATA_STORAGE_ROOT}/reports",
+            f"{self.DATA_STORAGE_ROOT}/forward_market/exness/XAUUSD",
             self.MODEL_STORAGE_PATH
         ]
         for path_str in directories:
