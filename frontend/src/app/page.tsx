@@ -118,9 +118,11 @@ export default function TerminalPage() {
     ? quote.last_price
     : (latestCandleClose ?? quote?.last_price ?? 2650.0);
 
-  const displayProvenance = candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY")
-    ? "DISPLAY_ONLY"
-    : (forwardHealth?.provenance || "LOCAL_SIMULATION");
+  const quoteProvenance = (!isFeedOffline && quote?.is_live && quote?.provenance === "LIVE_SOURCE")
+    ? "LIVE_SOURCE"
+    : (candles.some((c) => c.data_source === "DISPLAY_ONLY" || c.provenance === "DISPLAY_ONLY")
+        ? "DISPLAY_ONLY"
+        : (forwardHealth?.provenance || "LOCAL_SIMULATION"));
 
   return (
     <div className="min-h-screen bg-background text-slate-200 flex flex-col font-sans">
@@ -133,7 +135,7 @@ export default function TerminalPage() {
         isLoadingQuote={isLoadingQuote}
         wsStatus={wsStatus}
         feedHealth={forwardHealth}
-        provenance={displayProvenance}
+        provenance={quoteProvenance}
       />
 
       {/* Main Grid Content */}

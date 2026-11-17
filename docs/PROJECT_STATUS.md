@@ -1,8 +1,8 @@
 # Institutional Quant Platform: Project Status & Milestones
 
 **Primary Instrument**: XAU/USD Gold (Spot Metal in USD / Troy Ounce)
-**Current Phase**: Phase 9.4 COMPLETED (Market Data Integration Accepted; Forward Market Validation Not Established)
-**Last Updated**: 2026-11-17T13:50:00+05:00
+**Current Phase**: Phase 9.5 IMPLEMENTED (Status: IMPLEMENTATION_COMPLETE_COLLECTION_PENDING — GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED)
+**Last Updated**: 2026-11-17T15:52:00+05:00
 **Operating Constraints**: 100% Free-First, Local-First, Zero-Budget Enforcement
 
 ---
@@ -30,6 +30,8 @@
 | **Phase 9.3** | Genuine XAU/USD Data Provider Discovery & Read-Only Connection Feasibility | **COMPLETED & VERIFIED (Phase 9 Remains INCOMPLETE)** | Host environment assessment (Ubuntu Linux x86_64, MT5 not installed, port 8001 closed), zero-budget provider feasibility evaluation, read-only architectural verification. 43 Phase 9 backend tests, 938 full regression tests passed, 28 frontend tests passed. Report: `docs/PHASE_9_3_PROVIDER_DISCOVERY_AND_FEASIBILITY_REPORT.md`. |
 | **Phase 9.3.1 / 9.3.2 / 9.3.2.1** | OANDA & Exness Read-Only Preflights & Contract Specification Reconciliation | **COMPLETED & VERIFIED** | Independent preflights for OANDA v20 and Exness Trader API; Ed25519 authentication verified; Gateway access-point discovery; Exness Demo Standard account `#17000732096` verified read-only; Contract specification: `contract_size = 100`, 0.00 commission/lot, `No expiration` verified. Reports: Phase 9.3.2 & 9.3.2.1 findings. |
 | **Phase 9.4** | Native Exness Read-Only XAUUSD Market Data Connector | **COMPLETED & ACCEPTED (Phase 9 Remains INCOMPLETE)** | Native Linux Ed25519 request signer, strictly read-only REST client with path allowlisting (`ReadOnlySecurityError` on any mutating method or order endpoint), WebSocket tick streaming (`wss://{access_point}/.../ws/ticks`) with `exness-ws-protocol` subprotocol, live data normalization (`DataProvenance.LIVE_SOURCE`), forward execution gate integration, 11 dedicated Phase 9.4 tests, 54 Phase 9 tests, 949 backend regression tests (100% pass), 28 frontend Vitest tests (100% pass), Next.js 15 build clean, live integration smoke test verified (20 live ticks ingested, Bid 3867.395 / Ask 3867.635, spread 0.240 USD). Report: `docs/PHASE_9_4_EXNESS_CONNECTOR_REPORT.md`. |
+| **Phase 9.4.1** | Independent Exness Connector Closeout Audit | **COMPLETED & ACCEPTED WITH LIMITATIONS** | Independent audit of official Ed25519 signing headers (`EXN-*`), REST allowlist regex patterns, WebSocket lifecycle, historical candle evidence, browser runtime gaps, and execution gate semantics. Proved zero broker execution reachable. Limitations recorded: live browser validation and multi-session CI testing pending. Findings accepted. |
+| **Phase 9.5** | Genuine Forward Market-Data Soak Test & Validation | **IMPLEMENTATION COMPLETE (COLLECTION PENDING)** | Supervised forward data collector (`ForwardDataCollector`), CLI runner (`scripts/run_forward_collector.py`), isolated append-only storage in `data/forward_market/exness/XAUUSD/sessions/`, cryptographic manifests (`manifest.json`), statistical quality analyzer (`DataQualityAnalyzer`), live browser runtime validation with headless Google Chrome (live Bid/Ask, spread, latency, `LIVE SOURCE` badge, `WS: RECONNECTING` on disconnect), 10 dedicated Phase 9.5 tests, 64 Phase 9 tests, 28 frontend tests. Report: `docs/PHASE_9_5_FORWARD_SOAK_VALIDATION_REPORT.md`. |
 
 ---
 
@@ -1009,3 +1011,47 @@
 - **Phase 9.4 Status**: **COMPLETED & ACCEPTED**.
 - **Governance Status**: Phase 9 remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** until comprehensive multi-session forward walk-forward validation and paper execution soak testing is finalized.
 - **Report**: Published at [`docs/PHASE_9_4_EXNESS_CONNECTOR_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_4_EXNESS_CONNECTOR_REPORT.md).
+
+---
+
+## Phase 9.4.1: Independent Exness Connector Closeout Audit (COMPLETED & ACCEPTED WITH LIMITATIONS)
+
+### 1. Audit Findings Summary
+- **Authentication Headers**: Verified that `backend/app/market_data/forward/exness_auth.py` strictly generates the official Exness headers (`EXN-API-KEY`, `EXN-IDEMPOTENCY-KEY`, `EXN-TIMESTAMP`, `EXN-SIGN-VERSION`, `EXN-DATA`, `EXN-SIGN`). Resolved report errata that incorrectly described `X-Exness-*` headers.
+- **REST Allowlist Verification**: Confirmed 6 explicit regex patterns matching documented GET endpoints. Confirmed that mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`) and execution path segments (`/orders`, `/positions`, `/transfers`) immediately raise `ReadOnlySecurityError`. Resolved report errata describing `/v1/historical*`.
+- **Historical M1 Candles**: Verified that an authenticated GET request retrieved 16 genuine M1 candles during the Phase 9.4 live integration smoke test. Noted that automated CI tests use mocked responses to avoid network/credential dependencies.
+- **WebSocket & Execution Safety**: Proved that `verify_forward_execution_gate` admission denotes quote sanity for local paper simulation fills only, with zero broker order execution capability.
+- **Frontend Runtime Gap Identified**: Noted that component tests passed, but live browser runtime validation was pending.
+- **Audit Classification**: Accepted with limitations (`PHASE_9_4_CLOSEOUT_AUDIT_ACCEPTED_WITH_LIMITATIONS`). Governance status `GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED` preserved.
+
+---
+
+## Phase 9.5: Genuine Forward Market-Data Soak Test & Validation (IMPLEMENTATION COMPLETE — COLLECTION PENDING)
+
+### 1. Architectural Implementation & Controlled Collection
+- **Supervised Forward Data Collector (`ForwardDataCollector`)**: User-controlled collector in `backend/app/market_data/forward/collector.py`. Supports bounded durations (`--duration`) and tick counts (`--max-ticks`). Enforces strict storage isolation (`data/forward_market/` prefix), rejects Phase 4 protected paths, and guarantees zero credentials saved to disk.
+- **CLI Entrypoint (`scripts/run_forward_collector.py`)**: Scriptable entrypoint with OS signal handling (`SIGINT`, `SIGTERM`) for deterministic graceful shutdown and buffer syncing.
+- **Isolated Append-Only Storage**: Session-partitioned in `data/forward_market/exness/XAUUSD/sessions/<session_id>/`. Stores raw quotes in `quotes.jsonl`, finalized causal bars in `bars_m1.jsonl`, and cryptographic SHA-256 manifests in `manifest.json`.
+- **Statistical Quality Analyzer (`DataQualityAnalyzer`)**: Computes comprehensive metrics across feed reliability (uptime, disconnects, stale duration), tick arrival frequency (min, median, mean, P95, max), timestamp latency/skew, and quote/spread distributions.
+
+### 2. Live Controlled Soak Session Evidence
+- **Session ID**: `fwd_exness_xauusd_20261117_104419_f96f40`.
+- **Uptime & Reliability**: 23.54s duration, 25 genuine live ticks, 100% valid, 0 disconnects, 0 reconnects.
+- **Tick Arrival**: Median inter-tick interval 0.877s, mean 0.854s, max 1.578s.
+- **Timestamp Quality**: 25/25 valid provider and receive timestamps, 0 out-of-order, 0 duplicates, 0 future timestamps, median transport latency 235.7ms.
+- **Spread Quality**: Stable liquid spread: Min $0.240, Median $0.240, Max $0.240 USD.
+
+### 3. Live Frontend End-to-End Browser Runtime Validation
+- **Real Browser Testing**: Executed headless Google Chrome (v157) against active Next.js frontend (port 3000) and FastAPI backend (port 8000).
+- **Connected State Verified**: Live Bid (`3,856.11`), Live Ask (`3,856.35`), Spread (`$0.24`), WebSocket status (`WS: CONNECTED`), transport latency (`252ms`), and emerald `LIVE SOURCE` badge rendered in DOM. Captured screenshot: `live_terminal_phase9_5.png`.
+- **Disconnected State Verified**: Terminated backend feed; UI immediately transitioned to `WS: RECONNECTING`, suppressed stale quotes, and rendered `Fetching market quote...` spinner. Stale prices were never displayed as live. Captured screenshot: `live_terminal_disconnected.png`.
+
+### 4. Verification Metrics & Security Confirmation
+- **Dedicated Phase 9.5 Backend Tests**: 10 passed in 4.07s (100% pass rate).
+- **All Phase 9 Backend Tests**: 64 passed in 6.27s (100% pass rate).
+- **Frontend Test Suite (Vitest)**: 28 passed in 4.67s (100% pass rate).
+- **Next.js Production Build**: Compiled successfully in 4.7s (0 errors).
+- **Safety Boundaries**: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`, zero broker orders, Phase 4 holdout data quarantined, third-party hotel docker container untouched.
+- **Phase 9.5 Status**: **`PHASE_9_5_IMPLEMENTATION_COMPLETE_COLLECTION_PENDING`**.
+- **Governance Status**: Phase 9 remains **`GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED`** until multi-session operational collection across distinct calendar dates is completed.
+- **Report**: Published at [`docs/PHASE_9_5_FORWARD_SOAK_VALIDATION_REPORT.md`](file:///home/abbosov/work/trade/docs/PHASE_9_5_FORWARD_SOAK_VALIDATION_REPORT.md).
