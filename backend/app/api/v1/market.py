@@ -125,7 +125,7 @@ async def get_latest_quote(
     # 1. First priority: Check streaming forward market data service
     fwd_quote = forward_market_service.get_latest_quote()
     feed_health = forward_market_service.get_feed_health()
-    if fwd_quote and feed_health.is_connected:
+    if fwd_quote and (feed_health.is_connected or feed_health.state in ("HEALTHY", "DEGRADED")):
         return QuoteResponse(
             symbol=spec.symbol,
             timestamp=fwd_quote.provider_timestamp,

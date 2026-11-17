@@ -284,5 +284,32 @@
 - [x] Implementation report published at `docs/PHASE_9_4_EXNESS_CONNECTOR_REPORT.md`.
 - [x] Governance status: Implementation accepted (`PHASE_9_4_IMPLEMENTATION_ACCEPTED`); Phase 9 remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** pending multi-session paper execution validation.
 
+---
+
+### Phase 9.4.1: Independent Exness Connector Closeout Audit (COMPLETED & ACCEPTED WITH LIMITATIONS)
+- [x] Independent verification of authentication headers against official Exness specification: verified pure `EXN-*` headers in code; resolved report errata regarding `X-Exness-*`.
+- [x] Independent verification of REST allowlist: confirmed 6 permitted regex routes matching official documentation; confirmed rejection of mutation methods and execution paths.
+- [x] Independent verification of historical candle retrieval: verified live retrieval in integration smoke test; distinguished unit test mocks vs CI offline constraints.
+- [x] Independent verification of WebSocket lifecycle and execution gate semantics: proved quote eligibility applies solely to Phase 8 local paper broker simulator; proved zero broker execution capability.
+- [x] Audit report published and classified `PHASE_9_4_CLOSEOUT_AUDIT_ACCEPTED_WITH_LIMITATIONS`.
+- [x] Governance status: Phase 9 remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED**.
+
+---
+
+### Phase 9.5: Genuine Forward Market-Data Soak Test & Validation (IMPLEMENTATION COMPLETE — COLLECTION PENDING)
+- [x] Implement supervised forward market-data collector (`ForwardDataCollector`) with bounded duration (`--duration`) and tick count (`--max-ticks`) controls.
+- [x] Enforce strict storage isolation in `data/forward_market/exness/XAUUSD/sessions/<session_id>/` with hard security rejection of Phase 4 protected datasets (`data/parquet/`, `data/holdout/`, raw datasets).
+- [x] Implement append-only data persistence (`quotes.jsonl`, `bars_m1.jsonl`, `bars_m5.jsonl`) and cryptographic SHA-256 session manifest (`manifest.json`).
+- [x] Implement comprehensive statistical quality analyzer (`DataQualityAnalyzer`) evaluating feed reliability, tick arrival distributions, timestamp integrity/latencies, and quote/spread distributions.
+- [x] Implement CLI entrypoint (`scripts/run_forward_collector.py`) with OS signal handling (`SIGINT`, `SIGTERM`) and clean graceful buffer flushing.
+- [x] Execute real controlled soak session (`fwd_exness_xauusd_20261117_104419_f96f40`): 25 genuine live ticks, 100% valid, 0 disconnects, median latency 235.7ms, spread $0.240 USD.
+- [x] Perform live frontend end-to-end browser runtime validation via headless Google Chrome: verified DOM rendering of live Bid/Ask (~3,856 USD), spread, latency, and `LIVE SOURCE` badge; verified disconnect transition to `WS: RECONNECTING` and stale price suppression.
+- [x] Captured and archived real browser verification screenshots: `live_terminal_phase9_5.png` and `live_terminal_disconnected.png`.
+- [x] Automated test suites: 10 dedicated Phase 9.5 backend tests passed (100%), 64 Phase 9 tests passed (100%), 28 frontend Vitest tests passed (100%), Next.js 15 production build clean.
+- [x] Preserved institutional safety invariants: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`, zero broker orders, Phase 4 holdout data quarantined, third-party hotel container untouched.
+- [x] Implementation report published at `docs/PHASE_9_5_FORWARD_SOAK_VALIDATION_REPORT.md`.
+- [x] Governance classification: `PHASE_9_5_IMPLEMENTATION_COMPLETE_COLLECTION_PENDING`; status remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** until multi-session operational collection across distinct calendar dates is completed.
+
+
 
 

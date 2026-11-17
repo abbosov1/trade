@@ -33,6 +33,18 @@ from backend.app.market_data.forward.resampler import CausalBarResampler
 from backend.app.market_data.forward.features import IncrementalMicrostructurePipeline, FeatureObservation
 from backend.app.market_data.forward.feed_monitor import FeedHealthMonitor
 from backend.app.market_data.forward.service import ForwardMarketDataService, IngestionResult
+from backend.app.market_data.forward.quality_analyzer import (
+    DataQualityAnalyzer,
+    SessionQualityReport,
+    FeedReliabilityMetrics,
+    TickArrivalMetrics,
+    TimestampQualityMetrics,
+    QuoteQualityMetrics,
+)
+from backend.app.market_data.forward.collector import (
+    ForwardDataCollector,
+    compute_file_sha256,
+)
 
 __all__ = [
     "DataProvenance",
@@ -60,4 +72,12 @@ __all__ = [
     "FeedHealthMonitor",
     "ForwardMarketDataService",
     "IngestionResult",
+    "DataQualityAnalyzer",
+    "SessionQualityReport",
+    "FeedReliabilityMetrics",
+    "TickArrivalMetrics",
+    "TimestampQualityMetrics",
+    "QuoteQualityMetrics",
+    "ForwardDataCollector",
+    "compute_file_sha256",
 ]
