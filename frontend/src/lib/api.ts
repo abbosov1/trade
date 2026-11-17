@@ -51,9 +51,10 @@ async function handleResponse<T>(res: Response): Promise<T> {
 export async function fetchCandles(
   symbol = "XAUUSD",
   timeframe: Timeframe = "M5",
-  limit = 100
+  limit = 100,
+  includeDemo = false
 ): Promise<CandleData[]> {
-  const url = `${API_BASE}/market/candles?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`;
+  const url = `${API_BASE}/market/candles?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&limit=${limit}${includeDemo ? "&include_demo=true" : ""}`;
   const res = await fetch(url, { headers: { Accept: "application/json" } });
   return handleResponse<CandleData[]>(res);
 }

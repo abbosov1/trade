@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.deps import get_db
 from backend.app.core.config import settings
 from backend.app.core.instruments import get_instrument_spec
 from backend.app.models.candle import Candle
+from backend.app.market_data.chart_service import chart_data_service
 from backend.app.schemas.market import (
     CandleResponse,
     QuoteResponse,
@@ -55,77 +56,69 @@ def determine_market_session(dt: datetime, symbol: str = "XAUUSD") -> str:
 
 @router.get("/candles", response_model=List[CandleResponse])
 async def get_candles(
+    response: Response,
     symbol: str = Query(default=settings.PRIMARY_SYMBOL, description="Asset symbol (e.g. XAUUSD)"),
     timeframe: str = Query(default=settings.DEFAULT_TIMEFRAME, description="Candle timeframe e.g. M5, H1"),
     limit: int = Query(default=100, le=1000, description="Max observations to return"),
     start_time: Optional[datetime] = None,
     end_time: Optional[datetime] = None,
+    include_demo: bool = Query(default=False, description="Explicitly allow synthetic demonstration candles (tagged DISPLAY_ONLY)"),
     db: AsyncSession = Depends(get_db)
 ):
-    """Retrieve normalized chronological candlesticks with point-in-time bid/ask quotes."""
-    stmt = select(Candle).where(
-        Candle.symbol == symbol.upper(),
-        Candle.timeframe == timeframe.upper()
+    """
+    Retrieve normalized chronological candlesticks.
+    In genuine market mode (include_demo=False), returns verified historical Exness
+    or live forward bars. Returns an explicit empty state when genuine market data is unavailable.
+    Never automatically falls back to synthetic mock prices.
+    """
+    # 1. Fetch from isolated genuine chart data service
+    candles = chart_data_service.get_candles(
+        symbol=symbol,
+        timeframe=timeframe,
+        limit=limit,
+        start_time=start_time,
+        end_time=end_time,
+        include_demo=include_demo,
     )
-    if start_time:
-        stmt = stmt.where(Candle.timestamp >= start_time)
-    if end_time:
-        stmt = stmt.where(Candle.timestamp <= end_time)
 
-    stmt = stmt.order_by(desc(Candle.timestamp)).limit(limit)
-    result = await db.execute(stmt)
-    candles = list(result.scalars().all())
-
+    # 2. Handle status response headers
     if not candles:
-        # Fallback to deterministic local simulation candles when DB has not yet been populated
-        from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
-        adapter = MT5MockAdapter()
-        end = end_time or datetime.now(timezone.utc)
-        tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe.upper(), 5)
-        start = start_time or (end - timedelta(minutes=tf_minutes * limit))
-        df = adapter.get_historical_candles(symbol, timeframe, start, end, limit=limit)
-        if not df.empty:
-            synthetic_candles = []
-            for idx, (_, row) in enumerate(df.iterrows()):
-                candle = CandleResponse(
-                    id=idx + 1,
-                    symbol=str(row["symbol"]).upper(),
-                    timeframe=timeframe.upper(),
-                    timestamp=row["timestamp"],
-                    open=float(row["open"]),
-                    high=float(row["high"]),
-                    low=float(row["low"]),
-                    close=float(row["close"]),
-                    volume=float(row["volume"]),
-                    bid=float(row["bid"]),
-                    ask=float(row["ask"]),
-                    spread=float(row["spread"]),
-                    data_source="DISPLAY_ONLY",
-                    provenance="DISPLAY_ONLY",
-                    execution_eligible=False,
-                )
-                synthetic_candles.append(candle)
-            return synthetic_candles
+        response.headers["X-Market-Data-Status"] = "AWAITING_GENUINE_FEED"
+        response.headers["X-Market-Data-Provenance"] = "UNAVAILABLE"
+        return []
 
-    # Return in ascending chronological order for charts
-    candles.reverse()
+    if include_demo and any(c.provenance == "DISPLAY_ONLY" for c in candles):
+        response.headers["X-Market-Data-Status"] = "DEMO_MODE"
+        response.headers["X-Market-Data-Provenance"] = "DISPLAY_ONLY"
+    else:
+        response.headers["X-Market-Data-Status"] = "OK"
+        response.headers["X-Market-Data-Provenance"] = candles[-1].provenance
+
     return candles
 
 
 @router.get("/quote", response_model=QuoteResponse)
 async def get_latest_quote(
     symbol: str = Query(default=settings.PRIMARY_SYMBOL),
+    include_demo: bool = Query(default=False, description="Allow fallback to demonstration quote when offline"),
     db: AsyncSession = Depends(get_db)
 ):
-    """Fetch the latest available bid/ask quote, spread, and market session for Gold or supported assets."""
+    """
+    Fetch the latest available bid/ask quote, spread, and market session for Gold or supported assets.
+    In genuine mode, reports feed state accurately without fabricating synthetic prices.
+    """
     spec = get_instrument_spec(symbol)
     now_utc = datetime.now(timezone.utc)
     session = determine_market_session(now_utc, spec.symbol)
 
-    # 1. First priority: Check streaming forward market data service
+    # 1. First priority: Streaming forward market data service (genuine feed)
     fwd_quote = forward_market_service.get_latest_quote()
     feed_health = forward_market_service.get_feed_health()
-    if fwd_quote and (feed_health.is_connected or feed_health.state in ("HEALTHY", "DEGRADED")):
+    if fwd_quote and (
+        feed_health.is_connected
+        or feed_health.state in ("HEALTHY", "DEGRADED")
+        or fwd_quote.provenance == DataProvenance.LIVE_SOURCE
+    ):
         return QuoteResponse(
             symbol=spec.symbol,
             timestamp=fwd_quote.provider_timestamp,
@@ -142,10 +135,13 @@ async def get_latest_quote(
             is_available=True,
         )
 
-    # 2. Second priority: Query latest persistent database candle
+    # 2. Second priority: Query latest persistent database candle with genuine provenance
     stmt = (
         select(Candle)
-        .where(Candle.symbol == spec.symbol)
+        .where(
+            Candle.symbol == spec.symbol,
+            Candle.data_source.in_(["exness", "live"]),
+        )
         .order_by(desc(Candle.timestamp))
         .limit(1)
     )
@@ -158,7 +154,7 @@ async def get_latest_quote(
         spread = latest_candle.spread or round(ask - bid, spec.price_precision)
         last_price = latest_candle.close
         timestamp = latest_candle.timestamp
-        candle_prov = getattr(latest_candle, "provenance", "HISTORICAL") or "HISTORICAL"
+        candle_prov = getattr(latest_candle, "provenance", "HISTORICAL_GENUINE") or "HISTORICAL_GENUINE"
         return QuoteResponse(
             symbol=spec.symbol,
             timestamp=timestamp,
@@ -175,35 +171,53 @@ async def get_latest_quote(
             is_available=True,
         )
 
-    # 3. Third priority: Empty-database fallback synchronized with demonstration candles
-    from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
-    adapter = MT5MockAdapter()
-    tf_minutes = 5
-    start = now_utc - timedelta(minutes=tf_minutes * 150)
-    df = adapter.get_historical_candles(symbol, "M5", start, now_utc, limit=150)
-    if not df.empty:
-        last_row = df.iloc[-1]
-        last_price = float(last_row["close"])
-        bid = float(last_row["bid"])
-        ask = float(last_row["ask"])
-        spread = float(last_row["spread"])
-        timestamp = last_row["timestamp"]
-    else:
-        last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
-        spread = spec.typical_spread_usd
-        bid = round(last_price - spread / 2, spec.price_precision)
-        ask = round(last_price + spread / 2, spec.price_precision)
-        timestamp = now_utc
+    # 3. Third priority: Empty-database fallback synchronized with demonstration candles (ONLY if include_demo=True)
+    if include_demo:
+        from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
+        adapter = MT5MockAdapter()
+        tf_minutes = 5
+        start = now_utc - timedelta(minutes=tf_minutes * 150)
+        df = adapter.get_historical_candles(symbol, "M5", start, now_utc, limit=150)
+        if not df.empty:
+            last_row = df.iloc[-1]
+            last_price = float(last_row["close"])
+            bid = float(last_row["bid"])
+            ask = float(last_row["ask"])
+            spread = float(last_row["spread"])
+            timestamp = last_row["timestamp"]
+        else:
+            last_price = 2650.00 if spec.product_type == "SPOT_METAL" else 1.08500
+            spread = spec.typical_spread_usd
+            bid = round(last_price - spread / 2, spec.price_precision)
+            ask = round(last_price + spread / 2, spec.price_precision)
+            timestamp = now_utc
 
+        return QuoteResponse(
+            symbol=spec.symbol,
+            timestamp=timestamp,
+            bid=bid,
+            ask=ask,
+            spread=spread,
+            last_price=last_price,
+            session=session,
+            provenance="DISPLAY_ONLY",
+            execution_eligible=False,
+            feed_state="DISCONNECTED",
+            latency_ms=0.0,
+            is_live=False,
+            is_available=False,
+        )
+
+    # Default genuine mode when disconnected: do not invent synthetic prices
     return QuoteResponse(
         symbol=spec.symbol,
-        timestamp=timestamp,
-        bid=bid,
-        ask=ask,
-        spread=spread,
-        last_price=last_price,
+        timestamp=now_utc,
+        bid=0.0,
+        ask=0.0,
+        spread=0.0,
+        last_price=0.0,
         session=session,
-        provenance="DISPLAY_ONLY",
+        provenance="UNAVAILABLE",
         execution_eligible=False,
         feed_state="DISCONNECTED",
         latency_ms=0.0,

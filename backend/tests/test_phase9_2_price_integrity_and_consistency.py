@@ -474,7 +474,7 @@ async def test_market_quote_api_synchronization_with_demonstration_candles():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Fetch demonstration candles
-        res_candles = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150")
+        res_candles = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150&include_demo=true")
         assert res_candles.status_code == 200
         candles = res_candles.json()
         assert len(candles) == 150
@@ -484,7 +484,7 @@ async def test_market_quote_api_synchronization_with_demonstration_candles():
         expected_close = last_candle["close"]
 
         # 2. Fetch latest quote
-        res_quote = await client.get("/api/v1/market/quote?symbol=XAUUSD")
+        res_quote = await client.get("/api/v1/market/quote?symbol=XAUUSD&include_demo=true")
         assert res_quote.status_code == 200
         quote = res_quote.json()
 
