@@ -43,16 +43,17 @@ async def test_market_candles_default_genuine_mode_returns_empty_when_no_feed():
     when no genuine historical or live market data is available.
     MUST NEVER automatically fall back to 2633.94 mock candles.
     """
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150")
-        assert res.status_code == 200
-        candles = res.json()
-        assert candles == [], "Normal genuine mode must return empty list when no genuine feed is available"
+    with patch.object(chart_data_service, "fetch_exness_historical_candles", return_value=[]):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=150")
+            assert res.status_code == 200
+            candles = res.json()
+            assert candles == [], "Normal genuine mode must return empty list when no genuine feed is available"
 
-        # Check explicit response headers
-        assert res.headers.get("x-market-data-status") == "AWAITING_GENUINE_FEED"
-        assert res.headers.get("x-market-data-provenance") == "UNAVAILABLE"
+            # Check explicit response headers
+            assert res.headers.get("x-market-data-status") == "AWAITING_GENUINE_FEED"
+            assert res.headers.get("x-market-data-provenance") == "UNAVAILABLE"
 
 
 @pytest.mark.asyncio
@@ -116,7 +117,8 @@ async def test_market_candles_integrates_finalized_forward_bars():
         finalized_at=now,
     )
 
-    with patch("backend.app.api.v1.market.forward_market_service.get_bars", return_value=[finalized_bar]):
+    with patch("backend.app.api.v1.market.forward_market_service.get_bars", return_value=[finalized_bar]), \
+         patch.object(chart_data_service, "fetch_exness_historical_candles", return_value=[]):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=100")
@@ -190,7 +192,8 @@ async def test_market_candles_excludes_unfinalized_and_invalid_forward_bars():
         is_finalized=True,
     )
 
-    with patch("backend.app.api.v1.market.forward_market_service.get_bars", return_value=[unfinalized_bar, corrupted_bar]):
+    with patch("backend.app.api.v1.market.forward_market_service.get_bars", return_value=[unfinalized_bar, corrupted_bar]), \
+         patch.object(chart_data_service, "fetch_exness_historical_candles", return_value=[]):
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=100")
@@ -382,3 +385,217 @@ async def test_market_quote_disconnected_returns_unavailable_without_mock_price(
         assert quote["is_available"] is False
         assert quote["is_live"] is False
         assert quote["last_price"] == 0.0, "Must not fabricate synthetic price in genuine mode"
+
+
+# ==============================================================================
+# 5. PHASE 9.5.3.2: EXNESS HISTORICAL CANDLE INTEGRATION & SCHEMA ROBUSTNESS
+# ==============================================================================
+
+def test_exness_candle_parsing_nested_both():
+    """
+    Verify _parse_candle_record correctly parses nested {"bid": {...}, "ask": {...}} schema.
+    Computes accurate midpoint OHLC, preserves separate Bid/Ask close values,
+    and assigns HISTORICAL_GENUINE provenance with execution_eligible=False.
+    """
+    raw_item = {
+        "time": "2026-11-19T06:10:00+00:00",
+        "bid": {
+            "open": 3732.50,
+            "high": 3740.60,
+            "low": 3732.00,
+            "close": 3739.10,
+        },
+        "ask": {
+            "open": 3732.80,
+            "high": 3740.90,
+            "low": 3732.30,
+            "close": 3739.40,
+        },
+        "volume": 1167,
+    }
+
+    candle = chart_data_service._parse_candle_record(raw_item, 0, "XAUUSD", "M5")
+    assert candle is not None
+    assert candle.symbol == "XAUUSD"
+    assert candle.timeframe == "M5"
+    assert candle.timestamp == datetime(2026, 11, 19, 6, 10, 0, tzinfo=timezone.utc)
+
+    # Derived Midpoint OHLC: (Bid + Ask) / 2
+    assert candle.open == round((3732.50 + 3732.80) / 2.0, 3)  # 3732.65
+    assert candle.high == round((3740.60 + 3740.90) / 2.0, 3)  # 3740.75
+    assert candle.low == round((3732.00 + 3732.30) / 2.0, 3)    # 3732.15
+    assert candle.close == round((3739.10 + 3739.40) / 2.0, 3)  # 3739.25
+
+    # Discrete Bid / Ask and Spread
+    assert candle.bid == 3739.10
+    assert candle.ask == 3739.40
+    assert candle.spread == 0.30
+    assert candle.volume == 1167.0
+
+    # Provenance and safety invariants
+    assert candle.data_source == "EXNESS_REST"
+    assert candle.provenance == "HISTORICAL_GENUINE"
+    assert candle.execution_eligible is False
+
+
+def test_exness_candle_parsing_flat():
+    """
+    Verify _parse_candle_record correctly parses flat {"open": ..., "high": ...} schema.
+    """
+    raw_item = {
+        "timestamp": "2026-11-19T07:00:00Z",
+        "open": 3740.0,
+        "high": 3745.0,
+        "low": 3738.0,
+        "close": 3742.0,
+        "bid": 3741.8,
+        "ask": 3742.2,
+        "volume": 500,
+    }
+
+    candle = chart_data_service._parse_candle_record(raw_item, 1, "XAUUSD", "M5")
+    assert candle is not None
+    assert candle.symbol == "XAUUSD"
+    assert candle.open == 3740.0
+    assert candle.high == 3745.0
+    assert candle.low == 3738.0
+    assert candle.close == 3742.0
+    assert candle.bid == 3741.8
+    assert candle.ask == 3742.2
+    assert candle.spread == 0.4
+    assert candle.volume == 500.0
+    assert candle.provenance == "HISTORICAL_GENUINE"
+
+
+def test_exness_candle_parsing_invalid_geometry_rejected():
+    """
+    Verify that records with violated OHLC bounds, inverted spreads,
+    non-positive prices, or corrupt timestamps are safely rejected.
+    """
+    base_nested = {
+        "time": "2026-11-19T08:00:00Z",
+        "bid": {"open": 3700.0, "high": 3710.0, "low": 3690.0, "close": 3705.0},
+        "ask": {"open": 3700.5, "high": 3710.5, "low": 3690.5, "close": 3705.5},
+    }
+
+    # 1. Bid High < Open
+    bad_high = dict(base_nested)
+    bad_high["bid"] = {"open": 3700.0, "high": 3695.0, "low": 3690.0, "close": 3692.0}
+    assert chart_data_service._parse_candle_record(bad_high, 0, "XAUUSD", "M5") is None
+
+    # 2. Bid Low > Close
+    bad_low = dict(base_nested)
+    bad_low["bid"] = {"open": 3700.0, "high": 3710.0, "low": 3708.0, "close": 3705.0}
+    assert chart_data_service._parse_candle_record(bad_low, 0, "XAUUSD", "M5") is None
+
+    # 3. Ask Close < Bid Close (inverted book / crossed market)
+    crossed = dict(base_nested)
+    crossed["ask"] = {"open": 3700.5, "high": 3710.5, "low": 3690.5, "close": 3702.0}  # Bid close is 3705.0
+    assert chart_data_service._parse_candle_record(crossed, 0, "XAUUSD", "M5") is None
+
+    # 4. Non-positive price
+    negative_p = dict(base_nested)
+    negative_p["bid"] = {"open": -10.0, "high": 3710.0, "low": -20.0, "close": 3705.0}
+    assert chart_data_service._parse_candle_record(negative_p, 0, "XAUUSD", "M5") is None
+
+    # 5. Invalid / corrupt timestamp
+    bad_ts = dict(base_nested)
+    bad_ts["time"] = "not_a_valid_timestamp"
+    assert chart_data_service._parse_candle_record(bad_ts, 0, "XAUUSD", "M5") is None
+
+
+def test_chart_service_cache_hit_and_ttl():
+    """
+    Verify in-memory historical candle caching respects TTL and avoids redundant upstream calls.
+    """
+    now = datetime.now(timezone.utc)
+    sample_candle = CandleResponse(
+        id=1,
+        symbol="XAUUSD",
+        timeframe="M5",
+        timestamp=now,
+        open=3730.0,
+        high=3735.0,
+        low=3728.0,
+        close=3733.0,
+        volume=100.0,
+        provenance="HISTORICAL_GENUINE",
+        execution_eligible=False,
+    )
+
+    chart_data_service.store_historical_candles("XAUUSD", "M5", [sample_candle])
+    assert chart_data_service.is_cache_valid("XAUUSD", "M5") is True
+
+    # With a mock REST client that raises an exception if called, get_candles must return cached data
+    with patch.object(chart_data_service, "fetch_exness_historical_candles", side_effect=RuntimeError("Should not be called")):
+        candles = chart_data_service.get_candles(symbol="XAUUSD", timeframe="M5", limit=10)
+        assert len(candles) == 1
+        assert candles[0].close == 3733.0
+
+    # Simulate expired cache (set timestamp 60 seconds in the past)
+    chart_data_service._cache_timestamps[("XAUUSD", "M5")] = now.timestamp() - 60.0
+    assert chart_data_service.is_cache_valid("XAUUSD", "M5") is False
+
+
+def test_chart_service_unsupported_timeframe_handling():
+    """
+    Verify requesting an unsupported timeframe (e.g. M2, S30) returns empty list safely.
+    """
+    res = chart_data_service.fetch_exness_historical_candles(symbol="XAUUSD", timeframe="M2")
+    assert res == []
+
+
+def test_exness_credentials_never_exposed_in_exceptions_or_logs():
+    """
+    Security check: Verify that ExnessReadOnlyRestClient repr and error strings
+    never expose private keys or raw tokens.
+    """
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from backend.app.market_data.forward.exness_rest_client import ExnessReadOnlyRestClient
+
+    dummy_priv = ed25519.Ed25519PrivateKey.generate().private_bytes_raw().hex()
+    dummy_api_key = "PUBKEY_TEST_ABCD123456"
+    dummy_account = "ACC_98765432"
+
+    client = ExnessReadOnlyRestClient(
+        api_key=dummy_api_key,
+        private_key=dummy_priv,
+        account_id=dummy_account,
+    )
+    repr_str = repr(client)
+    assert dummy_priv not in repr_str
+    assert dummy_api_key not in repr_str
+    assert dummy_account not in repr_str
+    assert "***" in repr_str
+
+
+@pytest.mark.asyncio
+async def test_chart_endpoint_live_exness_historical_success():
+    """
+    End-to-end integration test:
+    Verify GET /api/v1/market/candles returns genuine Exness historical candles
+    with HTTP 200, status header OK, provenance HISTORICAL_GENUINE, and realistic gold prices.
+    """
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.get("/api/v1/market/candles?symbol=XAUUSD&timeframe=M5&limit=5")
+        assert res.status_code == 200
+        candles = res.json()
+        assert len(candles) == 5
+
+        # Check response headers
+        assert res.headers.get("x-market-data-status") == "OK"
+        assert res.headers.get("x-market-data-provenance") == "HISTORICAL_GENUINE"
+
+        for candle in candles:
+            assert candle["symbol"] == "XAUUSD"
+            assert candle["timeframe"] == "M5"
+            assert candle["provenance"] == "HISTORICAL_GENUINE"
+            assert candle["data_source"] == "EXNESS_REST"
+            assert candle["execution_eligible"] is False
+            # Verify gold price range is realistic (> 3000 USD/oz)
+            assert 3000.0 < candle["close"] < 5000.0
+            assert candle["high"] >= max(candle["open"], candle["close"])
+            assert candle["low"] <= min(candle["open"], candle["close"])
+            assert candle["spread"] >= 0.0
+

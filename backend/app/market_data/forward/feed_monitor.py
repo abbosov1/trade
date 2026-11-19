@@ -165,6 +165,11 @@ class FeedHealthMonitor:
 
         spread_status = "SURGE" if self._surge_active else ("SPIKE" if self._spike_active else "NORMAL")
 
+        # Disconnected feed cannot claim live provenance
+        effective_prov = self.provenance
+        if (not self._is_connected or self._state == FeedHealthState.DISCONNECTED) and effective_prov == DataProvenance.LIVE_SOURCE:
+            effective_prov = DataProvenance.DISPLAY_ONLY
+
         return FeedHealthSnapshot(
             state=self._state,
             source_id=self.source_id,
@@ -184,7 +189,7 @@ class FeedHealthMonitor:
             spread_status=spread_status,
             surge_active=self._surge_active,
             spike_anomaly_active=self._spike_active,
-            provenance=self.provenance,
+            provenance=effective_prov,
         )
 
     def _transition_to(self, new_state: FeedHealthState, reason: str) -> None:
