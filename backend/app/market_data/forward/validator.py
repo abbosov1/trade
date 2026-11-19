@@ -23,6 +23,9 @@ from backend.app.market_data.forward.models import (
     MicrostructureAnomalyType,
     QuoteValidationStatus,
     RegimeShiftRecord,
+    RegimeConfidence,
+    QuarantineResolutionType,
+    QuarantineResolutionRecord,
 )
 from backend.app.quant.news.spread_surge import SpreadSurgeDetector, SpreadSurgeConfig
 
@@ -49,6 +52,7 @@ class ValidationResult:
     is_quarantined: bool = False
     regime_shift_detected: bool = False
     regime_record: Optional[RegimeShiftRecord] = None
+    quarantine_resolution: Optional[QuarantineResolutionRecord] = None
 
 
 class QuoteValidator:
@@ -56,6 +60,7 @@ class QuoteValidator:
     Point-in-time deterministic quote validator and microstructure anomaly detector.
     Does not silently repair crossed quotes, interpolate missing sides, or peek into the future.
     Maintains a bounded causal quarantine buffer with regime-shift recovery to avoid persistent lockout.
+    Hardened for high-frequency burst rates (up to 200 quotes/sec) and auditable quarantine outcomes.
     """
 
     def __init__(
@@ -93,7 +98,13 @@ class QuoteValidator:
 
         self._price_history: Deque[float] = deque(maxlen=spike_window_size)
         self._quarantine_buffer: List[CandidateObservation] = []
+        self._quarantine_start_time: Optional[datetime] = None
+        self._quarantine_start_seq: Optional[int] = None
+        self._quarantine_run_count: int = 0
+        self._total_evicted_count: int = 0
+
         self.regime_shift_history: List[RegimeShiftRecord] = []
+        self.quarantine_resolutions: List[QuarantineResolutionRecord] = []
         self._last_valid_provider_timestamp: Optional[datetime] = None
         self._last_provider_sequence: Optional[int] = None
 
@@ -110,12 +121,39 @@ class QuoteValidator:
             )
         )
 
+    def reset_sequence_tracker(self) -> None:
+        """Allows feed supervisors to causally reset sequence and timestamp tracking across reconnects."""
+        self._last_valid_provider_timestamp = None
+        self._last_provider_sequence = None
+
     def _prune_quarantine_buffer(self, as_of: datetime) -> None:
-        """Prune expired candidates from bounded quarantine buffer."""
-        self._quarantine_buffer = [
-            c for c in self._quarantine_buffer
-            if (as_of - c.timestamp).total_seconds() <= self.max_quarantine_age_seconds
-        ]
+        """Prune expired candidates from bounded quarantine buffer and record resolution if expired."""
+        if self._quarantine_start_time is not None:
+            age = (as_of - self._quarantine_start_time).total_seconds()
+            if age > self.max_quarantine_age_seconds:
+                # Excursion expired without confirmation
+                if self._quarantine_buffer:
+                    last_cand = self._quarantine_buffer[-1]
+                    res_rec = QuarantineResolutionRecord(
+                        resolution_id=f"qres_{uuid.uuid4().hex[:12]}",
+                        symbol=last_cand.quote.normalized_symbol,
+                        resolution_type=QuarantineResolutionType.EXPIRED,
+                        resolved_at=as_of,
+                        quarantine_start_time=self._quarantine_start_time,
+                        quarantine_end_time=last_cand.timestamp,
+                        start_sequence=self._quarantine_start_seq,
+                        end_sequence=last_cand.quote.provider_sequence,
+                        candidate_count=self._quarantine_run_count,
+                        duration_seconds=age,
+                        prior_baseline_mean=round(statistics.mean(self._price_history) if self._price_history else 0.0, 2),
+                        resolution_price=last_cand.mid_price,
+                        details=f"Quarantine run expired after {age:.2f}s > {self.max_quarantine_age_seconds}s limit",
+                    )
+                    self.quarantine_resolutions.append(res_rec)
+                self._quarantine_buffer.clear()
+                self._quarantine_start_time = None
+                self._quarantine_start_seq = None
+                self._quarantine_run_count = 0
 
     def _evaluate_spread_surge(self, quote: ForwardQuote, anomalies: List[AnomalyRecord], now: datetime) -> None:
         """Helper to evaluate Phase 5 spread surge without duplicate code."""
@@ -371,9 +409,31 @@ class QuoteValidator:
         # CASE 2A: Quote conforms to trailing baseline (NOT a statistical anomaly)
         if not is_spike:
             # If candidate observations were in quarantine, a normal quote signifies
-            # that the candidate excursion has reverted. Clear quarantine buffer.
-            if self._quarantine_buffer:
-                self._quarantine_buffer.clear()
+            # that the candidate excursion has reverted. Record resolution and clear buffer.
+            resolution_record: Optional[QuarantineResolutionRecord] = None
+            if self._quarantine_start_time is not None and self._quarantine_buffer:
+                duration = (quote.provider_timestamp - self._quarantine_start_time).total_seconds()
+                resolution_record = QuarantineResolutionRecord(
+                    resolution_id=f"qres_{uuid.uuid4().hex[:12]}",
+                    symbol=quote.normalized_symbol,
+                    resolution_type=QuarantineResolutionType.REVERTED_EXCURSION,
+                    resolved_at=now,
+                    quarantine_start_time=self._quarantine_start_time,
+                    quarantine_end_time=quote.provider_timestamp,
+                    start_sequence=self._quarantine_start_seq,
+                    end_sequence=quote.provider_sequence,
+                    candidate_count=self._quarantine_run_count,
+                    duration_seconds=duration,
+                    prior_baseline_mean=round(mean_price, 2),
+                    resolution_price=mid,
+                    details=f"Excursion of {self._quarantine_run_count} ticks reverted to baseline at price {mid:.2f}",
+                )
+                self.quarantine_resolutions.append(resolution_record)
+
+            self._quarantine_buffer.clear()
+            self._quarantine_start_time = None
+            self._quarantine_start_seq = None
+            self._quarantine_run_count = 0
 
             self._price_history.append(mid)
             self._last_valid_provider_timestamp = quote.provider_timestamp
@@ -388,12 +448,22 @@ class QuoteValidator:
                 status=QuoteValidationStatus.VALID,
                 is_quarantined=False,
                 regime_shift_detected=False,
+                quarantine_resolution=resolution_record,
             )
 
         # CASE 2B: Statistically anomalous price move (> 5σ and >= absolute floor)
-        # Bounded quarantine buffer evaluation
+        # Track excursion start timestamp and cumulative count across FIFO evictions
+        if self._quarantine_start_time is None:
+            self._quarantine_start_time = quote.provider_timestamp
+            self._quarantine_start_seq = quote.provider_sequence
+            self._quarantine_run_count = 0
+
+        self._quarantine_run_count += 1
+
+        # Enforce strictly bounded FIFO capacity on memory buffer
         if len(self._quarantine_buffer) >= self.max_quarantine_capacity:
             self._quarantine_buffer.pop(0)
+            self._total_evicted_count += 1
 
         cand = CandidateObservation(
             quote=quote,
@@ -405,17 +475,18 @@ class QuoteValidator:
         self._quarantine_buffer.append(cand)
 
         # Evaluate candidate buffer against regime shift confirmation criteria:
-        # 1. Sufficient sample count (>= min_regime_samples)
-        # 2. Sufficient temporal span (>= min_regime_duration_seconds)
-        # 3. Directional consistency (all candidate deviations share identical sign)
-        # 4. Internal cluster coherence (candidate cluster stdev <= max_candidate_cluster_stdev)
+        # 1. Total candidate count in current run >= min_regime_samples (e.g. 15)
+        # 2. Buffer has at least min_regime_samples for cluster stdev (e.g. 15)
+        # 3. Total temporal span >= min_regime_duration_seconds from excursion start
+        # 4. Directional consistency (all candidate deviations share identical sign)
+        # 5. Internal cluster coherence (candidate cluster stdev <= max_candidate_cluster_stdev)
         confirmed_regime_shift = False
         cand_mean = 0.0
         cand_stdev = 0.0
         duration = 0.0
 
-        if len(self._quarantine_buffer) >= self.min_regime_samples:
-            duration = (quote.provider_timestamp - self._quarantine_buffer[0].timestamp).total_seconds()
+        if self._quarantine_run_count >= self.min_regime_samples and len(self._quarantine_buffer) >= min(self.min_regime_samples, self.max_quarantine_capacity):
+            duration = (quote.provider_timestamp - self._quarantine_start_time).total_seconds()
             if duration >= self.min_regime_duration_seconds:
                 cand_diffs = [c.deviation for c in self._quarantine_buffer]
                 if all(d > 0 for d in cand_diffs) or all(d < 0 for d in cand_diffs):
@@ -436,19 +507,40 @@ class QuoteValidator:
                 previous_stdev=round(stdev_price, 3),
                 new_mean=round(cand_mean, 2),
                 new_stdev=round(cand_stdev, 3),
-                candidate_count=len(self._quarantine_buffer),
-                quarantine_start_seq=self._quarantine_buffer[0].quote.provider_sequence,
+                candidate_count=self._quarantine_run_count,
+                quarantine_start_seq=self._quarantine_start_seq,
                 quarantine_end_seq=quote.provider_sequence,
                 quarantine_duration_seconds=round(duration, 3),
                 price_delta=round(cand_mean - mean_price, 2),
                 z_score_at_shift=round(z_score, 2),
+                confidence=RegimeConfidence.SINGLE_PROVIDER_COHERENT,
             )
             self.regime_shift_history.append(regime_record)
+
+            resolution_record = QuarantineResolutionRecord(
+                resolution_id=f"qres_{uuid.uuid4().hex[:12]}",
+                symbol=quote.normalized_symbol,
+                resolution_type=QuarantineResolutionType.CONFIRMED_REGIME_SHIFT,
+                resolved_at=now,
+                quarantine_start_time=self._quarantine_start_time,
+                quarantine_end_time=quote.provider_timestamp,
+                start_sequence=self._quarantine_start_seq,
+                end_sequence=quote.provider_sequence,
+                candidate_count=self._quarantine_run_count,
+                duration_seconds=duration,
+                prior_baseline_mean=round(mean_price, 2),
+                resolution_price=cand_mean,
+                details=f"Regime shift confirmed after {self._quarantine_run_count} ticks ({duration:.2f}s) to new mean {cand_mean:.2f}",
+            )
+            self.quarantine_resolutions.append(resolution_record)
 
             # Seed trailing baseline with verified candidate cluster observations
             self._price_history.clear()
             self._price_history.extend([c.mid_price for c in self._quarantine_buffer])
             self._quarantine_buffer.clear()
+            self._quarantine_start_time = None
+            self._quarantine_start_seq = None
+            self._quarantine_run_count = 0
 
             self._last_valid_provider_timestamp = quote.provider_timestamp
             if quote.provider_sequence is not None:
@@ -466,7 +558,7 @@ class QuoteValidator:
                     spread=quote.spread,
                     baseline_value=round(mean_price, 2),
                     threshold_value=round(cand_mean, 2),
-                    details=f"Regime shift confirmed: mean {mean_price:.2f} -> {cand_mean:.2f} (delta {cand_mean - mean_price:+.2f}, {len(cand_diffs)} ticks, {duration:.2f}s)",
+                    details=f"Regime shift confirmed: mean {mean_price:.2f} -> {cand_mean:.2f} (delta {cand_mean - mean_price:+.2f}, {self._quarantine_run_count} ticks, {duration:.2f}s, confidence=SINGLE_PROVIDER_COHERENT)",
                     action_taken="ACCEPTED_REGIME_SHIFT",
                 )
             )
@@ -480,6 +572,7 @@ class QuoteValidator:
                 is_quarantined=False,
                 regime_shift_detected=True,
                 regime_record=regime_record,
+                quarantine_resolution=resolution_record,
             )
 
         # Sub-case: Anomaly not yet confirmed as regime shift; hold in quarantine
