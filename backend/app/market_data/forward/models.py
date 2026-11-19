@@ -65,6 +65,56 @@ class QuoteValidationStatus(str, Enum):
     STRUCTURALLY_INVALID = "STRUCTURALLY_INVALID"# Non-positive, crossed bid/ask, bad spread, invalid timestamp, stale, etc.
 
 
+class RegimeConfidence(str, Enum):
+    """Authoritative taxonomy for regime shift cross-venue confidence."""
+    SINGLE_PROVIDER_COHERENT = "SINGLE_PROVIDER_COHERENT"  # Coherent within single broker feed; no cross-venue confirmation
+    CROSS_VALIDATED = "CROSS_VALIDATED"                    # Independently confirmed across multiple venues
+    SUSPICIOUS_UNCONFIRMED = "SUSPICIOUS_UNCONFIRMED"      # Discrepant or unconfirmed feed behavior
+
+
+class QuarantineResolutionType(str, Enum):
+    """Outcome taxonomy for quarantined candidate observation runs."""
+    CONFIRMED_REGIME_SHIFT = "CONFIRMED_REGIME_SHIFT"  # Promoted to new baseline after satisfying all recovery criteria
+    REVERTED_EXCURSION = "REVERTED_EXCURSION"          # Price returned to existing baseline; candidate buffer cleared
+    EXPIRED = "EXPIRED"                                # Candidates exceeded max_quarantine_age_seconds without confirmation
+    CAPACITY_EVICTED = "CAPACITY_EVICTED"              # Candidate dropped from FIFO buffer to enforce memory capacity
+
+
+@dataclass(frozen=True)
+class QuarantineResolutionRecord:
+    """Audit record capturing the terminal resolution of a quarantine candidate run."""
+    resolution_id: str
+    symbol: str
+    resolution_type: QuarantineResolutionType
+    resolved_at: datetime
+    quarantine_start_time: datetime
+    quarantine_end_time: datetime
+    start_sequence: Optional[int]
+    end_sequence: Optional[int]
+    candidate_count: int
+    duration_seconds: float
+    prior_baseline_mean: float
+    resolution_price: float
+    details: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "resolution_id": self.resolution_id,
+            "symbol": self.symbol,
+            "resolution_type": self.resolution_type.value,
+            "resolved_at": self.resolved_at.isoformat(),
+            "quarantine_start_time": self.quarantine_start_time.isoformat(),
+            "quarantine_end_time": self.quarantine_end_time.isoformat(),
+            "start_sequence": self.start_sequence,
+            "end_sequence": self.end_sequence,
+            "candidate_count": self.candidate_count,
+            "duration_seconds": round(self.duration_seconds, 3),
+            "prior_baseline_mean": round(self.prior_baseline_mean, 2),
+            "resolution_price": round(self.resolution_price, 2),
+            "details": self.details,
+        }
+
+
 @dataclass(frozen=True)
 class RegimeShiftRecord:
     """Audit record of a causally confirmed market price regime shift."""
@@ -81,6 +131,7 @@ class RegimeShiftRecord:
     quarantine_duration_seconds: float
     price_delta: float
     z_score_at_shift: float
+    confidence: RegimeConfidence = RegimeConfidence.SINGLE_PROVIDER_COHERENT
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -97,6 +148,7 @@ class RegimeShiftRecord:
             "quarantine_duration_seconds": self.quarantine_duration_seconds,
             "price_delta": self.price_delta,
             "z_score_at_shift": self.z_score_at_shift,
+            "confidence": self.confidence.value,
         }
 
 
