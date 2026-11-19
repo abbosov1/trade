@@ -78,6 +78,7 @@ class QuarantineResolutionType(str, Enum):
     REVERTED_EXCURSION = "REVERTED_EXCURSION"          # Price returned to existing baseline; candidate buffer cleared
     EXPIRED = "EXPIRED"                                # Candidates exceeded max_quarantine_age_seconds without confirmation
     CAPACITY_EVICTED = "CAPACITY_EVICTED"              # Candidate dropped from FIFO buffer to enforce memory capacity
+    UNRESOLVED_AT_SHUTDOWN = "UNRESOLVED_AT_SHUTDOWN"  # Excursion was still in quarantine when collection session stopped
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,10 @@ class QuarantineResolutionRecord:
     duration_seconds: float
     prior_baseline_mean: float
     resolution_price: float
+    prior_baseline_stdev: Optional[float] = None
+    new_baseline_mean: Optional[float] = None
+    new_baseline_stdev: Optional[float] = None
+    confidence: RegimeConfidence = RegimeConfidence.SINGLE_PROVIDER_COHERENT
     details: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -110,7 +115,11 @@ class QuarantineResolutionRecord:
             "candidate_count": self.candidate_count,
             "duration_seconds": round(self.duration_seconds, 3),
             "prior_baseline_mean": round(self.prior_baseline_mean, 2),
+            "prior_baseline_stdev": round(self.prior_baseline_stdev, 3) if self.prior_baseline_stdev is not None else None,
+            "new_baseline_mean": round(self.new_baseline_mean, 2) if self.new_baseline_mean is not None else None,
+            "new_baseline_stdev": round(self.new_baseline_stdev, 3) if self.new_baseline_stdev is not None else None,
             "resolution_price": round(self.resolution_price, 2),
+            "confidence": self.confidence.value,
             "details": self.details,
         }
 

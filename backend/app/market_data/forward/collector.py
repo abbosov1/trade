@@ -16,7 +16,7 @@ from pathlib import Path
 import signal
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 import uuid
 
 from backend.app.core.config import settings
@@ -29,6 +29,7 @@ from backend.app.market_data.forward.models import (
     DataProvenance,
     ForwardBar,
     ForwardQuote,
+    QuarantineResolutionRecord,
 )
 from backend.app.market_data.forward.quality_analyzer import (
     DataQualityAnalyzer,
@@ -121,10 +122,23 @@ class ForwardDataCollector:
         self._connection_events: List[Dict[str, Any]] = []
         self._stale_events: List[Dict[str, Any]] = []
 
+        # Quarantine resolution auditing state
+        self._quarantine_resolutions_count: int = 0
+        self._last_validator_res_idx: int = 0
+        self._persisted_resolution_ids: Set[str] = set()
+        self._quarantine_counts_by_type: Dict[str, int] = {
+            "CONFIRMED_REGIME_SHIFT": 0,
+            "REVERTED_EXCURSION": 0,
+            "EXPIRED": 0,
+            "CAPACITY_EVICTED": 0,
+            "UNRESOLVED_AT_SHUTDOWN": 0,
+        }
+
         # File handles
         self._quotes_file = None
         self._bars_m1_file = None
         self._bars_m5_file = None
+        self._quarantine_resolutions_file = None
 
         self._task: Optional[asyncio.Task] = None
 
@@ -151,15 +165,36 @@ class ForwardDataCollector:
         quotes_path = self.session_dir / "quotes.jsonl"
         bars_m1_path = self.session_dir / "bars_m1.jsonl"
         bars_m5_path = self.session_dir / "bars_m5.jsonl"
+        qres_path = self.session_dir / "quarantine_resolutions.jsonl"
 
         self._quotes_file = open(quotes_path, "a", encoding="utf-8")
         self._bars_m1_file = open(bars_m1_path, "a", encoding="utf-8")
         self._bars_m5_file = open(bars_m5_path, "a", encoding="utf-8")
+        self._quarantine_resolutions_file = open(qres_path, "a", encoding="utf-8")
         logger.info(f"Initialized forward data storage session in '{self.session_dir}'.")
+
+    def _persist_quarantine_resolution(self, record: QuarantineResolutionRecord) -> None:
+        """Persist a quarantine resolution record to append-only JSONL with idempotent de-duplication."""
+        if not record or record.resolution_id in self._persisted_resolution_ids:
+            return
+
+        self._persisted_resolution_ids.add(record.resolution_id)
+        if self._quarantine_resolutions_file and not self._quarantine_resolutions_file.closed:
+            rec_dict = record.to_dict()
+            self._quarantine_resolutions_file.write(json.dumps(rec_dict) + "\n")
+            self._quarantine_resolutions_file.flush()
+            try:
+                os.fsync(self._quarantine_resolutions_file.fileno())
+            except Exception as e:
+                logger.warning(f"Error fsyncing quarantine_resolutions: {e}")
+
+            self._quarantine_resolutions_count += 1
+            res_type = record.resolution_type.value if hasattr(record.resolution_type, "value") else str(record.resolution_type)
+            self._quarantine_counts_by_type[res_type] = self._quarantine_counts_by_type.get(res_type, 0) + 1
 
     def _flush_storage(self) -> None:
         """Flush and sync all open file handles."""
-        for fh in (self._quotes_file, self._bars_m1_file, self._bars_m5_file):
+        for fh in (self._quotes_file, self._bars_m1_file, self._bars_m5_file, self._quarantine_resolutions_file):
             if fh and not fh.closed:
                 try:
                     fh.flush()
@@ -170,7 +205,7 @@ class ForwardDataCollector:
     def _close_storage(self) -> None:
         """Flush, sync, and close all open file handles."""
         self._flush_storage()
-        for fh in (self._quotes_file, self._bars_m1_file, self._bars_m5_file):
+        for fh in (self._quotes_file, self._bars_m1_file, self._bars_m5_file, self._quarantine_resolutions_file):
             if fh and not fh.closed:
                 try:
                     fh.close()
@@ -193,6 +228,14 @@ class ForwardDataCollector:
             self._previous_quote = quote
         else:
             self._rejected_ticks_count += 1
+
+        # 1b. Persist any quarantine resolution events emitted by validator
+        if hasattr(self.validator, "quarantine_resolutions"):
+            for res in self.validator.quarantine_resolutions[self._last_validator_res_idx:]:
+                self._persist_quarantine_resolution(res)
+            self._last_validator_res_idx = len(self.validator.quarantine_resolutions)
+        if getattr(val_result, "quarantine_resolution", None) is not None:
+            self._persist_quarantine_resolution(val_result.quarantine_resolution)
 
         # 2. Resample into causal M1 and M5 bars
         finalized_bars: List[ForwardBar] = []
@@ -283,6 +326,23 @@ class ForwardDataCollector:
 
         logger.info(f"ForwardDataCollector started for {self.symbol} (Session: {self.session_id}).")
 
+        # Register signal handlers for graceful shutdown on SIGINT and SIGTERM
+        loop = asyncio.get_running_loop()
+        def _sig_handler(sig_num: int) -> None:
+            try:
+                sig_name = signal.Signals(sig_num).name
+            except Exception:
+                sig_name = str(sig_num)
+            logger.info(f"ForwardDataCollector received {sig_name}; initiating graceful shutdown.")
+            self._stop_reason = f"SIGNAL_{sig_name}"
+            self.stop()
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, _sig_handler, sig)
+            except (NotImplementedError, RuntimeError, ValueError):
+                pass
+
         try:
             start_epoch = time.time()
             while self._running:
@@ -309,6 +369,11 @@ class ForwardDataCollector:
             self._stop_reason = f"ERROR: {type(e).__name__}"
             raise
         finally:
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    loop.remove_signal_handler(sig)
+                except (NotImplementedError, RuntimeError, ValueError):
+                    pass
             return await self.shutdown_async()
 
     def stop(self) -> None:
@@ -335,6 +400,17 @@ class ForwardDataCollector:
         except Exception as e:
             logger.warning(f"Error stopping connector: {e}")
 
+        # Resolve any active ongoing quarantine excursion before closing storage
+        if hasattr(self.validator, "resolve_active_quarantine_on_shutdown"):
+            unresolved_res = self.validator.resolve_active_quarantine_on_shutdown()
+            if unresolved_res is not None:
+                self._persist_quarantine_resolution(unresolved_res)
+
+        if hasattr(self.validator, "quarantine_resolutions"):
+            for res in self.validator.quarantine_resolutions[self._last_validator_res_idx:]:
+                self._persist_quarantine_resolution(res)
+            self._last_validator_res_idx = len(self.validator.quarantine_resolutions)
+
         # Close all files
         self._close_storage()
 
@@ -342,12 +418,14 @@ class ForwardDataCollector:
         quotes_path = self.session_dir / "quotes.jsonl"
         bars_m1_path = self.session_dir / "bars_m1.jsonl"
         bars_m5_path = self.session_dir / "bars_m5.jsonl"
+        qres_path = self.session_dir / "quarantine_resolutions.jsonl"
 
         data_files_meta: List[Dict[str, Any]] = []
         for path, count, desc in [
             (quotes_path, self._ticks_collected, "Raw normalized forward quotes"),
             (bars_m1_path, self._finalized_m1_count, "Finalized causal M1 bars"),
             (bars_m5_path, self._finalized_m5_count, "Finalized causal M5 bars"),
+            (qres_path, self._quarantine_resolutions_count, "Auditable quarantine resolution records"),
         ]:
             if path.exists() and path.stat().st_size > 0:
                 data_files_meta.append({
@@ -388,6 +466,14 @@ class ForwardDataCollector:
             "rejected_records": self._rejected_ticks_count,
             "finalized_m1_bars": self._finalized_m1_count,
             "finalized_m5_bars": self._finalized_m5_count,
+            "quarantine_resolution_summary": {
+                "file_name": "quarantine_resolutions.jsonl",
+                "record_count": self._quarantine_resolutions_count,
+                "size_bytes": qres_path.stat().st_size if qres_path.exists() else 0,
+                "sha256": compute_file_sha256(qres_path) if qres_path.exists() else "",
+                "schema_version": self.SCHEMA_VERSION,
+                "counts_by_type": dict(self._quarantine_counts_by_type),
+            },
             "data_files": data_files_meta,
             "connection_stats": report.reliability.to_dict(),
             "validation_stats": {
