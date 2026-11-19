@@ -206,16 +206,18 @@ class ForwardMarketDataService:
         # 2. Quote Validation & Microstructure Anomaly Detection
         val_res = self.validator.validate_quote(quote)
 
-        # If crossed quote or fatal validation error
+        # If crossed quote, fatal validation error, or quarantined observation
         if not val_res.is_valid:
             reason_str = "; ".join(val_res.rejection_reasons)
             self.feed_monitor.record_invalid_quote(reason_str)
+            status_str = "QUARANTINED" if getattr(val_res, "is_quarantined", False) else "REJECTED_INVALID"
             return IngestionResult(
-                status="REJECTED_INVALID",
+                status=status_str,
                 quote=quote,
                 is_valid=False,
                 rejection_reasons=val_res.rejection_reasons,
                 anomalies=val_res.anomalies,
+                execution_eligible=False,
             )
 
         # 3. Update Feed Health Monitor with verified valid quote

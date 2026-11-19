@@ -50,6 +50,54 @@ class MicrostructureAnomalyType(str, Enum):
     OUT_OF_ORDER = "OUT_OF_ORDER"
     SEQUENCE_GAP = "SEQUENCE_GAP"
     INVALID_DATA = "INVALID_DATA"
+    REGIME_SHIFT_CANDIDATE = "REGIME_SHIFT_CANDIDATE"
+    REGIME_SHIFT_CONFIRMED = "REGIME_SHIFT_CONFIRMED"
+
+
+class QuoteValidationStatus(str, Enum):
+    """
+    Authoritative point-in-time quote validation state taxonomy.
+    Distinguishes structural validity from statistical anomalies and quarantined regimes.
+    """
+    VALID = "VALID"                              # Structurally sound, statistically normal or confirmed post-recovery
+    QUARANTINED = "QUARANTINED"                  # Structurally sound, but statistical price move > 5σ held in candidate buffer
+    STATISTICAL_ANOMALY = "STATISTICAL_ANOMALY"  # Structurally sound, but isolated price spike / quick reversion
+    STRUCTURALLY_INVALID = "STRUCTURALLY_INVALID"# Non-positive, crossed bid/ask, bad spread, invalid timestamp, stale, etc.
+
+
+@dataclass(frozen=True)
+class RegimeShiftRecord:
+    """Audit record of a causally confirmed market price regime shift."""
+    event_id: str
+    symbol: str
+    detected_at: datetime
+    previous_mean: float
+    previous_stdev: float
+    new_mean: float
+    new_stdev: float
+    candidate_count: int
+    quarantine_start_seq: Optional[int]
+    quarantine_end_seq: Optional[int]
+    quarantine_duration_seconds: float
+    price_delta: float
+    z_score_at_shift: float
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "event_id": self.event_id,
+            "symbol": self.symbol,
+            "detected_at": self.detected_at.isoformat(),
+            "previous_mean": self.previous_mean,
+            "previous_stdev": self.previous_stdev,
+            "new_mean": self.new_mean,
+            "new_stdev": self.new_stdev,
+            "candidate_count": self.candidate_count,
+            "quarantine_start_seq": self.quarantine_start_seq,
+            "quarantine_end_seq": self.quarantine_end_seq,
+            "quarantine_duration_seconds": self.quarantine_duration_seconds,
+            "price_delta": self.price_delta,
+            "z_score_at_shift": self.z_score_at_shift,
+        }
 
 
 @dataclass(frozen=True)
