@@ -200,6 +200,12 @@ class ForwardDataCollector:
             finalized_bars = self.resampler.ingest_quote(quote)
 
         # 3. Construct persistent record dictionary
+        if is_valid:
+            validation_status = "VALID"
+        elif getattr(val_result, "is_quarantined", False):
+            validation_status = "QUARANTINED"
+        else:
+            validation_status = "INVALID"
         record: Dict[str, Any] = {
             "session_id": self.session_id,
             "sequence": self._ticks_collected,
@@ -211,7 +217,7 @@ class ForwardDataCollector:
             "spread": quote.spread,
             "provider_timestamp": quote.provider_timestamp.isoformat(),
             "receive_timestamp": recv_time.isoformat(),
-            "validation_status": "VALID" if is_valid else "INVALID",
+            "validation_status": validation_status,
             "anomalies": [a.to_dict() for a in val_result.anomalies],
             "provenance": quote.provenance.value,
             "is_execution_eligible": is_valid and quote.execution_eligible,
