@@ -26,6 +26,7 @@ from backend.app.market_data.forward.base_connector import (
 )
 from backend.app.market_data.forward.exness_connector import ExnessWebSocketConnector
 from backend.app.market_data.forward.models import (
+    BarQualityClassification,
     DataProvenance,
     ForwardBar,
     ForwardQuote,
@@ -121,6 +122,7 @@ class ForwardDataCollector:
         self._recorded_quotes: List[Dict[str, Any]] = []
         self._connection_events: List[Dict[str, Any]] = []
         self._stale_events: List[Dict[str, Any]] = []
+        self._last_disconnect_time: Optional[datetime] = None
 
         # Quarantine resolution auditing state
         self._quarantine_resolutions_count: int = 0
@@ -211,6 +213,63 @@ class ForwardDataCollector:
                     fh.close()
                 except Exception as e:
                     logger.warning(f"Error closing file handle: {e}")
+
+    def _on_connection_event(self, event_name: str, payload: Dict[str, Any]) -> None:
+        """Callback handler for transport connection events dispatched by the connector."""
+        if event_name == "DISCONNECTED":
+            self.record_disconnect(timestamp=payload.get("timestamp"), reason=payload.get("reason", "CONNECTOR_DISCONNECTED"))
+        elif event_name in ("CONNECTED", "RECONNECTED"):
+            self.record_reconnect(timestamp=payload.get("timestamp"))
+
+    def record_disconnect(self, timestamp: Optional[datetime] = None, reason: str = "WEBSOCKET_DISCONNECT") -> None:
+        """Record transport/WebSocket disconnect event and notify resampler."""
+        ts = timestamp or datetime.now(timezone.utc)
+        self._connection_events.append({
+            "event": "DISCONNECTED",
+            "reason": reason,
+            "timestamp": ts.isoformat(),
+        })
+        self._last_disconnect_time = ts
+        if hasattr(self.resampler, "register_disconnect"):
+            self.resampler.register_disconnect(ts, reason=reason)
+
+    def record_reconnect(self, timestamp: Optional[datetime] = None) -> None:
+        """Record transport/WebSocket reconnect event and notify resampler."""
+        ts = timestamp or datetime.now(timezone.utc)
+        self._connection_events.append({
+            "event": "CONNECTED",
+            "is_reconnect": True,
+            "timestamp": ts.isoformat(),
+        })
+        if getattr(self, "_last_disconnect_time", None) is not None:
+            dur = max(0.0, (ts - self._last_disconnect_time).total_seconds())
+            self._connection_events.append({
+                "event": "DISCONNECT_RESOLVED",
+                "duration_seconds": dur,
+                "timestamp": ts.isoformat(),
+            })
+            self._last_disconnect_time = None
+
+        if hasattr(self.resampler, "register_reconnect"):
+            self.resampler.register_reconnect(ts)
+
+    def record_gap(
+        self,
+        start_time: datetime,
+        end_time: datetime,
+        gap_type: str = "FEED_GAP",
+        description: Optional[str] = None,
+    ) -> None:
+        """Record an explicit internal feed gap interval and notify resampler."""
+        self._connection_events.append({
+            "event": "FEED_GAP",
+            "start": start_time.isoformat(),
+            "end": end_time.isoformat(),
+            "gap_type": gap_type,
+            "description": description,
+        })
+        if hasattr(self.resampler, "register_gap"):
+            self.resampler.register_gap(start_time, end_time, gap_type=gap_type, description=description)
 
     def _on_quote_received(self, quote: ForwardQuote) -> None:
         """Handler called when a quote is dispatched by the connector."""
@@ -324,8 +383,10 @@ class ForwardDataCollector:
             "timestamp": self._start_time.isoformat(),
         })
 
-        # Subscribe to connector quotes
+        # Subscribe to connector quotes and connection events
         self.connector.subscribe(self._on_quote_received)
+        if hasattr(self.connector, "subscribe_connection_event"):
+            self.connector.subscribe_connection_event(self._on_connection_event)
 
         # Launch connector if not already running
         if not self.connector.is_connected():
@@ -479,6 +540,32 @@ class ForwardDataCollector:
             collection_end=self._end_time,
         )
 
+        # Collect bar quality classifications and gap summary for Phase 10.2
+        m1_quality_counts: Dict[str, int] = {k.value: 0 for k in BarQualityClassification}
+        m5_quality_counts: Dict[str, int] = {k.value: 0 for k in BarQualityClassification}
+        research_eligible_m1 = 0
+        research_eligible_m5 = 0
+
+        if hasattr(self.resampler, "get_finalized_bars"):
+            for b in self.resampler.get_finalized_bars("M1"):
+                qc_str = b.quality_classification.value if hasattr(b.quality_classification, "value") else str(b.quality_classification)
+                m1_quality_counts[qc_str] = m1_quality_counts.get(qc_str, 0) + 1
+                if b.is_research_eligible:
+                    research_eligible_m1 += 1
+            for b in self.resampler.get_finalized_bars("M5"):
+                qc_str = b.quality_classification.value if hasattr(b.quality_classification, "value") else str(b.quality_classification)
+                m5_quality_counts[qc_str] = m5_quality_counts.get(qc_str, 0) + 1
+                if b.is_research_eligible:
+                    research_eligible_m5 += 1
+
+        gap_list = getattr(self.resampler, "_gap_records", [])
+        gap_summary = {
+            "total_gaps_detected": len(gap_list),
+            "disconnect_gaps": sum(1 for g in gap_list if g.gap_type == "DISCONNECT"),
+            "silence_gaps": sum(1 for g in gap_list if g.gap_type in ("INTERNAL_GAP", "QUOTE_SILENCE")),
+            "total_gap_duration_seconds": round(sum((g.end_time - g.start_time).total_seconds() for g in gap_list), 3),
+        }
+
         # Assemble Session Manifest
         manifest = {
             "session_id": self.session_id,
@@ -497,6 +584,13 @@ class ForwardDataCollector:
             "rejected_records": self._rejected_ticks_count,
             "finalized_m1_bars": self._finalized_m1_count,
             "finalized_m5_bars": self._finalized_m5_count,
+            "quality_classification_summary": {
+                "m1_bars": m1_quality_counts,
+                "m5_bars": m5_quality_counts,
+                "research_eligible_m1_bars": research_eligible_m1,
+                "research_eligible_m5_bars": research_eligible_m5,
+            },
+            "gap_summary": gap_summary,
             "quarantine_resolution_summary": {
                 "file_name": "quarantine_resolutions.jsonl",
                 "record_count": self._quarantine_resolutions_count,
