@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import hashlib
+import math
 from typing import Any, Dict, Optional
 
 
@@ -234,6 +235,13 @@ class ForwardBar:
     Causal forward streaming bar (M1 or M5).
     Strict interval semantics: [interval_start, interval_end).
     Preserves separate Bid and Ask OHLC, volume accumulation, and finalization watermark.
+
+    Metadata semantics:
+    - is_finalized: True indicates the bar has been emitted and closed by the collector/resampler.
+    - is_partial: True indicates the collector/feed did not cover the entire intended market interval.
+    - expected_duration_seconds: Nominal interval duration in seconds (60.0 for M1, 300.0 for M5).
+    - observed_duration_seconds: Duration of the interval covered by active collection.
+    - completeness_ratio: observed_duration_seconds / expected_duration_seconds, strictly in [0.0, 1.0].
     """
     symbol: str
     timeframe: str
@@ -259,6 +267,23 @@ class ForwardBar:
     feed_session_id: str = "session_0"
     is_finalized: bool = False
     finalized_at: Optional[datetime] = None
+    is_partial: bool = False
+    expected_duration_seconds: float = 60.0
+    observed_duration_seconds: float = 60.0
+    completeness_ratio: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.expected_duration_seconds <= 0.0 or not math.isfinite(self.expected_duration_seconds):
+            if self.interval_end and self.interval_start:
+                self.expected_duration_seconds = max(1.0, (self.interval_end - self.interval_start).total_seconds())
+            else:
+                self.expected_duration_seconds = 60.0 if self.timeframe == "M1" else 300.0
+
+        if math.isnan(self.completeness_ratio) or self.completeness_ratio < -1e-6 or self.completeness_ratio > 1.0 + 1e-6:
+            raise ValueError(f"completeness_ratio must be in [0.0, 1.0], got {self.completeness_ratio}")
+
+        self.completeness_ratio = round(max(0.0, min(1.0, float(self.completeness_ratio))), 6)
+        self.observed_duration_seconds = round(max(0.0, min(self.expected_duration_seconds, float(self.observed_duration_seconds))), 6)
 
     def update_quote(self, quote: ForwardQuote) -> None:
         """Incorporate a new causal point quote observation into this bar."""
@@ -290,10 +315,24 @@ class ForwardBar:
             self.low = mid
         self.close = mid
 
-    def finalize(self, finalized_at: Optional[datetime] = None) -> None:
-        """Mark bar as finalized and immutable."""
+    def finalize(
+        self,
+        finalized_at: Optional[datetime] = None,
+        is_partial: Optional[bool] = None,
+        observed_duration_seconds: Optional[float] = None,
+        completeness_ratio: Optional[float] = None,
+    ) -> None:
+        """Mark bar as finalized and immutable, with optional completeness updates."""
         self.is_finalized = True
         self.finalized_at = finalized_at or datetime.now(timezone.utc)
+        if is_partial is not None:
+            self.is_partial = is_partial
+        if observed_duration_seconds is not None:
+            self.observed_duration_seconds = round(max(0.0, min(self.expected_duration_seconds, float(observed_duration_seconds))), 6)
+        if completeness_ratio is not None:
+            if math.isnan(completeness_ratio) or completeness_ratio < -1e-6 or completeness_ratio > 1.0 + 1e-6:
+                raise ValueError(f"completeness_ratio must be in [0.0, 1.0], got {completeness_ratio}")
+            self.completeness_ratio = round(max(0.0, min(1.0, float(completeness_ratio))), 6)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -317,11 +356,59 @@ class ForwardBar:
             "close": self.close,
             "tick_count": self.tick_count,
             "tick_volume": self.tick_volume,
-            "provenance": self.provenance.value,
+            "provenance": self.provenance.value if hasattr(self.provenance, "value") else str(self.provenance),
             "feed_session_id": self.feed_session_id,
             "is_finalized": self.is_finalized,
             "finalized_at": self.finalized_at.isoformat() if self.finalized_at else None,
+            "is_partial": self.is_partial,
+            "expected_duration_seconds": self.expected_duration_seconds,
+            "observed_duration_seconds": self.observed_duration_seconds,
+            "completeness_ratio": self.completeness_ratio,
         }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> ForwardBar:
+        """Construct ForwardBar from dictionary with backwards compatibility for legacy records."""
+        prov_raw = data.get("provenance", DataProvenance.LOCAL_SIMULATION.value)
+        try:
+            provenance = DataProvenance(prov_raw)
+        except ValueError:
+            provenance = DataProvenance.LOCAL_SIMULATION
+
+        istart = datetime.fromisoformat(data["interval_start"])
+        iend = datetime.fromisoformat(data["interval_end"])
+        nominal_dur = (iend - istart).total_seconds()
+
+        return cls(
+            symbol=data["symbol"],
+            timeframe=data["timeframe"],
+            interval_start=istart,
+            interval_end=iend,
+            first_observation_timestamp=datetime.fromisoformat(data["first_observation_timestamp"]),
+            last_observation_timestamp=datetime.fromisoformat(data["last_observation_timestamp"]),
+            bid_open=float(data["bid_open"]),
+            bid_high=float(data["bid_high"]),
+            bid_low=float(data["bid_low"]),
+            bid_close=float(data["bid_close"]),
+            ask_open=float(data["ask_open"]),
+            ask_high=float(data["ask_high"]),
+            ask_low=float(data["ask_low"]),
+            ask_close=float(data["ask_close"]),
+            open=float(data["open"]),
+            high=float(data["high"]),
+            low=float(data["low"]),
+            close=float(data["close"]),
+            tick_count=int(data["tick_count"]),
+            tick_volume=float(data.get("tick_volume", 0.0)),
+            provenance=provenance,
+            feed_session_id=data.get("feed_session_id", "session_0"),
+            is_finalized=bool(data.get("is_finalized", False)),
+            finalized_at=datetime.fromisoformat(data["finalized_at"]) if data.get("finalized_at") else None,
+            is_partial=bool(data.get("is_partial", False)),
+            expected_duration_seconds=float(data.get("expected_duration_seconds", nominal_dur)),
+            observed_duration_seconds=float(data.get("observed_duration_seconds", nominal_dur)),
+            completeness_ratio=float(data.get("completeness_ratio", 1.0)),
+        )
 
 
 @dataclass(frozen=True)

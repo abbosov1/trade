@@ -220,6 +220,16 @@ class ForwardDataCollector:
         recv_time = datetime.now(timezone.utc)
         self._ticks_collected += 1
 
+        # Synchronize resampler feed start time on first received tick
+        if self._ticks_collected == 1 and hasattr(self.resampler, "feed_start_time"):
+            if self.resampler.feed_start_time is None:
+                if self._start_time and abs((self._start_time - quote.provider_timestamp).total_seconds()) <= 300:
+                    self.resampler.feed_start_time = self._start_time
+                else:
+                    self.resampler.feed_start_time = quote.provider_timestamp
+            elif abs((self.resampler.feed_start_time - quote.provider_timestamp).total_seconds()) > 86400:
+                self.resampler.feed_start_time = quote.provider_timestamp
+
         # 1. Validate quote
         val_result = self.validator.validate_quote(quote)
         is_valid = val_result.is_valid
@@ -410,6 +420,27 @@ class ForwardDataCollector:
             for res in self.validator.quarantine_resolutions[self._last_validator_res_idx:]:
                 self._persist_quarantine_resolution(res)
             self._last_validator_res_idx = len(self.validator.quarantine_resolutions)
+
+        # Flush any trailing partial bars currently open in the resampler
+        if hasattr(self.resampler, "flush"):
+            feed_end = self._end_time
+            if self._previous_quote and abs((self._end_time - self._previous_quote.provider_timestamp).total_seconds()) > 300:
+                feed_end = self._previous_quote.provider_timestamp
+
+            flushed_bars = self.resampler.flush(feed_end_time=feed_end)
+            for bar in flushed_bars:
+                bar_dict = bar.to_dict()
+                bar_dict["session_id"] = self.session_id
+                if bar.timeframe == "M1":
+                    self._finalized_m1_count += 1
+                    if self._bars_m1_file and not self._bars_m1_file.closed:
+                        self._bars_m1_file.write(json.dumps(bar_dict) + "\n")
+                        self._bars_m1_file.flush()
+                elif bar.timeframe == "M5":
+                    self._finalized_m5_count += 1
+                    if self._bars_m5_file and not self._bars_m5_file.closed:
+                        self._bars_m5_file.write(json.dumps(bar_dict) + "\n")
+                        self._bars_m5_file.flush()
 
         # Close all files
         self._close_storage()
