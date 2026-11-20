@@ -2,6 +2,14 @@
 Phase 10.3: Research Dataset Construction & Verification Package.
 """
 
+from backend.app.market_data.research.adapter import (
+    DEFAULT_DATASET_ROOT,
+    DatasetAdapterError,
+    DatasetPathSecurityError,
+    ResearchDatasetAdapter,
+    SchemaAdaptationError,
+    UnexpectedIntervalGapError,
+)
 from backend.app.market_data.research.builder import (
     BUILDER_VERSION,
     DEFAULT_PERMITTED_SOURCE_ROOT,
@@ -58,4 +66,10 @@ __all__ = [
     "DatasetAlreadyExistsError",
     "IntegrityVerificationError",
     "MalformedSessionDataError",
+    "DEFAULT_DATASET_ROOT",
+    "ResearchDatasetAdapter",
+    "DatasetAdapterError",
+    "DatasetPathSecurityError",
+    "SchemaAdaptationError",
+    "UnexpectedIntervalGapError",
 ]
