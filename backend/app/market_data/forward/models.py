@@ -450,47 +450,143 @@ class ForwardBar:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> ForwardBar:
         """
-        Construct ForwardBar from dictionary with backwards compatibility for legacy records.
-        Enforces that unmeasured legacy records lacking explicit coverage metadata cannot claim
-        full coverage or research eligibility.
+        Construct ForwardBar from dictionary with strict coverage measurement validation
+        and safe backwards compatibility for legacy records.
+
+        Enforces:
+        1. A complete coverage measurement tuple is required:
+           ('is_partial', 'observed_duration_seconds', 'completeness_ratio').
+           Partial or fragmented coverage keys are rejected as unmeasured.
+        2. Expected duration is either validly provided or safely derived from valid interval bounds.
+        3. Coverage measurements must be finite, non-negative, and internally consistent:
+           - observed_duration <= expected_duration (within tolerance)
+           - completeness_ratio ~= observed_duration / expected_duration (within tolerance)
+           - is_partial agrees with completeness_ratio
+           - partial coverage cannot retain COMPLETE classification
+           - COMPLETE classification cannot coexist with gap/disconnect metadata.
+        4. Research eligibility is derived conservatively; serialized True flags are never trusted alone.
+        5. Unmeasured legacy records or invalid/inconsistent records safely fall back to:
+           is_partial=True, completeness_ratio=0.0, observed_duration_seconds=0.0,
+           quality_classification=INSUFFICIENT_COVERAGE, is_research_eligible=False.
+        6. Historical OHLC, timestamps, tick count, and valid provenance are preserved.
         """
+        # 1. Provenance validation (positive allowlist)
         prov_raw = data.get("provenance", DataProvenance.LOCAL_SIMULATION.value)
         try:
             provenance = DataProvenance(prov_raw)
         except ValueError:
             provenance = DataProvenance.LOCAL_SIMULATION
 
-        istart = datetime.fromisoformat(data["interval_start"])
-        iend = datetime.fromisoformat(data["interval_end"])
-        nominal_dur = (iend - istart).total_seconds()
+        # 2. Interval boundaries validation
+        valid_interval = False
+        nominal_dur = 60.0
+        istart: Optional[datetime] = None
+        iend: Optional[datetime] = None
+        try:
+            if "interval_start" in data and "interval_end" in data:
+                istart = datetime.fromisoformat(data["interval_start"])
+                iend = datetime.fromisoformat(data["interval_end"])
+                if iend > istart:
+                    nominal_dur = (iend - istart).total_seconds()
+                    if nominal_dur > 0 and math.isfinite(nominal_dur):
+                        valid_interval = True
+        except Exception:
+            valid_interval = False
 
-        # Check whether coverage metadata was explicitly measured and recorded (Phase 10.1+)
-        has_explicit_coverage = (
-            "completeness_ratio" in data
-            or "observed_duration_seconds" in data
-            or "is_partial" in data
-            or "quality_classification" in data
+        if not valid_interval:
+            # Fallback timestamps if missing or invalid
+            now_dt = datetime.now(timezone.utc)
+            istart = istart or now_dt
+            iend = iend or (istart + timedelta(seconds=nominal_dur))
+
+        # 3. Check for the complete coverage measurement tuple
+        COVERAGE_TOLERANCE = 1e-3  # 1 ms tolerance
+
+        has_complete_coverage_tuple = (
+            "is_partial" in data
+            and "observed_duration_seconds" in data
+            and "completeness_ratio" in data
         )
 
-        if not has_explicit_coverage:
-            # Legacy pre-Phase-10 record: coverage was never measured.
-            # Must not assume complete coverage or grant research eligibility!
+        is_valid_and_consistent = False
+        is_part = True
+        obs_dur = 0.0
+        c_ratio = 0.0
+        exp_dur = nominal_dur
+
+        if has_complete_coverage_tuple:
+            try:
+                raw_is_part = data["is_partial"]
+                raw_obs_dur = float(data["observed_duration_seconds"])
+                raw_c_ratio = float(data["completeness_ratio"])
+
+                # is_partial must be boolean
+                if isinstance(raw_is_part, bool):
+                    is_part_candidate = raw_is_part
+                else:
+                    is_part_candidate = None
+
+                # Check expected duration
+                if "expected_duration_seconds" in data:
+                    raw_exp = float(data["expected_duration_seconds"])
+                    if math.isfinite(raw_exp) and raw_exp > 0.0:
+                        exp_dur_candidate = raw_exp
+                    else:
+                        exp_dur_candidate = None
+                else:
+                    exp_dur_candidate = nominal_dur if valid_interval else None
+
+                if (
+                    is_part_candidate is not None
+                    and exp_dur_candidate is not None
+                    and math.isfinite(raw_obs_dur)
+                    and math.isfinite(raw_c_ratio)
+                    and raw_obs_dur >= -COVERAGE_TOLERANCE
+                    and raw_c_ratio >= -COVERAGE_TOLERANCE
+                    and raw_c_ratio <= 1.0 + COVERAGE_TOLERANCE
+                ):
+                    # Clamp candidate values to valid numerical ranges
+                    exp_dur_val = round(max(1.0, exp_dur_candidate), 6)
+                    obs_dur_val = round(max(0.0, min(exp_dur_val, raw_obs_dur)), 6)
+                    c_ratio_val = round(max(0.0, min(1.0, raw_c_ratio)), 6)
+
+                    # Consistency check 1: observed duration cannot exceed expected duration
+                    dur_ok = (raw_obs_dur <= exp_dur_val + COVERAGE_TOLERANCE)
+
+                    # Consistency check 2: completeness ratio must agree with obs_dur / exp_dur
+                    expected_ratio = obs_dur_val / exp_dur_val if exp_dur_val > 0 else 0.0
+                    ratio_ok = (abs(c_ratio_val - expected_ratio) <= COVERAGE_TOLERANCE)
+
+                    # Consistency check 3: is_partial must agree with measured coverage
+                    # If coverage is strictly less than 1.0 (with margin), is_partial must be True
+                    if c_ratio_val < (1.0 - 1e-4) and not is_part_candidate:
+                        partial_ok = False
+                    else:
+                        partial_ok = True
+
+                    if dur_ok and ratio_ok and partial_ok:
+                        is_valid_and_consistent = True
+                        is_part = is_part_candidate
+                        obs_dur = obs_dur_val
+                        c_ratio = c_ratio_val
+                        exp_dur = exp_dur_val
+            except Exception:
+                is_valid_and_consistent = False
+
+        if not is_valid_and_consistent:
+            # Unmeasured legacy record, or missing/fragmented/inconsistent coverage metadata
             is_part = True
-            exp_dur = float(data.get("expected_duration_seconds", nominal_dur))
             obs_dur = 0.0
             c_ratio = 0.0
+            exp_dur = nominal_dur if valid_interval else 60.0
             qc = BarQualityClassification.INSUFFICIENT_COVERAGE
             research_eligible = False
             gap_cnt = int(data.get("gap_count", 0))
             uncovered_gap_sec = float(data.get("uncovered_gap_seconds", 0.0))
         else:
-            # Explicit coverage metadata exists (Phase 10.1 or Phase 10.2)
-            is_part = bool(data.get("is_partial", False))
-            c_ratio = float(data.get("completeness_ratio", 1.0 if not is_part else 0.0))
-            exp_dur = float(data.get("expected_duration_seconds", nominal_dur))
-            obs_dur = float(data.get("observed_duration_seconds", exp_dur * c_ratio))
-            gap_cnt = int(data.get("gap_count", 0))
-            uncovered_gap_sec = float(data.get("uncovered_gap_seconds", 0.0))
+            # Valid, consistent coverage measurements present
+            gap_cnt = max(0, int(data.get("gap_count", 0)))
+            uncovered_gap_sec = max(0.0, float(data.get("uncovered_gap_seconds", 0.0)))
 
             qc_raw = data.get("quality_classification")
             if qc_raw is not None:
@@ -498,34 +594,52 @@ class ForwardBar:
                     qc = BarQualityClassification(qc_raw)
                 except ValueError:
                     qc = BarQualityClassification.INSUFFICIENT_COVERAGE if is_part else BarQualityClassification.COMPLETE
-            else:
-                # Phase 10.1 record: has is_partial/completeness_ratio but lacks quality_classification
-                if is_part:
-                    qc = BarQualityClassification.INITIAL_PARTIAL
-                elif c_ratio < 0.95:
+
+                # Consistency check 4: Partial coverage cannot retain COMPLETE classification
+                if is_part and qc == BarQualityClassification.COMPLETE:
                     qc = BarQualityClassification.INSUFFICIENT_COVERAGE
+
+                # Consistency check 5: COMPLETE classification cannot coexist with gap/disconnect metadata
+                if (gap_cnt > 0 or uncovered_gap_sec > 0.0) and qc == BarQualityClassification.COMPLETE:
+                    qc = BarQualityClassification.INTERNAL_GAP
+            else:
+                # Legitimate Phase 10.1 record with valid complete coverage tuple but no quality classification
+                if is_part or c_ratio < 0.95:
+                    qc = BarQualityClassification.INITIAL_PARTIAL if is_part else BarQualityClassification.INSUFFICIENT_COVERAGE
                 else:
                     qc = BarQualityClassification.COMPLETE
 
-            if "is_research_eligible" in data:
-                research_eligible = bool(data["is_research_eligible"])
-            else:
-                research_eligible = (
-                    not is_part
-                    and c_ratio >= 0.95
-                    and qc == BarQualityClassification.COMPLETE
-                    and gap_cnt == 0
-                    and uncovered_gap_sec == 0.0
-                    and provenance in (DataProvenance.LIVE_SOURCE, DataProvenance.HISTORICAL)
-                )
+            # Conservative research eligibility: never trust serialized True flag alone
+            is_eligible_flag = bool(data.get("is_research_eligible", True))
+            research_eligible = (
+                is_eligible_flag
+                and not is_part
+                and c_ratio >= 0.95
+                and qc == BarQualityClassification.COMPLETE
+                and gap_cnt == 0
+                and uncovered_gap_sec == 0.0
+                and provenance in (DataProvenance.LIVE_SOURCE, DataProvenance.HISTORICAL)
+            )
+
+        # Parse observation timestamps safely
+        first_obs = (
+            datetime.fromisoformat(data["first_observation_timestamp"])
+            if "first_observation_timestamp" in data
+            else istart
+        )
+        last_obs = (
+            datetime.fromisoformat(data["last_observation_timestamp"])
+            if "last_observation_timestamp" in data
+            else iend
+        )
 
         return cls(
             symbol=data["symbol"],
             timeframe=data["timeframe"],
             interval_start=istart,
             interval_end=iend,
-            first_observation_timestamp=datetime.fromisoformat(data["first_observation_timestamp"]),
-            last_observation_timestamp=datetime.fromisoformat(data["last_observation_timestamp"]),
+            first_observation_timestamp=first_obs,
+            last_observation_timestamp=last_obs,
             bid_open=float(data["bid_open"]),
             bid_high=float(data["bid_high"]),
             bid_low=float(data["bid_low"]),
