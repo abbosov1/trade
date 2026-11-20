@@ -10,7 +10,7 @@ Orchestrates:
 """
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import logging
 import pandas as pd
 import pyarrow as pa
@@ -23,6 +23,31 @@ from backend.app.quant.features.alignment import MultiTimeframeAligner
 
 logger = logging.getLogger("quant.feature_pipeline")
 
+# Phase 4 Safety: Holdout boundary cutoff strictly enforced
+HOLDOUT_CUTOFF_UTC = pd.Timestamp("2026-01-01 00:00:00", tz="UTC")
+
+# Strict forbidden substrings for data security boundaries
+FORBIDDEN_PATH_SUBSTRINGS: Tuple[str, ...] = (
+    "holdout",
+    "parquet/XAUUSD",
+    "development_dataset.parquet",
+)
+
+# Standard default permitted source root (Phase 10 research datasets)
+DEFAULT_PERMITTED_SOURCE_ROOTS: Tuple[Path, ...] = (
+    Path("data/research_datasets").resolve(),
+)
+
+
+class FeaturePipelineSecurityError(RuntimeError):
+    """Raised when an unapproved, unpartitioned, or protected path is accessed."""
+    pass
+
+
+class HoldoutAccessViolationError(RuntimeError):
+    """Raised when data containing timestamps >= 2026-01-01 UTC is detected."""
+    pass
+
 
 class FeaturePipeline:
     """
@@ -31,18 +56,100 @@ class FeaturePipeline:
 
     def __init__(
         self,
-        parquet_lake_dir: str = "data/parquet/XAUUSD",
+        parquet_lake_dir: Optional[Union[str, Path]] = None,
         features_output_dir: str = "data/features/XAUUSD",
-        warmup_bars: int = 200
+        warmup_bars: int = 200,
+        permitted_source_roots: Optional[List[Union[str, Path]]] = None,
     ):
-        self.lake_dir = Path(parquet_lake_dir)
-        self.output_dir = Path(features_output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        if parquet_lake_dir is None:
+            raise ValueError(
+                "CRITICAL: FeaturePipeline requires explicit 'parquet_lake_dir' configuration. "
+                "Implicit fallback to unpartitioned legacy directories has been eliminated."
+            )
+
+        self.permitted_roots: List[Path] = [
+            Path(p).resolve()
+            for p in (permitted_source_roots if permitted_source_roots is not None else DEFAULT_PERMITTED_SOURCE_ROOTS)
+        ]
+
+        self.lake_dir = self._validate_and_resolve_source_path(parquet_lake_dir)
+        self.output_dir = self._validate_output_dir(features_output_dir)
         self.warmup_bars = warmup_bars
 
         self.session_classifier = GoldMarketSessionClassifier()
         self.regime_detector = GoldMarketRegimeDetector()
         self.aligner = MultiTimeframeAligner(base_tf="M5")
+
+    def _validate_and_resolve_source_path(self, lake_dir: Union[str, Path]) -> Path:
+        """
+        Validates that the source directory is an approved, non-contaminated path.
+        Fails closed on:
+        - Non-existent directories.
+        - Path traversal escapes (..).
+        - Symlink escapes pointing outside allowed roots.
+        - Unpartitioned legacy canonical directory (data/parquet/XAUUSD).
+        - Any protected or holdout path.
+        """
+        raw_path = Path(lake_dir)
+        try:
+            resolved = raw_path.resolve(strict=True)
+        except (FileNotFoundError, RuntimeError) as e:
+            raise FileNotFoundError(f"Source directory does not exist or is inaccessible: {raw_path} ({e})")
+
+        # 1. Prohibit unpartitioned legacy canonical directory
+        prohibited_canonical = Path("data/parquet/XAUUSD").resolve()
+        if resolved == prohibited_canonical or prohibited_canonical in resolved.parents:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Access to unpartitioned legacy canonical directory '{resolved}' is strictly prohibited. "
+                "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+            )
+
+        # 2. Check holdout root and path components
+        holdout_root = Path("data/holdout").resolve()
+        if resolved == holdout_root or holdout_root in resolved.parents or "holdout" in resolved.parts:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Path '{resolved}' accesses sealed holdout data. "
+                "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+            )
+
+        # 3. Check development dataset and protected artifacts
+        if "development_dataset.parquet" in resolved.parts or "development_dataset.parquet" == resolved.name:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Path '{resolved}' references protected development dataset artifact. "
+                "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+            )
+
+        if not resolved.is_dir():
+            raise NotADirectoryError(f"Source path is not a directory: {resolved}")
+
+        # 4. Verify path is within at least one permitted source root
+        is_permitted = any(
+            (root == resolved or root in resolved.parents)
+            for root in self.permitted_roots
+        )
+        if not is_permitted:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Source path '{resolved}' is not within any approved source root."
+            )
+
+        return resolved
+
+    def _validate_output_dir(self, output_dir: Union[str, Path]) -> Path:
+        """Ensures output directory does not target protected areas."""
+        out_path = Path(output_dir)
+        resolved = out_path.resolve()
+        holdout_root = Path("data/holdout").resolve()
+        prohibited_canonical = Path("data/parquet/XAUUSD").resolve()
+        if resolved == holdout_root or holdout_root in resolved.parents or "holdout" in resolved.parts:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Output directory '{resolved}' cannot target holdout path."
+            )
+        if resolved == prohibited_canonical or prohibited_canonical in resolved.parents:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Output directory '{resolved}' cannot target canonical directory."
+            )
+        resolved.mkdir(parents=True, exist_ok=True)
+        return resolved
 
     def process_timeframe(self, df_raw: pd.DataFrame, prefix: str = "") -> pd.DataFrame:
         """
@@ -63,11 +170,53 @@ class FeaturePipeline:
         """
         Build the unified M5 feature dataset with PIT-aligned M15, H1, and H4 features.
         """
-        logger.info("Loading resampled Parquet datasets...")
-        df_m5_raw = pd.read_parquet(self.lake_dir / "XAUUSD_M5.parquet")
-        df_m15_raw = pd.read_parquet(self.lake_dir / "XAUUSD_M15.parquet")
-        df_h1_raw = pd.read_parquet(self.lake_dir / "XAUUSD_H1.parquet")
-        df_h4_raw = pd.read_parquet(self.lake_dir / "XAUUSD_H4.parquet")
+        logger.info(f"Validating and loading multi-timeframe Parquet inputs from {self.lake_dir}...")
+
+        # 1. Validate required timeframe files exist and do not escape via symlinks
+        required_tfs = ["M5", "M15", "H1", "H4"]
+        raw_dfs: Dict[str, pd.DataFrame] = {}
+
+        for tf in required_tfs:
+            tf_file = self.lake_dir / f"XAUUSD_{tf}.parquet"
+            if not tf_file.exists() or not tf_file.is_file():
+                raise FileNotFoundError(
+                    f"Missing required timeframe input file '{tf_file.name}' in '{self.lake_dir}'."
+                )
+            resolved_tf = tf_file.resolve(strict=True)
+            if not (self.lake_dir == resolved_tf.parent or self.lake_dir in resolved_tf.parents):
+                raise FeaturePipelineSecurityError(
+                    f"SECURITY VIOLATION: Input file '{tf_file}' resolves outside source directory: '{resolved_tf}'."
+                )
+
+            df_tf = pd.read_parquet(resolved_tf)
+            if len(df_tf) == 0:
+                raise ValueError(f"Required timeframe input '{tf_file.name}' is empty (0 rows).")
+
+            # 2. Enforce timestamp and provenance boundaries
+            if "timestamp" not in df_tf.columns:
+                raise KeyError(f"Required column 'timestamp' missing from '{tf_file.name}'.")
+
+            ts_series = pd.to_datetime(df_tf["timestamp"], utc=True)
+            if (ts_series >= HOLDOUT_CUTOFF_UTC).any():
+                raise HoldoutAccessViolationError(
+                    f"SECURITY VIOLATION: File '{tf_file.name}' contains observations >= 2026-01-01 UTC. "
+                    "Holdout data access is strictly forbidden. "
+                    "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+                )
+
+            if "provenance" in df_tf.columns:
+                if (df_tf["provenance"] == "DISPLAY_ONLY").any():
+                    raise ValueError(
+                        f"CRITICAL: File '{tf_file.name}' contains DISPLAY_ONLY provenance records. "
+                        "Display-only data cannot enter feature pipeline."
+                    )
+
+            raw_dfs[tf] = df_tf
+
+        df_m5_raw = raw_dfs["M5"]
+        df_m15_raw = raw_dfs["M15"]
+        df_h1_raw = raw_dfs["H1"]
+        df_h4_raw = raw_dfs["H4"]
 
         logger.info(f"Loaded: M5={len(df_m5_raw)}, M15={len(df_m15_raw)}, H1={len(df_h1_raw)}, H4={len(df_h4_raw)}")
 
