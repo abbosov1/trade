@@ -21,6 +21,7 @@ from backend.app.quant.backtesting.engine import (
     BacktestConfig,
     InstitutionalBacktester,
     M1QuoteCache,
+    _seal_quote_cache_for_testing,
 )
 from backend.app.quant.backtesting.metrics import (
     calculate_performance_metrics,
@@ -99,7 +100,7 @@ def synthetic_m1_quote_cache() -> M1QuoteCache:
     mid_close = (close_bid + close_ask) / 2.0
     spread = open_ask - open_bid
 
-    return M1QuoteCache(
+    raw_cache = M1QuoteCache(
         m1_ts_us=ts_us,
         m1_open=mid_open,
         m1_high=mid_high,
@@ -120,6 +121,7 @@ def synthetic_m1_quote_cache() -> M1QuoteCache:
         _m1_low_ask=low_ask,
         _m1_close_ask=close_ask,
     )
+    return _seal_quote_cache_for_testing(raw_cache)
 
 
 # =========================================================================

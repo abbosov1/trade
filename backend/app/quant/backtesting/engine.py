@@ -21,17 +21,22 @@ Implements deterministic counterfactual quote replay across chronological walk-f
 7. Disjoint fixed-trade-set sensitivity and scenario-aware gating sensitivity.
 """
 
+import hashlib
+import hmac
 import json
 import logging
+import os
+import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
 import pyarrow.dataset as ds
 
+from backend.app.market_data.forward.models import DataProvenance
 from backend.app.quant.backtesting.metrics import (
     PerformanceMetrics,
     calculate_performance_metrics,
@@ -49,6 +54,26 @@ logger = logging.getLogger(__name__)
 
 HOLDOUT_CUTOFF_UTC = "2026-01-01 00:00:00+00:00"
 
+# Strict forbidden substrings for data security boundaries
+FORBIDDEN_PATH_SUBSTRINGS: Tuple[str, ...] = (
+    "holdout",
+    "parquet/XAUUSD",
+    "development_dataset.parquet",
+)
+
+# Fixed immutable production allowlist of permitted source roots established by Phase 10 conventions
+DEFAULT_PERMITTED_SOURCE_ROOTS: Tuple[Path, ...] = (
+    Path("data/research_datasets").resolve(),
+)
+
+# Authoritative accepted source provenance values for institutional quote replay
+APPROVED_PROVENANCE_VALUES: Tuple[str, ...] = (
+    DataProvenance.LIVE_SOURCE.value,
+)
+
+# Secret HMAC key generated per process to seal verified quote caches against tampering or caller forgery
+_SEAL_SECRET: bytes = secrets.token_bytes(32)
+
 
 class CalibratedPredictionsError(RuntimeError):
     """Raised when calibrated predictions are missing, mismatched, or corrupt."""
@@ -57,6 +82,16 @@ class CalibratedPredictionsError(RuntimeError):
 
 class HoldoutAccessViolationError(RuntimeError):
     """Raised when any code attempts to access sealed holdout data."""
+    pass
+
+
+class QuoteCacheSecurityError(RuntimeError):
+    """Raised when quote cache path security or boundary invariant is violated."""
+    pass
+
+
+class QuoteCacheProvenanceError(RuntimeError):
+    """Raised when quote cache provenance, source identity, manifest checksum, or integrity validation fails."""
     pass
 
 
@@ -82,6 +117,15 @@ class M1QuoteCache:
     _m1_high_ask: Optional[np.ndarray] = None
     _m1_low_ask: Optional[np.ndarray] = None
     _m1_close_ask: Optional[np.ndarray] = None
+    provenance: str = "UNVERIFIED"
+    source_dataset_id: str = ""
+    source_path: str = ""
+    manifest_sha256: Optional[str] = None
+    dataset_sha256: Optional[str] = None
+    content_sha256: Optional[str] = None
+    schema_version: str = "1.0"
+    is_verified: bool = False
+    _integrity_seal: Optional[str] = None
 
     @property
     def m1_open_bid(self) -> np.ndarray:
@@ -120,6 +164,213 @@ class M1QuoteCache:
         return self._m1_open_bid is not None
 
 
+def compute_cache_content_hash(cache: M1QuoteCache) -> str:
+    """Computes a deterministic SHA-256 hash over contiguous array byte buffers of M1QuoteCache."""
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(cache.m1_ts_us).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_open).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_high).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_low).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_close).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_spread).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_bid).tobytes())
+    h.update(np.ascontiguousarray(cache.m1_ask).tobytes())
+    if cache._m1_open_bid is not None:
+        h.update(np.ascontiguousarray(cache._m1_open_bid).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_high_bid).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_low_bid).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_close_bid).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_open_ask).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_high_ask).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_low_ask).tobytes())
+        h.update(np.ascontiguousarray(cache._m1_close_ask).tobytes())
+    return h.hexdigest()
+
+
+def compute_integrity_seal(
+    provenance: str,
+    source_dataset_id: str,
+    source_path: str,
+    manifest_sha256: Optional[str],
+    dataset_sha256: Optional[str],
+    content_sha256: str,
+) -> str:
+    """Computes an HMAC-SHA256 signature binding quote provenance metadata to content bytes."""
+    payload = f"{provenance}:{source_dataset_id}:{source_path}:{manifest_sha256 or ''}:{dataset_sha256 or ''}:{content_sha256}"
+    return hmac.new(_SEAL_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def seal_verified_quote_cache(
+    cache: M1QuoteCache,
+    provenance: str,
+    source_dataset_id: str,
+    source_path: str,
+    manifest_sha256: Optional[str] = None,
+    dataset_sha256: Optional[str] = None,
+    schema_version: str = "1.0",
+) -> M1QuoteCache:
+    """
+    Seals a verified M1QuoteCache with provenance metadata, content digest, and HMAC integrity token.
+    Enforces positive provenance and seals array buffers into read-only mode.
+    """
+    if provenance not in APPROVED_PROVENANCE_VALUES:
+        raise QuoteCacheProvenanceError(
+            f"Cannot seal quote cache with unapproved provenance '{provenance}'. "
+            f"Must be one of {APPROVED_PROVENANCE_VALUES}."
+        )
+    if not source_dataset_id:
+        raise QuoteCacheProvenanceError("Cannot seal quote cache without source_dataset_id.")
+    if not source_path:
+        raise QuoteCacheProvenanceError("Cannot seal quote cache without source_path.")
+
+    # Freeze numpy arrays into read-only mode to prevent accidental in-place mutation
+    for arr in [
+        cache.m1_ts_us, cache.m1_open, cache.m1_high, cache.m1_low,
+        cache.m1_close, cache.m1_spread, cache.m1_bid, cache.m1_ask,
+    ]:
+        if isinstance(arr, np.ndarray):
+            arr.flags.writeable = False
+
+    if cache._m1_open_bid is not None:
+        for arr in [
+            cache._m1_open_bid, cache._m1_high_bid, cache._m1_low_bid, cache._m1_close_bid,
+            cache._m1_open_ask, cache._m1_high_ask, cache._m1_low_ask, cache._m1_close_ask,
+        ]:
+            if isinstance(arr, np.ndarray):
+                arr.flags.writeable = False
+
+    content_hash = compute_cache_content_hash(cache)
+    seal = compute_integrity_seal(
+        provenance=provenance,
+        source_dataset_id=source_dataset_id,
+        source_path=source_path,
+        manifest_sha256=manifest_sha256,
+        dataset_sha256=dataset_sha256,
+        content_sha256=content_hash,
+    )
+
+    cache.provenance = provenance
+    cache.source_dataset_id = source_dataset_id
+    cache.source_path = source_path
+    cache.manifest_sha256 = manifest_sha256
+    cache.dataset_sha256 = dataset_sha256
+    cache.content_sha256 = content_hash
+    cache.schema_version = schema_version
+    cache.is_verified = True
+    cache._integrity_seal = seal
+
+    return cache
+
+
+def validate_quote_cache_integrity(cache: M1QuoteCache) -> None:
+    """
+    Validates the provenance, source integrity, and immutability of an M1QuoteCache.
+    Fails closed on:
+    - Unverified caches.
+    - Missing or unapproved provenance.
+    - Synthetic, mock, or DISPLAY_ONLY provenance.
+    - Missing or invalid source path / dataset ID.
+    - Source path outside permitted allowlist (unless in controlled test environment).
+    - Tampered or altered array contents (content hash mismatch).
+    - Forged verification metadata or invalid integrity seal.
+    """
+    if not isinstance(cache, M1QuoteCache):
+        raise TypeError(f"Expected M1QuoteCache, got {type(cache)}")
+
+    if not cache.is_verified:
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: M1QuoteCache is unverified. Direct construction or unverified quote caches "
+            "are strictly rejected by InstitutionalBacktester. Use verified research datasets."
+        )
+
+    if not cache.provenance or cache.provenance not in APPROVED_PROVENANCE_VALUES:
+        raise QuoteCacheProvenanceError(
+            f"CRITICAL: Quote cache has unapproved provenance '{cache.provenance}'. "
+            f"Production execution strictly requires approved provenance in {APPROVED_PROVENANCE_VALUES}."
+        )
+
+    if not cache.source_dataset_id:
+        raise QuoteCacheProvenanceError("CRITICAL: Quote cache lacks required source_dataset_id.")
+
+    if not cache.source_path:
+        raise QuoteCacheProvenanceError("CRITICAL: Quote cache lacks required source_path.")
+
+    # Validate source path against approved source roots
+    if cache.source_path == "[test_isolated_in_memory]":
+        if "PYTEST_CURRENT_TEST" not in os.environ:
+            raise QuoteCacheSecurityError(
+                "SECURITY VIOLATION: Test isolated in-memory quote cache is not permitted in production runtime."
+            )
+    else:
+        try:
+            resolved_source = Path(cache.source_path).resolve(strict=False)
+        except Exception as e:
+            raise QuoteCacheSecurityError(f"Failed to resolve quote cache source_path '{cache.source_path}': {e}")
+
+        # Check forbidden paths
+        for sub in FORBIDDEN_PATH_SUBSTRINGS:
+            if sub in str(resolved_source):
+                raise QuoteCacheSecurityError(
+                    f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' references forbidden path '{sub}'."
+                )
+
+        is_permitted = any(
+            (root == resolved_source or root in resolved_source.parents)
+            for root in DEFAULT_PERMITTED_SOURCE_ROOTS
+        )
+        if not is_permitted:
+            raise QuoteCacheSecurityError(
+                f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' is not within any approved source root: "
+                f"{[str(r) for r in DEFAULT_PERMITTED_SOURCE_ROOTS]}."
+            )
+
+    # Validate array content integrity (detect in-place array mutation)
+    current_content_hash = compute_cache_content_hash(cache)
+    if cache.content_sha256 != current_content_hash:
+        raise QuoteCacheProvenanceError(
+            f"CRITICAL: Quote cache array contents were altered after verification. "
+            f"Expected content SHA-256 '{cache.content_sha256}', but computed '{current_content_hash}'."
+        )
+
+    # Validate cryptographic integrity seal (detect forged is_verified / provenance)
+    expected_seal = compute_integrity_seal(
+        provenance=cache.provenance,
+        source_dataset_id=cache.source_dataset_id,
+        source_path=cache.source_path,
+        manifest_sha256=cache.manifest_sha256,
+        dataset_sha256=cache.dataset_sha256,
+        content_sha256=cache.content_sha256,
+    )
+    if not cache._integrity_seal or not hmac.compare_digest(cache._integrity_seal, expected_seal):
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Quote cache integrity seal is invalid or missing. "
+            "Caller-supplied verification metadata cannot bypass trusted verification."
+        )
+
+
+def _seal_quote_cache_for_testing(
+    cache: M1QuoteCache,
+    source_dataset_id: str = "test_synthetic_m1",
+    provenance: str = "LIVE_SOURCE",
+) -> M1QuoteCache:
+    """
+    Test-only controlled verification seam for in-memory synthetic quote caches.
+    Strictly restricted to active pytest execution environments.
+    """
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        raise RuntimeError("Testing seam _seal_quote_cache_for_testing is strictly restricted to test environments.")
+
+    return seal_verified_quote_cache(
+        cache=cache,
+        provenance=provenance,
+        source_dataset_id=source_dataset_id,
+        source_path="[test_isolated_in_memory]",
+        manifest_sha256="0" * 64,
+        dataset_sha256="0" * 64,
+        schema_version="1.0-test",
+    )
+
+
 @dataclass
 class BacktestConfig:
     """Configuration parameters for institutional backtest simulation."""
@@ -134,7 +385,7 @@ class BacktestConfig:
     initial_capital_usd: float = 100_000.0          # Starting portfolio notional value
     execution_mode: str = "sequential"              # "sequential" (locks position until exit) or "all_signals"
     simulation_mode: str = "counterfactual_m1_quote_replay"  # Strictly "counterfactual_m1_quote_replay"
-    m1_parquet_path: Optional[str] = "data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet"
+    m1_parquet_path: Optional[str] = None           # Explicit source path required; legacy defaults prohibited
     tp_multiplier: float = 2.2                      # 2.2 * ATR_14
     sl_multiplier: float = 1.2                      # 1.2 * ATR_14
     vertical_horizon_minutes: int = 80              # 80 M1 bars = 16 M5 bars
@@ -210,122 +461,76 @@ class BacktestResult:
 
 def load_development_m1_quotes(m1_parquet_path: Path) -> M1QuoteCache:
     """
-    Loads historical M1 bid/ask quote data strictly through 2025-12-31 UTC.
+    Loads historical M1 bid/ask quote data strictly from verified research datasets.
 
     Guarantees:
-    1. Rejects any path pointing to the sealed holdout directory.
-    2. Enforces PyArrow partition pushdown filtering (timestamp < 2026-01-01 UTC).
-    3. Asserts zero observations with timestamp >= 2026-01-01 exist in memory.
-    4. Extracts pre-allocated contiguous NumPy arrays for microsecond-fast search.
+    1. Rejects any path pointing to the sealed holdout directory or development dataset.
+    2. Rejects unpartitioned legacy canonical directory (data/parquet/XAUUSD).
+    3. Rejects paths outside the approved DEFAULT_PERMITTED_SOURCE_ROOTS.
+    4. Validates cryptographic manifest.json and manifest.sha256 sidecar.
+    5. Enforces positive provenance (LIVE_SOURCE) and quality classification (COMPLETE).
+    6. Returns a sealed, verified M1QuoteCache.
     """
-    path_resolved = m1_parquet_path.resolve()
+    if m1_parquet_path is None:
+        raise ValueError("m1_parquet_path cannot be None. Explicit source configuration is required.")
+
+    path_raw = Path(m1_parquet_path)
+    path_resolved = path_raw.resolve()
+
+    # 1. Prohibit contaminated combined canonical dataset
     prohibited_canonical = Path("data/parquet/XAUUSD/XAUUSD_M1.parquet").resolve()
     if path_resolved == prohibited_canonical:
         raise HoldoutAccessViolationError(
             f"SECURITY VIOLATION: Refusing to load contaminated combined canonical dataset: {path_resolved}. "
-            "Development simulation must strictly load data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet."
+            "Development simulation must strictly load verified research datasets."
         )
 
+    # 2. Prohibit sealed holdout directory
     holdout_root = Path("data/holdout").resolve()
-    if holdout_root in path_resolved.parents or path_resolved == holdout_root:
+    if holdout_root in path_resolved.parents or path_resolved == holdout_root or "holdout" in path_resolved.parts:
         raise HoldoutAccessViolationError(
             f"SECURITY VIOLATION: Cannot load M1 quotes from sealed holdout directory: {path_resolved}"
+        )
+
+    # 3. Prohibit protected development dataset artifact
+    if "development_dataset.parquet" in path_resolved.parts or path_resolved.name == "development_dataset.parquet":
+        raise QuoteCacheSecurityError(
+            f"SECURITY VIOLATION: Path '{path_resolved}' references protected development dataset artifact. "
+            "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+        )
+
+    # 4. Prohibit unpartitioned legacy canonical directory
+    prohibited_legacy = Path("data/parquet/XAUUSD").resolve()
+    if path_resolved == prohibited_legacy or prohibited_legacy in path_resolved.parents:
+        raise QuoteCacheSecurityError(
+            f"SECURITY VIOLATION: Access to unpartitioned legacy canonical directory '{path_resolved}' is strictly prohibited. "
+            "Legacy unpartitioned parquet files lack manifest.json cryptographic checksums and verified positive provenance (LIVE_SOURCE). "
+            "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+        )
+
+    # 5. Check permitted source roots allowlist
+    matched_root = None
+    for root in DEFAULT_PERMITTED_SOURCE_ROOTS:
+        if root == path_resolved or root in path_resolved.parents:
+            matched_root = root
+            break
+
+    if matched_root is None:
+        raise QuoteCacheSecurityError(
+            f"SECURITY VIOLATION: Source path '{path_resolved}' is not within any approved source root: "
+            f"{[str(r) for r in DEFAULT_PERMITTED_SOURCE_ROOTS]}."
         )
 
     if not path_resolved.exists():
         raise FileNotFoundError(f"M1 market quote dataset not found at {path_resolved}")
 
-    logger.info(f"Loading development M1 quotes from {path_resolved} with strict < 2026-01-01 filter...")
-    cutoff_ts = pd.Timestamp(HOLDOUT_CUTOFF_UTC)
+    # 6. Delegate to ResearchDatasetAdapter for verified loading and cache sealing
+    from backend.app.market_data.research.adapter import ResearchDatasetAdapter
+    adapter = ResearchDatasetAdapter(dataset_root=matched_root)
 
-    dataset = ds.dataset(str(path_resolved), format="parquet")
-    filter_cond = ds.field("timestamp") < cutoff_ts
-
-    dual_bid_ask_cols = [
-        "open_bid", "high_bid", "low_bid", "close_bid",
-        "open_ask", "high_ask", "low_ask", "close_ask"
-    ]
-    for col in dual_bid_ask_cols:
-        if col not in dataset.schema.names:
-            raise KeyError(
-                f"HARD FAILURE: Missing required dual Bid/Ask column '{col}' in M1 quotes dataset at {path_resolved}. "
-                "Fallback to midpoint proxy is strictly prohibited."
-            )
-
-    columns = [
-        "timestamp", "open", "high", "low", "close", "spread", "bid", "ask",
-        "open_bid", "high_bid", "low_bid", "close_bid",
-        "open_ask", "high_ask", "low_ask", "close_ask"
-    ]
-
-    table = dataset.to_table(filter=filter_cond, columns=columns)
-    df_m1 = table.to_pandas()
-
-    if len(df_m1) == 0:
-        raise ValueError(f"No development M1 quotes found in {path_resolved} prior to {HOLDOUT_CUTOFF_UTC}")
-
-    max_ts = df_m1["timestamp"].max()
-    if max_ts >= cutoff_ts:
-        raise HoldoutAccessViolationError(
-            f"SECURITY VIOLATION: Ingested M1 quote timestamp {max_ts} violates holdout cutoff {HOLDOUT_CUTOFF_UTC}"
-        )
-
-    # Sort deterministically by timestamp
-    if not df_m1["timestamp"].is_monotonic_increasing:
-        df_m1 = df_m1.sort_values("timestamp").reset_index(drop=True)
-
-    # Verify zero nulls and positive prices
-    for col in dual_bid_ask_cols:
-        if df_m1[col].isnull().any():
-            raise ValueError(f"HARD FAILURE: Column '{col}' contains NaN values in development M1 quotes.")
-        if (df_m1[col] <= 0).any():
-            raise ValueError(f"HARD FAILURE: Column '{col}' contains non-positive prices in development M1 quotes.")
-
-    # Verify no crossed quotes
-    if (df_m1["close_bid"] > df_m1["close_ask"]).any() or (df_m1["open_bid"] > df_m1["open_ask"]).any():
-        raise ValueError("HARD FAILURE: Crossed quotes detected (Bid > Ask) in development M1 quotes.")
-
-    # Pre-allocate contiguous NumPy arrays
-    m1_ts_us = df_m1["timestamp"].dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
-    m1_open = np.ascontiguousarray(df_m1["open"].to_numpy(dtype=np.float64))
-    m1_high = np.ascontiguousarray(df_m1["high"].to_numpy(dtype=np.float64))
-    m1_low = np.ascontiguousarray(df_m1["low"].to_numpy(dtype=np.float64))
-    m1_close = np.ascontiguousarray(df_m1["close"].to_numpy(dtype=np.float64))
-    m1_spread = np.ascontiguousarray(df_m1["spread"].to_numpy(dtype=np.float64))
-    m1_bid = np.ascontiguousarray(df_m1["bid"].to_numpy(dtype=np.float64))
-    m1_ask = np.ascontiguousarray(df_m1["ask"].to_numpy(dtype=np.float64))
-
-    m1_open_bid = np.ascontiguousarray(df_m1["open_bid"].to_numpy(dtype=np.float64))
-    m1_high_bid = np.ascontiguousarray(df_m1["high_bid"].to_numpy(dtype=np.float64))
-    m1_low_bid = np.ascontiguousarray(df_m1["low_bid"].to_numpy(dtype=np.float64))
-    m1_close_bid = np.ascontiguousarray(df_m1["close_bid"].to_numpy(dtype=np.float64))
-    m1_open_ask = np.ascontiguousarray(df_m1["open_ask"].to_numpy(dtype=np.float64))
-    m1_high_ask = np.ascontiguousarray(df_m1["high_ask"].to_numpy(dtype=np.float64))
-    m1_low_ask = np.ascontiguousarray(df_m1["low_ask"].to_numpy(dtype=np.float64))
-    m1_close_ask = np.ascontiguousarray(df_m1["close_ask"].to_numpy(dtype=np.float64))
-
-    cache = M1QuoteCache(
-        m1_ts_us=m1_ts_us,
-        m1_open=m1_open,
-        m1_high=m1_high,
-        m1_low=m1_low,
-        m1_close=m1_close,
-        m1_spread=m1_spread,
-        m1_bid=m1_bid,
-        m1_ask=m1_ask,
-        total_bars=len(df_m1),
-        min_timestamp=str(df_m1["timestamp"].min()),
-        max_timestamp=str(max_ts),
-        _m1_open_bid=m1_open_bid,
-        _m1_high_bid=m1_high_bid,
-        _m1_low_bid=m1_low_bid,
-        _m1_close_bid=m1_close_bid,
-        _m1_open_ask=m1_open_ask,
-        _m1_high_ask=m1_high_ask,
-        _m1_low_ask=m1_low_ask,
-        _m1_close_ask=m1_close_ask,
-    )
-    logger.info(f"Loaded {cache.total_bars:,} development M1 bars ({cache.min_timestamp} to {cache.max_timestamp}).")
+    dataset_dir = path_resolved if path_resolved.is_dir() else path_resolved.parent
+    cache = adapter.to_m1_quote_cache(dataset_dir)
+    logger.info(f"Loaded verified development M1 quotes: {cache.total_bars:,} bars ({cache.min_timestamp} to {cache.max_timestamp}).")
     return cache
 
 
@@ -738,6 +943,9 @@ class InstitutionalBacktester:
                 "CRITICAL: InstitutionalBacktester received an empty M1QuoteCache with zero quote bars."
             )
 
+        # Enforce positive provenance and cryptographic integrity validation (F-05)
+        validate_quote_cache_integrity(self.m1_cache)
+
         # Identify probability columns
         if "active_prob_sell" in predictions_df.columns:
             p_sell_col, p_buy_col = "active_prob_sell", "active_prob_buy"
@@ -975,6 +1183,9 @@ class InstitutionalBacktester:
             raise ValueError(
                 "CRITICAL: InstitutionalBacktester received an empty M1QuoteCache with zero quote bars."
             )
+
+        # Enforce positive provenance and cryptographic integrity validation (F-05)
+        validate_quote_cache_integrity(self.m1_cache)
 
         market_df = pd.read_parquet(dataset_path)
 
