@@ -236,7 +236,30 @@ def test_counterfactual_conservative_collision_resolution(synthetic_m1_cache):
 
 def test_continuous_position_locking_across_folds():
     """Verifies that an open position locks signals across fold boundaries."""
-    backtester = InstitutionalBacktester()
+    n_bars = 180
+    m1_ts = pd.date_range("2024-01-01 08:00:00", periods=n_bars, freq="1min", tz="UTC")
+    ts_us = m1_ts.tz_convert(None).to_numpy(dtype="datetime64[us]")
+    opens = np.full(n_bars, 2000.0, dtype=np.float64)
+    highs = np.full(n_bars, 2001.0, dtype=np.float64)
+    lows = np.full(n_bars, 1999.0, dtype=np.float64)
+    closes = np.full(n_bars, 2000.0, dtype=np.float64)
+    spreads = np.full(n_bars, 0.20, dtype=np.float64)
+    bids = np.full(n_bars, 1999.90, dtype=np.float64)
+    asks = np.full(n_bars, 2000.10, dtype=np.float64)
+    cache = M1QuoteCache(
+        m1_ts_us=ts_us,
+        m1_open=opens,
+        m1_high=highs,
+        m1_low=lows,
+        m1_close=closes,
+        m1_spread=spreads,
+        m1_bid=bids,
+        m1_ask=asks,
+        total_bars=n_bars,
+        min_timestamp=str(m1_ts[0]),
+        max_timestamp=str(m1_ts[-1]),
+    )
+    backtester = InstitutionalBacktester(m1_cache=cache)
 
     # Fold 1 ends at 08:15 with an active position exiting at 09:00 UTC
     fold_1_exit = pd.Timestamp("2024-01-01 09:00:00", tz="UTC")

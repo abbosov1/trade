@@ -133,12 +133,24 @@ class BacktestConfig:
     quantity_ounces: float = 1.0                    # Simulated trade size in troy ounces
     initial_capital_usd: float = 100_000.0          # Starting portfolio notional value
     execution_mode: str = "sequential"              # "sequential" (locks position until exit) or "all_signals"
-    simulation_mode: str = "counterfactual_m1_quote_replay"  # "counterfactual_m1_quote_replay" or "synthetic_fallback"
+    simulation_mode: str = "counterfactual_m1_quote_replay"  # Strictly "counterfactual_m1_quote_replay"
     m1_parquet_path: Optional[str] = "data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet"
     tp_multiplier: float = 2.2                      # 2.2 * ATR_14
     sl_multiplier: float = 1.2                      # 1.2 * ATR_14
     vertical_horizon_minutes: int = 80              # 80 M1 bars = 16 M5 bars
     latency_ms: int = 100                           # Execution delay after M5 close
+
+    def __post_init__(self):
+        if self.simulation_mode == "synthetic_fallback":
+            raise ValueError(
+                "CRITICAL: simulation_mode='synthetic_fallback' has been permanently deprecated and rejected. "
+                "InstitutionalBacktester strictly requires genuine quote replay via M1QuoteCache."
+            )
+        if self.simulation_mode != "counterfactual_m1_quote_replay":
+            raise ValueError(
+                f"CRITICAL: Unsupported simulation_mode '{self.simulation_mode}'. "
+                "Only 'counterfactual_m1_quote_replay' is supported."
+            )
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -704,6 +716,28 @@ class InstitutionalBacktester:
         if N_obs == 0:
             raise ValueError(f"Cannot run backtest on empty predictions for {fold_id}.")
 
+        if config.simulation_mode == "synthetic_fallback":
+            raise ValueError(
+                "CRITICAL: simulation_mode='synthetic_fallback' has been permanently deprecated and rejected. "
+                "InstitutionalBacktester strictly requires genuine quote replay via M1QuoteCache."
+            )
+        if config.simulation_mode != "counterfactual_m1_quote_replay":
+            raise ValueError(
+                f"CRITICAL: Unsupported simulation_mode '{config.simulation_mode}'. "
+                "Only 'counterfactual_m1_quote_replay' is supported."
+            )
+
+        if self.m1_cache is None or not isinstance(self.m1_cache, M1QuoteCache):
+            raise ValueError(
+                "CRITICAL: InstitutionalBacktester cannot execute backtest fold without a valid M1QuoteCache. "
+                "Synthetic fallback execution using unverified prices has been eliminated. "
+                "Provide an active M1QuoteCache to InstitutionalBacktester."
+            )
+        if self.m1_cache.total_bars == 0 or len(self.m1_cache.m1_ts_us) == 0:
+            raise ValueError(
+                "CRITICAL: InstitutionalBacktester received an empty M1QuoteCache with zero quote bars."
+            )
+
         # Identify probability columns
         if "active_prob_sell" in predictions_df.columns:
             p_sell_col, p_buy_col = "active_prob_sell", "active_prob_buy"
@@ -805,40 +839,27 @@ class InstitutionalBacktester:
             pred_prob = p_buy_i if buy_signal else p_sell_i
             ev_usd = ev_buy_i if buy_signal else ev_sell_i
 
-            # Execute via M1 Quote Replay if cache is provided
-            if self.m1_cache is not None:
-                sim_res = self.simulate_counterfactual_trade(
-                    decision_ts=curr_ts,
-                    side=side,
-                    atr=atr_i,
-                    config=config,
-                    m1_cache=self.m1_cache,
-                )
-                if sim_res is None:
-                    skipped_signals["MISSING_M1_QUOTE"] += 1
-                    continue
+            # Execute strictly via M1 Quote Replay (fail closed)
+            sim_res = self.simulate_counterfactual_trade(
+                decision_ts=curr_ts,
+                side=side,
+                atr=atr_i,
+                config=config,
+                m1_cache=self.m1_cache,
+            )
+            if sim_res is None:
+                skipped_signals["MISSING_M1_QUOTE"] += 1
+                continue
 
-                entry_ts_str = sim_res["entry_timestamp"]
-                exit_ts_str = sim_res["exit_timestamp"]
-                entry_p = sim_res["entry_price"]
-                exit_p = sim_res["exit_price"]
-                exit_reason = sim_res["exit_reason"]
-                is_collision = sim_res["is_collision"]
-                dur_min = sim_res["duration_minutes"]
-                dur_bars = sim_res["duration_bars"]
-                last_trade_exit_ts = pd.to_datetime(exit_ts_str, utc=True)
-
-            else:
-                # Fallback to market_df columns for synthetic unit tests
-                entry_ts_str = str(curr_ts + pd.Timedelta(minutes=1))
-                entry_p = float(market_aligned["entry_price"].iloc[i]) if "entry_price" in market_aligned.columns else 2000.0
-                exit_p = float(market_aligned["exit_price"].iloc[i]) if "exit_price" in market_aligned.columns else 2002.0
-                exit_ts_str = str(curr_ts + pd.Timedelta(minutes=30))
-                exit_reason = str(market_aligned["barrier_hit"].iloc[i]) if "barrier_hit" in market_aligned.columns else "SYNTHETIC"
-                is_collision = False
-                dur_min = int(market_aligned["holding_duration_minutes"].iloc[i]) if "holding_duration_minutes" in market_aligned.columns else 30
-                dur_bars = max(1, dur_min // 5)
-                last_trade_exit_ts = pd.to_datetime(exit_ts_str, utc=True)
+            entry_ts_str = sim_res["entry_timestamp"]
+            exit_ts_str = sim_res["exit_timestamp"]
+            entry_p = sim_res["entry_price"]
+            exit_p = sim_res["exit_price"]
+            exit_reason = sim_res["exit_reason"]
+            is_collision = sim_res["is_collision"]
+            dur_min = sim_res["duration_minutes"]
+            dur_bars = sim_res["duration_bars"]
+            last_trade_exit_ts = pd.to_datetime(exit_ts_str, utc=True)
 
             # SPREAD ACCOUNTING INVARIANT:
             # Entry and exit prices are executable quotes. Spread is natively embedded in (exit - entry).
@@ -879,7 +900,7 @@ class InstitutionalBacktester:
                 spread_usd=round(spread_i, 3),
                 is_win=(net_pnl > 0),
                 probability_source=config.probability_source,
-                simulation_mode=config.simulation_mode if self.m1_cache is not None else "synthetic_fallback",
+                simulation_mode=config.simulation_mode,
             )
 
             trades.append(t_record)
@@ -944,6 +965,16 @@ class InstitutionalBacktester:
         elif self.m1_cache is None and config.simulation_mode == "counterfactual_m1_quote_replay":
             if config.m1_parquet_path:
                 self.m1_cache = load_development_m1_quotes(Path(config.m1_parquet_path))
+
+        if self.m1_cache is None or not isinstance(self.m1_cache, M1QuoteCache):
+            raise ValueError(
+                "CRITICAL: Cannot execute walk-forward backtest without a valid M1QuoteCache. "
+                "InstitutionalBacktester requires an active M1QuoteCache for counterfactual quote replay."
+            )
+        if self.m1_cache.total_bars == 0 or len(self.m1_cache.m1_ts_us) == 0:
+            raise ValueError(
+                "CRITICAL: InstitutionalBacktester received an empty M1QuoteCache with zero quote bars."
+            )
 
         market_df = pd.read_parquet(dataset_path)
 
