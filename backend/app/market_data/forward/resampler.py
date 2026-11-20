@@ -61,6 +61,11 @@ class CausalBarResampler:
     Streaming causal bar resampler for M1 and M5 timeframes.
     Advances event-time watermark monotonically and finalizes bars without lookahead.
     Tracks feed lifecycle boundaries to compute accurate interval completeness metadata.
+
+    Note on quote silence detection:
+        `quote_gap_threshold_seconds` flags intervals where no quotes arrive exceeding the threshold.
+        This detects silence in quote arrivals, not confirmed network failure. In low-liquidity conditions
+        or quiet market hours (e.g., rollover), quiet periods may also trigger silence gaps.
     """
 
     def __init__(
@@ -368,7 +373,7 @@ class CausalBarResampler:
                         start_time=self._last_quote_timestamp,
                         end_time=ts,
                         gap_type="QUOTE_SILENCE",
-                        description=f"Quote arrival silence gap {silence_delta:.1f}s > threshold {self._quote_gap_threshold_seconds}s",
+                        description=f"Quote arrival silence gap {silence_delta:.1f}s > threshold {self._quote_gap_threshold_seconds}s (internal feed gap, cause uncertain)",
                     )
 
         # If feed was in active disconnect and quote arrives, automatically resolve reconnect

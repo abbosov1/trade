@@ -449,7 +449,11 @@ class ForwardBar:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> ForwardBar:
-        """Construct ForwardBar from dictionary with backwards compatibility for legacy records."""
+        """
+        Construct ForwardBar from dictionary with backwards compatibility for legacy records.
+        Enforces that unmeasured legacy records lacking explicit coverage metadata cannot claim
+        full coverage or research eligibility.
+        """
         prov_raw = data.get("provenance", DataProvenance.LOCAL_SIMULATION.value)
         try:
             provenance = DataProvenance(prov_raw)
@@ -459,31 +463,61 @@ class ForwardBar:
         istart = datetime.fromisoformat(data["interval_start"])
         iend = datetime.fromisoformat(data["interval_end"])
         nominal_dur = (iend - istart).total_seconds()
-        is_part = bool(data.get("is_partial", False))
-        c_ratio = float(data.get("completeness_ratio", 1.0))
 
-        # Backwards compatible quality classification
-        qc_raw = data.get("quality_classification")
-        if qc_raw is not None:
-            try:
-                qc = BarQualityClassification(qc_raw)
-            except ValueError:
-                qc = BarQualityClassification.COMPLETE
+        # Check whether coverage metadata was explicitly measured and recorded (Phase 10.1+)
+        has_explicit_coverage = (
+            "completeness_ratio" in data
+            or "observed_duration_seconds" in data
+            or "is_partial" in data
+            or "quality_classification" in data
+        )
+
+        if not has_explicit_coverage:
+            # Legacy pre-Phase-10 record: coverage was never measured.
+            # Must not assume complete coverage or grant research eligibility!
+            is_part = True
+            exp_dur = float(data.get("expected_duration_seconds", nominal_dur))
+            obs_dur = 0.0
+            c_ratio = 0.0
+            qc = BarQualityClassification.INSUFFICIENT_COVERAGE
+            research_eligible = False
+            gap_cnt = int(data.get("gap_count", 0))
+            uncovered_gap_sec = float(data.get("uncovered_gap_seconds", 0.0))
         else:
-            if is_part:
-                qc = BarQualityClassification.INITIAL_PARTIAL
+            # Explicit coverage metadata exists (Phase 10.1 or Phase 10.2)
+            is_part = bool(data.get("is_partial", False))
+            c_ratio = float(data.get("completeness_ratio", 1.0 if not is_part else 0.0))
+            exp_dur = float(data.get("expected_duration_seconds", nominal_dur))
+            obs_dur = float(data.get("observed_duration_seconds", exp_dur * c_ratio))
+            gap_cnt = int(data.get("gap_count", 0))
+            uncovered_gap_sec = float(data.get("uncovered_gap_seconds", 0.0))
+
+            qc_raw = data.get("quality_classification")
+            if qc_raw is not None:
+                try:
+                    qc = BarQualityClassification(qc_raw)
+                except ValueError:
+                    qc = BarQualityClassification.INSUFFICIENT_COVERAGE if is_part else BarQualityClassification.COMPLETE
             else:
-                qc = BarQualityClassification.COMPLETE
+                # Phase 10.1 record: has is_partial/completeness_ratio but lacks quality_classification
+                if is_part:
+                    qc = BarQualityClassification.INITIAL_PARTIAL
+                elif c_ratio < 0.95:
+                    qc = BarQualityClassification.INSUFFICIENT_COVERAGE
+                else:
+                    qc = BarQualityClassification.COMPLETE
 
-        # Backwards compatible research eligibility
-        if "is_research_eligible" in data:
-            research_eligible = bool(data["is_research_eligible"])
-        else:
-            research_eligible = (
-                not is_part
-                and c_ratio >= 0.95
-                and provenance in (DataProvenance.LIVE_SOURCE, DataProvenance.HISTORICAL)
-            )
+            if "is_research_eligible" in data:
+                research_eligible = bool(data["is_research_eligible"])
+            else:
+                research_eligible = (
+                    not is_part
+                    and c_ratio >= 0.95
+                    and qc == BarQualityClassification.COMPLETE
+                    and gap_cnt == 0
+                    and uncovered_gap_sec == 0.0
+                    and provenance in (DataProvenance.LIVE_SOURCE, DataProvenance.HISTORICAL)
+                )
 
         return cls(
             symbol=data["symbol"],
@@ -511,13 +545,13 @@ class ForwardBar:
             is_finalized=bool(data.get("is_finalized", False)),
             finalized_at=datetime.fromisoformat(data["finalized_at"]) if data.get("finalized_at") else None,
             is_partial=is_part,
-            expected_duration_seconds=float(data.get("expected_duration_seconds", nominal_dur)),
-            observed_duration_seconds=float(data.get("observed_duration_seconds", nominal_dur)),
+            expected_duration_seconds=exp_dur,
+            observed_duration_seconds=obs_dur,
             completeness_ratio=c_ratio,
             quality_classification=qc,
             is_research_eligible=research_eligible,
-            gap_count=int(data.get("gap_count", 0)),
-            uncovered_gap_seconds=float(data.get("uncovered_gap_seconds", 0.0)),
+            gap_count=gap_cnt,
+            uncovered_gap_seconds=uncovered_gap_sec,
         )
 
 

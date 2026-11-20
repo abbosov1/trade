@@ -29,6 +29,7 @@ import pytest
 from backend.app.market_data.forward.base_connector import BaseMarketDataConnector
 from backend.app.market_data.forward.collector import ForwardDataCollector
 from backend.app.market_data.forward.models import (
+    BarQualityClassification,
     DataProvenance,
     ForwardBar,
     ForwardQuote,
@@ -464,9 +465,12 @@ def test_serialization_and_deserialization_compatibility():
     legacy_bar = ForwardBar.from_dict(legacy_dict)
     assert legacy_bar.symbol == "XAUUSD"
     assert legacy_bar.is_finalized is True
-    assert legacy_bar.is_partial is False  # Safe default
+    assert legacy_bar.is_partial is True  # Phase 10.2: unmeasured legacy records cannot claim complete coverage
     assert legacy_bar.expected_duration_seconds == 60.0
-    assert legacy_bar.completeness_ratio == 1.0
+    assert legacy_bar.observed_duration_seconds == 0.0
+    assert legacy_bar.completeness_ratio == 0.0
+    assert legacy_bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert legacy_bar.is_research_eligible is False
 
 
 # ==============================================================================

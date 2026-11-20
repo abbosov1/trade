@@ -16,7 +16,7 @@ from pathlib import Path
 import signal
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 import uuid
 
 from backend.app.core.config import settings
@@ -57,6 +57,10 @@ def compute_file_sha256(file_path: Path) -> str:
     return hasher.hexdigest()
 
 
+DEFAULT_QUOTE_GAP_THRESHOLD_SECONDS: float = 15.0
+_SENTINEL = object()
+
+
 class ForwardDataCollector:
     """
     Supervised forward market-data collector.
@@ -79,7 +83,28 @@ class ForwardDataCollector:
         resampler: Optional[CausalBarResampler] = None,
         account_environment: str = "demo",
         provider: str = "exness",
+        quote_gap_threshold_seconds: Any = _SENTINEL,
     ):
+        """
+        Initialize ForwardDataCollector.
+
+        Args:
+            symbol: Financial instrument symbol (e.g. 'XAUUSD').
+            storage_root: Root directory for session persistence.
+            session_id: Optional unique session identifier.
+            duration_seconds: Maximum session duration in seconds.
+            max_ticks: Maximum ticks to collect before stopping.
+            connector: Market data feed connector.
+            validator: Point-in-time quote validator.
+            resampler: Causal M1/M5 streaming bar resampler.
+            account_environment: Account environment ('demo' or 'real').
+            provider: Market data provider ('exness').
+            quote_gap_threshold_seconds: Threshold in seconds to flag quote silence as an internal gap.
+                Defaults to 15.0 seconds. Note: Quote-silence detection detects silence, not confirmed
+                network failure. In quiet market conditions or periods of very low liquidity (such as
+                market rollover), legitimate quiet intervals may also trigger silence gaps. Callers may
+                explicitly override or pass None to disable silence gap detection.
+        """
         self.symbol = symbol.upper()
         self.storage_root = Path(storage_root)
         self._validate_storage_isolation(self.storage_root)
@@ -98,7 +123,34 @@ class ForwardDataCollector:
 
         # Validator & Resampler
         self.validator = validator or QuoteValidator()
-        self.resampler = resampler or CausalBarResampler(symbol=self.symbol)
+        if resampler is not None:
+            self.resampler = resampler
+            if quote_gap_threshold_seconds is not _SENTINEL:
+                # Explicit override supplied by caller
+                self.quote_gap_threshold_seconds = (
+                    float(quote_gap_threshold_seconds)
+                    if quote_gap_threshold_seconds is not None
+                    else None
+                )
+                self.resampler._quote_gap_threshold_seconds = self.quote_gap_threshold_seconds
+            else:
+                # Respect pre-constructed resampler's existing configuration
+                self.quote_gap_threshold_seconds = getattr(
+                    self.resampler, "_quote_gap_threshold_seconds", None
+                )
+        else:
+            threshold = (
+                DEFAULT_QUOTE_GAP_THRESHOLD_SECONDS
+                if quote_gap_threshold_seconds is _SENTINEL
+                else quote_gap_threshold_seconds
+            )
+            self.quote_gap_threshold_seconds = (
+                float(threshold) if threshold is not None else None
+            )
+            self.resampler = CausalBarResampler(
+                symbol=self.symbol,
+                quote_gap_threshold_seconds=self.quote_gap_threshold_seconds,
+            )
 
         # Connector
         if connector is not None:
