@@ -439,11 +439,36 @@ class CausalBarResampler:
         """
         Finalize and return any open provisional M1 and M5 bars at collector shutdown.
         Calculates trailing partiality based on feed_end_time (or last quote timestamp).
+        Registers any trailing quote silence gap prior to bar finalization if silence > threshold.
         Never emits empty bars (tick_count == 0).
         Idempotent: calling flush() multiple times returns bars only once.
         """
         flushed: List[ForwardBar] = []
         effective_end = feed_end_time or self._feed_end_time or self._last_quote_timestamp or self._watermark
+
+        # Register trailing quote silence gap if interval exceeds threshold
+        if (
+            self._quote_gap_threshold_seconds is not None
+            and self._last_quote_timestamp is not None
+            and effective_end is not None
+            and effective_end > self._last_quote_timestamp
+        ):
+            silence_delta = (effective_end - self._last_quote_timestamp).total_seconds()
+            if silence_delta > self._quote_gap_threshold_seconds:
+                # Idempotency check: verify gap not already registered
+                already_registered = any(
+                    g.gap_type == "QUOTE_SILENCE"
+                    and g.start_time == self._last_quote_timestamp
+                    and g.end_time == effective_end
+                    for g in self._gap_records
+                )
+                if not already_registered:
+                    self.register_gap(
+                        start_time=self._last_quote_timestamp,
+                        end_time=effective_end,
+                        gap_type="QUOTE_SILENCE",
+                        description=f"Quote arrival silence gap {silence_delta:.1f}s > threshold {self._quote_gap_threshold_seconds}s (internal feed gap, cause uncertain)",
+                    )
 
         # Flush provisional M1
         if self._provisional_m1 is not None:

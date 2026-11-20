@@ -623,3 +623,391 @@ def test_10_serialization_round_trip():
         assert reconstructed.completeness_ratio == bar.completeness_ratio
         assert reconstructed.observed_duration_seconds == bar.observed_duration_seconds
         assert reconstructed.provenance == bar.provenance
+
+
+# ==============================================================================
+# 11. DEFECT A: STRICT DESERIALIZATION ADVERSARIAL TESTS
+# ==============================================================================
+
+def test_adversarial_only_completeness_ratio():
+    """Verify that a record containing only completeness_ratio is rejected as unmeasured."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_1", "is_finalized": True,
+        "completeness_ratio": 1.0,  # Missing is_partial and observed_duration_seconds
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_only_quality_classification():
+    """Verify that a record containing only quality_classification is rejected as unmeasured."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_2", "is_finalized": True,
+        "quality_classification": "COMPLETE",  # Missing complete coverage tuple
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_only_is_partial_false():
+    """Verify that a record containing only is_partial=False is rejected as unmeasured."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_3", "is_finalized": True,
+        "is_partial": False,  # Missing completeness_ratio and observed_duration_seconds
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_only_observed_duration():
+    """Verify that a record containing only observed_duration_seconds is rejected as unmeasured."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_4", "is_finalized": True,
+        "observed_duration_seconds": 20.0,  # Missing completeness_ratio and is_partial
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_ratio_duration_inconsistency():
+    """Verify that contradictory completeness_ratio=1.0 and observed_duration=20s on a 60s bar is rejected."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_5", "is_finalized": True,
+        "is_partial": False,
+        "expected_duration_seconds": 60.0,
+        "observed_duration_seconds": 20.0,
+        "completeness_ratio": 1.0,  # Inconsistent: 20/60 != 1.0!
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_invalid_interval_boundaries():
+    """Verify that missing or inverted interval boundaries fail coverage validation."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:01:00+00:00",  # Inverted! start > end
+        "interval_end": "2026-11-20T10:00:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_6", "is_finalized": True,
+        "is_partial": False, "observed_duration_seconds": 60.0, "completeness_ratio": 1.0,
+        # missing expected_duration_seconds and invalid interval boundaries
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_contradictory_partial_and_complete():
+    """Verify that is_partial=True with quality_classification=COMPLETE resolves contradiction."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:35+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_7", "is_finalized": True,
+        "is_partial": True,
+        "expected_duration_seconds": 60.0,
+        "observed_duration_seconds": 30.0,
+        "completeness_ratio": 0.5,
+        "quality_classification": "COMPLETE",  # Contradiction: partial bar cannot be COMPLETE
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+def test_adversarial_serialized_research_eligible_true_untrusted():
+    """Verify that serialized is_research_eligible=True without coverage metadata is rejected."""
+    d = {
+        "symbol": "XAUUSD", "timeframe": "M1",
+        "interval_start": "2026-11-20T10:00:00+00:00", "interval_end": "2026-11-20T10:01:00+00:00",
+        "first_observation_timestamp": "2026-11-20T10:00:05+00:00", "last_observation_timestamp": "2026-11-20T10:00:55+00:00",
+        "bid_open": 3700.0, "bid_high": 3701.0, "bid_low": 3699.5, "bid_close": 3700.5,
+        "ask_open": 3700.25, "ask_high": 3701.25, "ask_low": 3699.75, "ask_close": 3700.75,
+        "open": 3700.125, "high": 3701.125, "low": 3699.625, "close": 3700.625,
+        "tick_count": 40, "tick_volume": 40.0, "provenance": "LIVE_SOURCE",
+        "feed_session_id": "test_adv_8", "is_finalized": True,
+        "is_research_eligible": True,  # Untrusted without measured coverage tuple
+    }
+    bar = ForwardBar.from_dict(d)
+    assert bar.is_partial is True
+    assert bar.completeness_ratio == 0.0
+    assert bar.observed_duration_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.INSUFFICIENT_COVERAGE
+    assert bar.is_research_eligible is False
+
+
+# ==============================================================================
+# 12. DEFECT B: SHUTDOWN TRAILING QUOTE-SILENCE REGRESSION TESTS
+# ==============================================================================
+
+def test_shutdown_silence_full_minute_boundary():
+    """
+    Test 1: Full-minute boundary trailing silence.
+    First quote at 10:00:01. No further quotes. Collection ends at 10:01:00 (59s silence > 15s).
+    Verify that 59s trailing silence is recorded and resulting M1 bar is not COMPLETE and ineligible.
+    """
+    t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+    resampler = CausalBarResampler(
+        symbol="XAUUSD",
+        feed_start_time=t0,
+        quote_gap_threshold_seconds=15.0,
+    )
+
+    # First quote at 10:00:01
+    resampler.ingest_quote(make_quote(
+        bid=3700.0, ask=3700.25,
+        ts=t0 + timedelta(seconds=1),
+        seq=1,
+    ))
+
+    # Collection shuts down at 10:01:00 (exactly at the 60s boundary)
+    flushed = resampler.flush(feed_end_time=t0 + timedelta(seconds=60))
+    m1_bars = [b for b in flushed if b.timeframe == "M1"]
+    assert len(m1_bars) == 1
+    bar = m1_bars[0]
+
+    # Verify trailing silence was recorded
+    assert len(resampler.gap_records) == 1
+    gap = resampler.gap_records[0]
+    assert gap.gap_type == "QUOTE_SILENCE"
+    assert gap.start_time == t0 + timedelta(seconds=1)
+    assert gap.end_time == t0 + timedelta(seconds=60)
+    assert gap.duration_seconds == 59.0
+    assert "internal feed gap, cause uncertain" in gap.description
+
+    # Verify bar is not COMPLETE and not research-eligible
+    assert bar.quality_classification == BarQualityClassification.INTERNAL_GAP
+    assert bar.is_research_eligible is False
+    assert bar.gap_count == 1
+    assert bar.uncovered_gap_seconds == 59.0
+    assert bar.observed_duration_seconds == 1.0
+
+
+def test_shutdown_silence_mid_interval():
+    """
+    Test 2: Mid-interval shutdown trailing silence.
+    First quote at 10:00:05. Collection stops 25s later at 10:00:30 (before boundary).
+    Verify that trailing silence is recorded before partial bar is finalized.
+    """
+    t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+    resampler = CausalBarResampler(
+        symbol="XAUUSD",
+        feed_start_time=t0,
+        quote_gap_threshold_seconds=15.0,
+    )
+
+    resampler.ingest_quote(make_quote(
+        bid=3700.0, ask=3700.25,
+        ts=t0 + timedelta(seconds=5),
+        seq=1,
+    ))
+
+    # Stop collection mid-interval at 10:00:30 (25s silence > 15s)
+    flushed = resampler.flush(feed_end_time=t0 + timedelta(seconds=30))
+    m1_bars = [b for b in flushed if b.timeframe == "M1"]
+    assert len(m1_bars) == 1
+    bar = m1_bars[0]
+
+    assert len(resampler.gap_records) == 1
+    gap = resampler.gap_records[0]
+    assert gap.gap_type == "QUOTE_SILENCE"
+    assert gap.duration_seconds == 25.0
+
+    assert bar.is_partial is True
+    assert bar.quality_classification == BarQualityClassification.INTERNAL_GAP
+    assert bar.is_research_eligible is False
+    assert bar.gap_count == 1
+    assert bar.uncovered_gap_seconds == 25.0
+    assert bar.observed_duration_seconds == 5.0  # 30s nominal elapsed - 25s gap = 5s
+
+
+def test_shutdown_silence_short_silence_no_false_gap():
+    """
+    Test 3: Short trailing silence below threshold.
+    Final quote at 10:00:20 followed by shutdown at 10:00:30 (delta 10s <= 15s).
+    Verify that no quote-silence gap is falsely registered.
+    """
+    t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+    resampler = CausalBarResampler(
+        symbol="XAUUSD",
+        feed_start_time=t0,
+        quote_gap_threshold_seconds=15.0,
+    )
+
+    resampler.ingest_quote(make_quote(
+        bid=3700.0, ask=3700.25,
+        ts=t0 + timedelta(seconds=20),
+        seq=1,
+    ))
+
+    # Shutdown 10s later (<= 15s)
+    flushed = resampler.flush(feed_end_time=t0 + timedelta(seconds=30))
+    m1_bars = [b for b in flushed if b.timeframe == "M1"]
+    assert len(m1_bars) == 1
+    bar = m1_bars[0]
+
+    assert len(resampler.gap_records) == 0
+    assert bar.gap_count == 0
+    assert bar.uncovered_gap_seconds == 0.0
+    assert bar.quality_classification == BarQualityClassification.TRAILING_PARTIAL
+
+
+def test_shutdown_silence_disconnect_overlap_union():
+    """
+    Test 4: Disconnect overlap and flush idempotency.
+    Final quote silence overlaps an already registered disconnect.
+    Verify that uncovered duration is calculated as interval union, not sum of durations.
+    Verify that repeated flushes do not duplicate records.
+    """
+    t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+    resampler = CausalBarResampler(
+        symbol="XAUUSD",
+        feed_start_time=t0,
+        quote_gap_threshold_seconds=15.0,
+    )
+
+    # Quote 1 at 10:00:10
+    resampler.ingest_quote(make_quote(
+        bid=3700.0, ask=3700.25,
+        ts=t0 + timedelta(seconds=10),
+        seq=1,
+    ))
+
+    # Disconnect registered from 10:00:20 to 10:00:40 (20s)
+    resampler.register_gap(
+        start_time=t0 + timedelta(seconds=20),
+        end_time=t0 + timedelta(seconds=40),
+        gap_type="DISCONNECT",
+        description="WS network drop",
+    )
+
+    # Shutdown at 10:00:45 (trailing silence from 10:00:10 to 10:00:45 = 35s)
+    flushed = resampler.flush(feed_end_time=t0 + timedelta(seconds=45))
+    m1_bars = [b for b in flushed if b.timeframe == "M1"]
+    assert len(m1_bars) == 1
+    bar = m1_bars[0]
+
+    # Two gap records exist in audit journal: 1 disconnect (20s) + 1 silence (35s)
+    assert len(resampler.gap_records) == 2
+
+    # Uncovered gap seconds is the interval union: [10:00:10, 10:00:45] = 35.0s, NOT 20 + 35 = 55.0s!
+    assert bar.uncovered_gap_seconds == 35.0
+    assert bar.gap_count == 2
+    assert bar.observed_duration_seconds == 10.0  # 45s - 35s = 10s
+    assert bar.quality_classification == BarQualityClassification.DISCONNECTED
+    assert bar.is_research_eligible is False
+
+    # Verify idempotency: repeated flush call returns empty and does NOT duplicate gaps
+    flushed_again = resampler.flush(feed_end_time=t0 + timedelta(seconds=45))
+    assert len(flushed_again) == 0
+    assert len(resampler.gap_records) == 2
+
+
+def test_shutdown_silence_configuration_matrix():
+    """
+    Test 5: Configuration matrix for shutdown quote silence detection.
+    Tests default 15s threshold, explicit custom threshold, explicit None disabling,
+    and preconfigured resampler retention.
+    """
+    t0 = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+
+    # 1. Explicit custom threshold (5.0s)
+    r_custom = CausalBarResampler(symbol="XAUUSD", feed_start_time=t0, quote_gap_threshold_seconds=5.0)
+    r_custom.ingest_quote(make_quote(bid=3700.0, ask=3700.25, ts=t0 + timedelta(seconds=2), seq=1))
+    r_custom.flush(feed_end_time=t0 + timedelta(seconds=10))  # 8s delta > 5s
+    assert len(r_custom.gap_records) == 1
+    assert r_custom.gap_records[0].duration_seconds == 8.0
+
+    # 2. Explicit None disabling
+    r_disabled = CausalBarResampler(symbol="XAUUSD", feed_start_time=t0, quote_gap_threshold_seconds=None)
+    r_disabled.ingest_quote(make_quote(bid=3700.0, ask=3700.25, ts=t0 + timedelta(seconds=2), seq=1))
+    r_disabled.flush(feed_end_time=t0 + timedelta(seconds=50))  # 48s delta, but disabled
+    assert len(r_disabled.gap_records) == 0
+
+    # 3. Default collector threshold (15.0s) via ForwardDataCollector
+    collector_default = ForwardDataCollector(
+        symbol="XAUUSD",
+        storage_root="data/forward_market/exness/XAUUSD",
+        session_id="test_cfg_default",
+    )
+    assert collector_default.quote_gap_threshold_seconds == 15.0
+    assert collector_default.resampler._quote_gap_threshold_seconds == 15.0
+
+    # 4. Collector retaining preconfigured resampler
+    r_pre = CausalBarResampler(symbol="XAUUSD", quote_gap_threshold_seconds=7.5)
+    collector_pre = ForwardDataCollector(
+        symbol="XAUUSD",
+        storage_root="data/forward_market/exness/XAUUSD",
+        session_id="test_cfg_pre",
+        resampler=r_pre,
+    )
+    assert collector_pre.quote_gap_threshold_seconds == 7.5
+    assert collector_pre.resampler._quote_gap_threshold_seconds == 7.5

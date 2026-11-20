@@ -536,8 +536,8 @@ class ForwardDataCollector:
 
         # Flush any trailing partial bars currently open in the resampler
         if hasattr(self.resampler, "flush"):
-            feed_end = self._end_time
-            if self._previous_quote and abs((self._end_time - self._previous_quote.provider_timestamp).total_seconds()) > 300:
+            feed_end = getattr(self.resampler, "feed_end_time", None) or self._end_time
+            if feed_end == self._end_time and self._previous_quote and abs((self._end_time - self._previous_quote.provider_timestamp).total_seconds()) > 300:
                 feed_end = self._previous_quote.provider_timestamp
 
             flushed_bars = self.resampler.flush(feed_end_time=feed_end)
