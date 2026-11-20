@@ -1,0 +1,61 @@
+"""
+Phase 10.3: Research Dataset Construction & Verification Package.
+"""
+
+from backend.app.market_data.research.builder import (
+    BUILDER_VERSION,
+    DEFAULT_PERMITTED_SOURCE_ROOT,
+    DatasetVerifier,
+    ResearchDatasetBuilder,
+    compute_file_sha256,
+)
+from backend.app.market_data.research.schemas import (
+    BarExclusionReason,
+    BuildSourceMode,
+    DatasetAlreadyExistsError,
+    DatasetManifest,
+    DuplicateIntervalError,
+    ExcludedRecord,
+    IntegrityVerificationError,
+    MalformedSessionDataError,
+    MissingSessionBoundaryError,
+    OutOfOrderQuoteError,
+    QuoteExclusionReason,
+    QuoteSequenceDiscontinuityError,
+    RESEARCH_DATASET_ARROW_SCHEMA,
+    ResearchDatasetError,
+    SCHEMA_VERSION,
+    SecurityBoundaryError,
+    SessionGapRecord,
+    SourceChecksumMismatchError,
+    SourceSessionContribution,
+    VerificationResult,
+)
+
+__all__ = [
+    "BUILDER_VERSION",
+    "SCHEMA_VERSION",
+    "DEFAULT_PERMITTED_SOURCE_ROOT",
+    "ResearchDatasetBuilder",
+    "DatasetVerifier",
+    "DatasetManifest",
+    "VerificationResult",
+    "ExcludedRecord",
+    "SourceSessionContribution",
+    "SessionGapRecord",
+    "BarExclusionReason",
+    "QuoteExclusionReason",
+    "BuildSourceMode",
+    "RESEARCH_DATASET_ARROW_SCHEMA",
+    "compute_file_sha256",
+    "ResearchDatasetError",
+    "SecurityBoundaryError",
+    "SourceChecksumMismatchError",
+    "MissingSessionBoundaryError",
+    "QuoteSequenceDiscontinuityError",
+    "OutOfOrderQuoteError",
+    "DuplicateIntervalError",
+    "DatasetAlreadyExistsError",
+    "IntegrityVerificationError",
+    "MalformedSessionDataError",
+]
