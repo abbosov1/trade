@@ -70,8 +70,9 @@ def main() -> None:
     parser.add_argument(
         "--m1-quotes",
         type=str,
-        default="data/parquet/XAUUSD/XAUUSD_M1_dev_2022_2025.parquet",
-        help="Path to development-only M1 quotes parquet (2022-2025)",
+        default=None,
+        required=True,
+        help="Path to verified research dataset directory containing M1 quotes",
     )
     parser.add_argument(
         "--predictions-dir",

@@ -25,6 +25,7 @@ from backend.app.quant.backtesting.engine import (
     HoldoutAccessViolationError,
     InstitutionalBacktester,
     M1QuoteCache,
+    _seal_quote_cache_for_testing,
     is_new_york_session_break,
     load_development_m1_quotes,
     load_walk_forward_predictions,
@@ -246,7 +247,7 @@ def test_continuous_position_locking_across_folds():
     spreads = np.full(n_bars, 0.20, dtype=np.float64)
     bids = np.full(n_bars, 1999.90, dtype=np.float64)
     asks = np.full(n_bars, 2000.10, dtype=np.float64)
-    cache = M1QuoteCache(
+    cache = _seal_quote_cache_for_testing(M1QuoteCache(
         m1_ts_us=ts_us,
         m1_open=opens,
         m1_high=highs,
@@ -258,7 +259,7 @@ def test_continuous_position_locking_across_folds():
         total_bars=n_bars,
         min_timestamp=str(m1_ts[0]),
         max_timestamp=str(m1_ts[-1]),
-    )
+    ))
     backtester = InstitutionalBacktester(m1_cache=cache)
 
     # Fold 1 ends at 08:15 with an active position exiting at 09:00 UTC

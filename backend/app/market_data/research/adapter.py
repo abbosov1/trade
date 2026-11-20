@@ -33,6 +33,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from backend.app.market_data.forward.models import DataProvenance
 from backend.app.market_data.research.builder import DatasetVerifier
 from backend.app.market_data.research.schemas import (
     BuildSourceMode,
@@ -42,7 +43,7 @@ from backend.app.market_data.research.schemas import (
     SecurityBoundaryError,
     VerificationResult,
 )
-from backend.app.quant.backtesting.engine import M1QuoteCache
+from backend.app.quant.backtesting.engine import M1QuoteCache, seal_verified_quote_cache
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,9 @@ class ResearchDatasetAdapter:
         manifest_file = target_dir / "manifest.json"
         parquet_file = target_dir / "dataset.parquet"
 
+        manifest_bytes = manifest_file.read_bytes()
+        actual_manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+
         # 2. TOCTOU Mitigation: Read bytes and assert checksum in memory
         parquet_bytes = parquet_file.read_bytes()
         actual_bytes_hash = hashlib.sha256(parquet_bytes).hexdigest()
@@ -170,6 +174,17 @@ class ResearchDatasetAdapter:
 
         # 3. Parse Parquet table directly from verified in-memory buffer
         table = pq.read_table(pa.BufferReader(parquet_bytes))
+
+        # Attach cryptographic and provenance lineage to Arrow table metadata
+        meta = {
+            b"dataset_id": str(manifest_data.get("dataset_id", target_dir.name)).encode("utf-8"),
+            b"source_path": str(target_dir).encode("utf-8"),
+            b"manifest_sha256": actual_manifest_hash.encode("utf-8"),
+            b"dataset_sha256": expected_hash.encode("utf-8") if expected_hash else b"",
+            b"provenance": b"LIVE_SOURCE",
+        }
+        existing_meta = table.schema.metadata or {}
+        table = table.replace_schema_metadata({**existing_meta, **meta})
 
         # 4. Manifest Metadata Validation
         if expected_symbol is not None:
@@ -379,7 +394,7 @@ class ResearchDatasetAdapter:
         if (m1_low_ask > m1_open_ask).any() or (m1_low_ask > m1_close_ask).any() or (m1_high_ask < m1_open_ask).any() or (m1_high_ask < m1_close_ask).any():
             raise SchemaAdaptationError("Ask OHLC price geometry violated.")
 
-        # 4. Construct M1QuoteCache
+        # 4. Construct and Seal M1QuoteCache with verified provenance
         cache = M1QuoteCache(
             m1_ts_us=m1_ts_us,
             m1_open=m1_open,
@@ -402,4 +417,22 @@ class ResearchDatasetAdapter:
             _m1_close_ask=m1_close_ask,
         )
 
-        return cache
+        meta = table.schema.metadata or {}
+        raw_ds_id = meta.get(b"dataset_id", b"verified_research_dataset")
+        ds_id = raw_ds_id.decode("utf-8") if isinstance(raw_ds_id, bytes) else str(raw_ds_id)
+        raw_src_path = meta.get(b"source_path", str(self.dataset_root))
+        src_path = raw_src_path.decode("utf-8") if isinstance(raw_src_path, bytes) else str(raw_src_path)
+        raw_man_sha = meta.get(b"manifest_sha256", b"")
+        man_sha = (raw_man_sha.decode("utf-8") if isinstance(raw_man_sha, bytes) else str(raw_man_sha)) or None
+        raw_ds_sha = meta.get(b"dataset_sha256", b"")
+        ds_sha = (raw_ds_sha.decode("utf-8") if isinstance(raw_ds_sha, bytes) else str(raw_ds_sha)) or None
+
+        return seal_verified_quote_cache(
+            cache=cache,
+            provenance=DataProvenance.LIVE_SOURCE.value,
+            source_dataset_id=ds_id,
+            source_path=src_path,
+            manifest_sha256=man_sha,
+            dataset_sha256=ds_sha,
+            schema_version="1.0",
+        )
