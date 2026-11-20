@@ -760,7 +760,17 @@ def test_six_sessions_technical_smoke_build(tmp_path: Path):
     source_root = Path("data/forward_market/exness/XAUUSD/sessions").resolve()
     assert source_root.exists()
 
-    session_dirs = sorted([p for p in source_root.iterdir() if p.is_dir()])
+    historical_six_session_names = [
+        "fwd_exness_xauusd_20261117_104419_f96f40",
+        "fwd_exness_xauusd_20261117_111720_d9ff16",
+        "fwd_exness_xauusd_20261117_124051_871b3d",
+        "fwd_exness_xauusd_20261117_131922_a2d46f",
+        "fwd_exness_xauusd_20261119_142618_444979",
+        "fwd_exness_xauusd_20261119_142733_7d88fb",
+    ]
+    session_dirs = [source_root / s for s in historical_six_session_names]
+    for sdir in session_dirs:
+        assert sdir.exists() and sdir.is_dir(), f"Historical session directory missing: {sdir}"
     assert len(session_dirs) == 6
 
     # Record hashes of all source files before smoke build
