@@ -740,9 +740,18 @@ def test_genuine_forward_session_2_adaptation(tmp_path: Path):
 def test_genuine_forward_sessions_all_six_gap_incompatibility(tmp_path: Path):
     """Test 19: Full 6-session dataset contains internal 120s gap in Session 4; fails closed."""
     sessions_root = Path("data/forward_market/exness/XAUUSD/sessions")
-    session_dirs = sorted([p for p in sessions_root.iterdir() if p.is_dir()])
-    if len(session_dirs) < 6:
-        pytest.skip("All 6 genuine sessions not found.")
+    historical_six_session_names = [
+        "fwd_exness_xauusd_20261117_104419_f96f40",
+        "fwd_exness_xauusd_20261117_111720_d9ff16",
+        "fwd_exness_xauusd_20261117_124051_871b3d",
+        "fwd_exness_xauusd_20261117_131922_a2d46f",
+        "fwd_exness_xauusd_20261119_142618_444979",
+        "fwd_exness_xauusd_20261119_142733_7d88fb",
+    ]
+    session_dirs = [sessions_root / name for name in historical_six_session_names]
+    for sdir in session_dirs:
+        if not sdir.exists():
+            pytest.skip("All 6 genuine sessions not found.")
 
     dataset_root = tmp_path / "research_datasets"
     builder = ResearchDatasetBuilder(
