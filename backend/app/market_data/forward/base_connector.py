@@ -43,6 +43,7 @@ class BaseMarketDataConnector(ABC):
         self._connected: bool = False
         self._reconnect_count: int = 0
         self._subscribers: List[Callable[[ForwardQuote], Any]] = []
+        self._connection_subscribers: List[Callable[[str, Dict[str, Any]], Any]] = []
 
     # STRICT READ-ONLY SECURITY GUARDS: Broker execution is impossible
     def order_send(self, *args: Any, **kwargs: Any) -> None:
@@ -84,6 +85,17 @@ class BaseMarketDataConnector(ABC):
                 subscriber(quote)
             except Exception as e:
                 logger.error(f"Error in forward quote subscriber {subscriber}: {e}")
+
+    def subscribe_connection_event(self, callback: Callable[[str, Dict[str, Any]], Any]) -> None:
+        """Register a callback for transport connection state events."""
+        self._connection_subscribers.append(callback)
+
+    def _notify_connection_event(self, event_name: str, **kwargs: Any) -> None:
+        for subscriber in self._connection_subscribers:
+            try:
+                subscriber(event_name, kwargs)
+            except Exception as e:
+                logger.error(f"Error in connection event subscriber {subscriber}: {e}")
 
     def reset_session(self) -> str:
         """Reset feed session upon reconnect, updating session identity."""

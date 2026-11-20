@@ -229,6 +229,24 @@ class ForwardQuote:
         }
 
 
+class BarQualityClassification(str, Enum):
+    """
+    Authoritative quality taxonomy for causal streaming forward bars.
+    - COMPLETE: Full collection window with zero significant internal gaps or disconnects.
+    - INITIAL_PARTIAL: Collection began mid-interval.
+    - TRAILING_PARTIAL: Collection terminated mid-interval at collector shutdown.
+    - INTERNAL_GAP: Feed experienced internal quote arrival silence exceeding documented threshold.
+    - DISCONNECTED: Overlapped confirmed transport/WebSocket disconnect or reconnect event.
+    - INSUFFICIENT_COVERAGE: Completeness ratio below research confidence threshold or coverage uncertain.
+    """
+    COMPLETE = "COMPLETE"
+    INITIAL_PARTIAL = "INITIAL_PARTIAL"
+    TRAILING_PARTIAL = "TRAILING_PARTIAL"
+    INTERNAL_GAP = "INTERNAL_GAP"
+    DISCONNECTED = "DISCONNECTED"
+    INSUFFICIENT_COVERAGE = "INSUFFICIENT_COVERAGE"
+
+
 @dataclass
 class ForwardBar:
     """
@@ -242,6 +260,10 @@ class ForwardBar:
     - expected_duration_seconds: Nominal interval duration in seconds (60.0 for M1, 300.0 for M5).
     - observed_duration_seconds: Duration of the interval covered by active collection.
     - completeness_ratio: observed_duration_seconds / expected_duration_seconds, strictly in [0.0, 1.0].
+    - quality_classification: Enum classifying bar completeness and feed continuity.
+    - is_research_eligible: Conservative boolean flag indicating suitability for downstream quantitative research.
+    - gap_count: Count of confirmed disconnects or internal gaps affecting this interval.
+    - uncovered_gap_seconds: Cumulative non-overlapping uncovered duration inside this interval in seconds.
     """
     symbol: str
     timeframe: str
@@ -271,6 +293,10 @@ class ForwardBar:
     expected_duration_seconds: float = 60.0
     observed_duration_seconds: float = 60.0
     completeness_ratio: float = 1.0
+    quality_classification: BarQualityClassification = BarQualityClassification.COMPLETE
+    is_research_eligible: bool = True
+    gap_count: int = 0
+    uncovered_gap_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         if self.expected_duration_seconds <= 0.0 or not math.isfinite(self.expected_duration_seconds):
@@ -284,6 +310,28 @@ class ForwardBar:
 
         self.completeness_ratio = round(max(0.0, min(1.0, float(self.completeness_ratio))), 6)
         self.observed_duration_seconds = round(max(0.0, min(self.expected_duration_seconds, float(self.observed_duration_seconds))), 6)
+
+        if isinstance(self.quality_classification, str):
+            try:
+                self.quality_classification = BarQualityClassification(self.quality_classification)
+            except ValueError:
+                self.quality_classification = BarQualityClassification.COMPLETE
+
+        self.gap_count = max(0, int(self.gap_count))
+        self.uncovered_gap_seconds = round(max(0.0, min(self.expected_duration_seconds, float(self.uncovered_gap_seconds))), 6)
+
+        # Conservative research eligibility invariant:
+        # Initial/trailing partial bars, disconnected bars, internal gaps, low coverage bars,
+        # or synthetic/demo provenance MUST NEVER silently become research eligible.
+        if (
+            self.quality_classification != BarQualityClassification.COMPLETE
+            or self.is_partial
+            or self.completeness_ratio < 0.95
+            or self.gap_count > 0
+            or self.uncovered_gap_seconds > 0.0
+            or self.provenance in (DataProvenance.LOCAL_SIMULATION, DataProvenance.DISPLAY_ONLY)
+        ):
+            self.is_research_eligible = False
 
     def update_quote(self, quote: ForwardQuote) -> None:
         """Incorporate a new causal point quote observation into this bar."""
@@ -321,8 +369,12 @@ class ForwardBar:
         is_partial: Optional[bool] = None,
         observed_duration_seconds: Optional[float] = None,
         completeness_ratio: Optional[float] = None,
+        quality_classification: Optional[BarQualityClassification] = None,
+        is_research_eligible: Optional[bool] = None,
+        gap_count: Optional[int] = None,
+        uncovered_gap_seconds: Optional[float] = None,
     ) -> None:
-        """Mark bar as finalized and immutable, with optional completeness updates."""
+        """Mark bar as finalized and immutable, with optional completeness and quality updates."""
         self.is_finalized = True
         self.finalized_at = finalized_at or datetime.now(timezone.utc)
         if is_partial is not None:
@@ -333,6 +385,31 @@ class ForwardBar:
             if math.isnan(completeness_ratio) or completeness_ratio < -1e-6 or completeness_ratio > 1.0 + 1e-6:
                 raise ValueError(f"completeness_ratio must be in [0.0, 1.0], got {completeness_ratio}")
             self.completeness_ratio = round(max(0.0, min(1.0, float(completeness_ratio))), 6)
+        if quality_classification is not None:
+            if isinstance(quality_classification, str):
+                try:
+                    quality_classification = BarQualityClassification(quality_classification)
+                except ValueError:
+                    quality_classification = BarQualityClassification.COMPLETE
+            self.quality_classification = quality_classification
+        if gap_count is not None:
+            self.gap_count = max(0, int(gap_count))
+        if uncovered_gap_seconds is not None:
+            self.uncovered_gap_seconds = round(max(0.0, min(self.expected_duration_seconds, float(uncovered_gap_seconds))), 6)
+
+        if is_research_eligible is not None:
+            self.is_research_eligible = is_research_eligible
+
+        # Enforce conservative research eligibility invariant on finalization
+        if (
+            self.quality_classification != BarQualityClassification.COMPLETE
+            or self.is_partial
+            or self.completeness_ratio < 0.95
+            or self.gap_count > 0
+            or self.uncovered_gap_seconds > 0.0
+            or self.provenance in (DataProvenance.LOCAL_SIMULATION, DataProvenance.DISPLAY_ONLY)
+        ):
+            self.is_research_eligible = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -364,6 +441,10 @@ class ForwardBar:
             "expected_duration_seconds": self.expected_duration_seconds,
             "observed_duration_seconds": self.observed_duration_seconds,
             "completeness_ratio": self.completeness_ratio,
+            "quality_classification": self.quality_classification.value if hasattr(self.quality_classification, "value") else str(self.quality_classification),
+            "is_research_eligible": self.is_research_eligible,
+            "gap_count": self.gap_count,
+            "uncovered_gap_seconds": self.uncovered_gap_seconds,
         }
 
     @classmethod
@@ -378,6 +459,31 @@ class ForwardBar:
         istart = datetime.fromisoformat(data["interval_start"])
         iend = datetime.fromisoformat(data["interval_end"])
         nominal_dur = (iend - istart).total_seconds()
+        is_part = bool(data.get("is_partial", False))
+        c_ratio = float(data.get("completeness_ratio", 1.0))
+
+        # Backwards compatible quality classification
+        qc_raw = data.get("quality_classification")
+        if qc_raw is not None:
+            try:
+                qc = BarQualityClassification(qc_raw)
+            except ValueError:
+                qc = BarQualityClassification.COMPLETE
+        else:
+            if is_part:
+                qc = BarQualityClassification.INITIAL_PARTIAL
+            else:
+                qc = BarQualityClassification.COMPLETE
+
+        # Backwards compatible research eligibility
+        if "is_research_eligible" in data:
+            research_eligible = bool(data["is_research_eligible"])
+        else:
+            research_eligible = (
+                not is_part
+                and c_ratio >= 0.95
+                and provenance in (DataProvenance.LIVE_SOURCE, DataProvenance.HISTORICAL)
+            )
 
         return cls(
             symbol=data["symbol"],
@@ -404,10 +510,14 @@ class ForwardBar:
             feed_session_id=data.get("feed_session_id", "session_0"),
             is_finalized=bool(data.get("is_finalized", False)),
             finalized_at=datetime.fromisoformat(data["finalized_at"]) if data.get("finalized_at") else None,
-            is_partial=bool(data.get("is_partial", False)),
+            is_partial=is_part,
             expected_duration_seconds=float(data.get("expected_duration_seconds", nominal_dur)),
             observed_duration_seconds=float(data.get("observed_duration_seconds", nominal_dur)),
-            completeness_ratio=float(data.get("completeness_ratio", 1.0)),
+            completeness_ratio=c_ratio,
+            quality_classification=qc,
+            is_research_eligible=research_eligible,
+            gap_count=int(data.get("gap_count", 0)),
+            uncovered_gap_seconds=float(data.get("uncovered_gap_seconds", 0.0)),
         )
 
 
