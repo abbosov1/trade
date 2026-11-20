@@ -11,11 +11,14 @@ Orchestrates:
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
+import hashlib
+import json
 import logging
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from backend.app.market_data.forward.models import DataProvenance
 from backend.app.quant.features.sessions import GoldMarketSessionClassifier
 from backend.app.quant.features.indicators import TechnicalIndicatorEngine
 from backend.app.quant.features.regimes import GoldMarketRegimeDetector, RegimeConfig
@@ -33,9 +36,14 @@ FORBIDDEN_PATH_SUBSTRINGS: Tuple[str, ...] = (
     "development_dataset.parquet",
 )
 
-# Standard default permitted source root (Phase 10 research datasets)
+# Fixed immutable production allowlist of permitted source roots established by Phase 10 conventions
 DEFAULT_PERMITTED_SOURCE_ROOTS: Tuple[Path, ...] = (
     Path("data/research_datasets").resolve(),
+)
+
+# Authoritative accepted source provenance values for research feature calculation
+APPROVED_PROVENANCE_VALUES: Tuple[str, ...] = (
+    DataProvenance.LIVE_SOURCE.value,
 )
 
 
@@ -59,7 +67,7 @@ class FeaturePipeline:
         parquet_lake_dir: Optional[Union[str, Path]] = None,
         features_output_dir: str = "data/features/XAUUSD",
         warmup_bars: int = 200,
-        permitted_source_roots: Optional[List[Union[str, Path]]] = None,
+        require_manifest: bool = True,
     ):
         if parquet_lake_dir is None:
             raise ValueError(
@@ -67,14 +75,16 @@ class FeaturePipeline:
                 "Implicit fallback to unpartitioned legacy directories has been eliminated."
             )
 
-        self.permitted_roots: List[Path] = [
-            Path(p).resolve()
-            for p in (permitted_source_roots if permitted_source_roots is not None else DEFAULT_PERMITTED_SOURCE_ROOTS)
-        ]
-
-        self.lake_dir = self._validate_and_resolve_source_path(parquet_lake_dir)
-        self.output_dir = self._validate_output_dir(features_output_dir)
         self.warmup_bars = warmup_bars
+        self.require_manifest = require_manifest
+
+        # Validate source path against fixed production allowlist
+        self.lake_dir = self._validate_and_resolve_source_path(parquet_lake_dir)
+
+        # Validate manifest if present or required by convention
+        self._validate_source_manifest(self.lake_dir)
+
+        self.output_dir = self._validate_output_dir(features_output_dir)
 
         self.session_classifier = GoldMarketSessionClassifier()
         self.regime_detector = GoldMarketRegimeDetector()
@@ -89,6 +99,7 @@ class FeaturePipeline:
         - Symlink escapes pointing outside allowed roots.
         - Unpartitioned legacy canonical directory (data/parquet/XAUUSD).
         - Any protected or holdout path.
+        - Any directory outside the fixed DEFAULT_PERMITTED_SOURCE_ROOTS.
         """
         raw_path = Path(lake_dir)
         try:
@@ -122,17 +133,81 @@ class FeaturePipeline:
         if not resolved.is_dir():
             raise NotADirectoryError(f"Source path is not a directory: {resolved}")
 
-        # 4. Verify path is within at least one permitted source root
+        # 4. Verify path is strictly within the fixed production allowlist
         is_permitted = any(
             (root == resolved or root in resolved.parents)
-            for root in self.permitted_roots
+            for root in DEFAULT_PERMITTED_SOURCE_ROOTS
         )
         if not is_permitted:
             raise FeaturePipelineSecurityError(
-                f"SECURITY VIOLATION: Source path '{resolved}' is not within any approved source root."
+                f"SECURITY VIOLATION: Source path '{resolved}' is not within any approved source root: "
+                f"{[str(r) for r in DEFAULT_PERMITTED_SOURCE_ROOTS]}."
             )
 
         return resolved
+
+    def _validate_source_manifest(self, lake_dir: Path) -> None:
+        """
+        Validates source dataset manifest using established repository conventions.
+        Fails closed when:
+        - Manifest is required and manifest.json is missing.
+        - Manifest file is corrupt or invalid JSON.
+        - Manifest is not a JSON object.
+        - Declared symbol is not 'XAUUSD'.
+        - Declared data_files SHA-256 checksums do not match files on disk.
+        """
+        manifest_path = lake_dir / "manifest.json"
+
+        # Established repository convention: research datasets strictly require manifest.json
+        is_under_research = any(
+            lake_dir == root or root in lake_dir.parents
+            for root in DEFAULT_PERMITTED_SOURCE_ROOTS
+        )
+        if self.require_manifest or is_under_research:
+            if not manifest_path.exists():
+                raise FeaturePipelineSecurityError(
+                    f"SECURITY VIOLATION: Source directory '{lake_dir}' lacks required 'manifest.json' manifest. "
+                    "Positive manifest integrity verification required by repository convention."
+                )
+
+        if not manifest_path.exists():
+            return
+
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest_data = json.load(f)
+        except Exception as e:
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Source manifest 'manifest.json' in '{lake_dir}' is corrupt or invalid JSON: {e}"
+            )
+
+        if not isinstance(manifest_data, dict):
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Source manifest in '{lake_dir}' must be a JSON object."
+            )
+
+        declared_symbol = manifest_data.get("symbol")
+        if declared_symbol is not None and declared_symbol != "XAUUSD":
+            raise FeaturePipelineSecurityError(
+                f"SECURITY VIOLATION: Source manifest in '{lake_dir}' declares symbol '{declared_symbol}', expected 'XAUUSD'."
+            )
+
+        # Validate data_files checksums if present
+        data_files = manifest_data.get("data_files")
+        if isinstance(data_files, list):
+            for df_item in data_files:
+                if isinstance(df_item, dict):
+                    fn = df_item.get("filename")
+                    expected_sha256 = df_item.get("sha256")
+                    if fn and expected_sha256:
+                        target_file = lake_dir / fn
+                        if target_file.exists():
+                            actual_sha256 = hashlib.sha256(target_file.read_bytes()).hexdigest()
+                            if actual_sha256 != expected_sha256:
+                                raise FeaturePipelineSecurityError(
+                                    f"SECURITY VIOLATION: Manifest checksum mismatch for '{fn}': "
+                                    f"actual {actual_sha256} != expected {expected_sha256}."
+                                )
 
     def _validate_output_dir(self, output_dir: Union[str, Path]) -> Path:
         """Ensures output directory does not target protected areas."""
@@ -192,7 +267,24 @@ class FeaturePipeline:
             if len(df_tf) == 0:
                 raise ValueError(f"Required timeframe input '{tf_file.name}' is empty (0 rows).")
 
-            # 2. Enforce timestamp and provenance boundaries
+            # 2. Positive Provenance Validation
+            if "provenance" not in df_tf.columns:
+                raise FeaturePipelineSecurityError(
+                    f"SECURITY VIOLATION: Required column 'provenance' missing from '{tf_file.name}' in '{self.lake_dir}'. "
+                    "Positive provenance validation requires explicit provenance tagging."
+                )
+
+            prov_series = df_tf["provenance"]
+            unapproved_mask = ~prov_series.isin(APPROVED_PROVENANCE_VALUES)
+            if unapproved_mask.any():
+                rejected_provenances = sorted(set(prov_series[unapproved_mask].astype(str)))
+                raise FeaturePipelineSecurityError(
+                    f"SECURITY VIOLATION: File '{tf_file.name}' contains unapproved provenance values: {rejected_provenances}. "
+                    f"Only explicitly approved provenance {list(APPROVED_PROVENANCE_VALUES)} is permitted. "
+                    "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+                )
+
+            # 3. Enforce timestamp boundaries (< 2026-01-01 UTC)
             if "timestamp" not in df_tf.columns:
                 raise KeyError(f"Required column 'timestamp' missing from '{tf_file.name}'.")
 
@@ -203,13 +295,6 @@ class FeaturePipeline:
                     "Holdout data access is strictly forbidden. "
                     "Preserving classification: ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
                 )
-
-            if "provenance" in df_tf.columns:
-                if (df_tf["provenance"] == "DISPLAY_ONLY").any():
-                    raise ValueError(
-                        f"CRITICAL: File '{tf_file.name}' contains DISPLAY_ONLY provenance records. "
-                        "Display-only data cannot enter feature pipeline."
-                    )
 
             raw_dfs[tf] = df_tf
 
