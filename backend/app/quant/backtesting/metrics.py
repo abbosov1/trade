@@ -6,11 +6,14 @@ Computes comprehensive hedge-fund grade performance statistics:
 - Peak-to-Valley Drawdown and Maximum Drawdown Duration
 - Annualized Sharpe Ratio, Sortino Ratio, Calmar Ratio
 - Gross and Net Returns with exact friction accounting
+- Statistical reliability diagnostics (Wilson score CIs, Student's t test, sample-size warnings)
 """
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
+import scipy.stats as stats
 
 
 @dataclass
@@ -41,8 +44,170 @@ class PerformanceMetrics:
     total_friction_usd: float = 0.0
     exit_reason_counts: Dict[str, int] = field(default_factory=dict)
 
+    # --- Phase 12.7 Statistical Reliability & Uncertainty Diagnostics ---
+    zero_pnl_trades: int = 0
+    is_low_sample: bool = True
+    low_sample_threshold: int = 30
+    win_rate_ci_lower: Optional[float] = None
+    win_rate_ci_upper: Optional[float] = None
+    win_rate_ci_level: float = 0.95
+    mean_pnl_usd: float = 0.0
+    std_pnl_usd: Optional[float] = None
+    stderr_pnl_usd: Optional[float] = None
+    mean_pnl_ci_lower: Optional[float] = None
+    mean_pnl_ci_upper: Optional[float] = None
+    mean_pnl_ci_level: float = 0.95
+    degrees_of_freedom: Optional[int] = None
+    t_statistic: Optional[float] = None
+    p_value_two_sided: Optional[float] = None
+    trade_sharpe_ratio: float = 0.0
+    trade_sharpe_stderr: Optional[float] = None
+    profit_factor_status: str = "NO_TRADES"
+    warnings: List[str] = field(default_factory=list)
+
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+def compute_wilson_score_interval(
+    wins: int,
+    total: int,
+    confidence: float = 0.95,
+) -> Tuple[Optional[float], Optional[float]]:
+    """
+    Computes Wilson score confidence interval for a binomial proportion.
+    Correctly bounded in [0, 1] without artificial certainty for small samples or boundary cases (all wins / all losses).
+    Returns (None, None) for total <= 0.
+    """
+    if total <= 0:
+        return None, None
+    if wins < 0 or wins > total:
+        raise ValueError(f"Invalid wins count {wins} for total {total}")
+
+    z = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
+    p = float(wins / total)
+    z2 = z * z
+    n = float(total)
+
+    denom = 1.0 + (z2 / n)
+    center = (p + (z2 / (2.0 * n))) / denom
+    radicand = (p * (1.0 - p) / n) + (z2 / (4.0 * (n ** 2)))
+    half_width = (z * math.sqrt(max(0.0, radicand))) / denom
+
+    lower = max(0.0, center - half_width)
+    upper = min(1.0, center + half_width)
+
+    if wins == 0:
+        lower = 0.0
+    if wins == total:
+        upper = 1.0
+
+    return round(lower, 4), round(upper, 4)
+
+
+def compute_expected_payoff_uncertainty(
+    pnls: np.ndarray,
+    confidence: float = 0.95,
+) -> Dict[str, Any]:
+    """
+    Computes Student's t distribution diagnostics for trade-level net PnL.
+    Handles N=0 and N=1 explicitly without division by zero or fabricated inferences.
+    """
+    n = len(pnls)
+    if n == 0:
+        return {
+            "mean": 0.0,
+            "std": None,
+            "stderr": None,
+            "ci_lower": None,
+            "ci_upper": None,
+            "df": None,
+            "t_stat": None,
+            "p_value": None,
+        }
+    if n == 1:
+        mean_val = float(pnls[0])
+        return {
+            "mean": round(mean_val, 4),
+            "std": None,
+            "stderr": None,
+            "ci_lower": None,
+            "ci_upper": None,
+            "df": None,
+            "t_stat": None,
+            "p_value": None,
+        }
+
+    mean_val = float(np.mean(pnls))
+    std_val = float(np.std(pnls, ddof=1))
+    df = n - 1
+    stderr = float(std_val / math.sqrt(n))
+
+    if std_val > 1e-8:
+        t_crit = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, df=df))
+        ci_lower = mean_val - (t_crit * stderr)
+        ci_upper = mean_val + (t_crit * stderr)
+        t_stat = mean_val / stderr
+        p_val = float(2.0 * stats.t.sf(abs(t_stat), df=df))
+    else:
+        # Degenerate zero-variance sample (all trades identical)
+        ci_lower = mean_val
+        ci_upper = mean_val
+        t_stat = 0.0 if abs(mean_val) < 1e-8 else None
+        p_val = 1.0 if abs(mean_val) < 1e-8 else None
+
+    return {
+        "mean": round(mean_val, 4),
+        "std": round(std_val, 4),
+        "stderr": round(stderr, 4),
+        "ci_lower": round(ci_lower, 4) if ci_lower is not None else None,
+        "ci_upper": round(ci_upper, 4) if ci_upper is not None else None,
+        "df": df,
+        "t_stat": round(t_stat, 4) if t_stat is not None else None,
+        "p_value": round(p_val, 4) if p_val is not None else None,
+    }
+
+
+def compute_trade_sharpe_diagnostics(
+    pnls: np.ndarray,
+) -> Tuple[float, Optional[float]]:
+    """
+    Computes unannualized per-trade Sharpe ratio and Lo (2002) asymptotic standard error.
+    Standard error requires N >= 10 trades to prevent spurious small-sample certainty.
+    """
+    n = len(pnls)
+    if n < 2:
+        return 0.0, None
+
+    mean_val = float(np.mean(pnls))
+    std_val = float(np.std(pnls, ddof=1))
+    if std_val <= 1e-8:
+        return 0.0, None
+
+    s_trade = mean_val / std_val
+    if n < 10:
+        return round(s_trade, 4), None
+
+    # Lo (2002) asymptotic SE for trade returns: SE(S) = sqrt((1 + 0.5 * S^2) / (N - 1))
+    stderr = math.sqrt((1.0 + 0.5 * (s_trade ** 2)) / (n - 1))
+    return round(s_trade, 4), round(stderr, 4)
+
+
+def resolve_profit_factor_status(
+    gross_profit: float,
+    gross_loss: float,
+    total_trades: int,
+) -> Tuple[float, str]:
+    """
+    Resolves profit factor and status, explicitly handling unbounded and zero-loss edge cases.
+    """
+    if total_trades == 0:
+        return 0.0, "NO_TRADES"
+    if gross_loss > 0.0:
+        return round(gross_profit / gross_loss, 4), "DEFINED"
+    if gross_profit > 0.0:
+        return float("inf"), "UNBOUNDED_NO_LOSSES"
+    return 0.0, "ZERO_GROSS_PROFIT_AND_LOSS"
 
 
 def calculate_performance_metrics(
@@ -55,9 +220,11 @@ def calculate_performance_metrics(
     annual_trading_days: int = 252,
     bars_per_day: int = 288,  # M5 bars per 24h
     exit_reasons: Optional[List[str]] = None,
+    low_sample_threshold: int = 30,
+    ci_confidence_level: float = 0.95,
 ) -> PerformanceMetrics:
     """
-    Calculate institutional performance and risk statistics from a sequence of trade returns.
+    Calculate institutional performance, risk, and statistical reliability diagnostics from trade returns.
 
     Args:
         net_pnls: Realized net PnL in USD for each executed trade.
@@ -69,6 +236,8 @@ def calculate_performance_metrics(
         annual_trading_days: Assumed trading days per calendar year (default 252).
         bars_per_day: Decision bars per day (288 for 5-minute bars).
         exit_reasons: Optional list of trade exit reason strings.
+        low_sample_threshold: Configurable trade count threshold triggering informational warning (default 30).
+        ci_confidence_level: Confidence level for Wilson score and Student's t intervals (default 0.95).
     """
     N = len(net_pnls)
     if N == 0:
@@ -76,12 +245,28 @@ def calculate_performance_metrics(
             total_trades=0,
             winning_trades=0,
             losing_trades=0,
+            zero_pnl_trades=0,
+            is_low_sample=True,
+            low_sample_threshold=low_sample_threshold,
             win_rate=0.0,
+            win_rate_ci_lower=None,
+            win_rate_ci_upper=None,
+            win_rate_ci_level=ci_confidence_level,
             gross_profit_usd=0.0,
             gross_loss_usd=0.0,
             net_profit_usd=0.0,
             profit_factor=0.0,
+            profit_factor_status="NO_TRADES",
             expected_payoff_usd=0.0,
+            mean_pnl_usd=0.0,
+            std_pnl_usd=None,
+            stderr_pnl_usd=None,
+            mean_pnl_ci_lower=None,
+            mean_pnl_ci_upper=None,
+            mean_pnl_ci_level=ci_confidence_level,
+            degrees_of_freedom=None,
+            t_statistic=None,
+            p_value_two_sided=None,
             average_win_usd=0.0,
             average_loss_usd=0.0,
             win_loss_payout_ratio=0.0,
@@ -89,6 +274,8 @@ def calculate_performance_metrics(
             max_drawdown_pct=0.0,
             max_drawdown_duration_bars=0,
             max_drawdown_duration_trades=0,
+            trade_sharpe_ratio=0.0,
+            trade_sharpe_stderr=None,
             annualized_sharpe_ratio=0.0,
             annualized_sortino_ratio=0.0,
             calmar_ratio=0.0,
@@ -97,25 +284,25 @@ def calculate_performance_metrics(
             total_slippage_usd=0.0,
             total_friction_usd=0.0,
             exit_reason_counts={},
+            warnings=["NO_TRADES: Zero completed trades in evaluation period. Statistical metrics are undefined."],
         )
 
     pnls = np.array(net_pnls, dtype=np.float64)
     wins = pnls[pnls > 0]
     losses = pnls[pnls < 0]
+    zero_pnls = pnls[pnls == 0.0]
 
     n_wins = len(wins)
     n_losses = len(losses)
+    n_zero = len(zero_pnls)
     win_rate = float(n_wins / N)
 
     gross_profit = float(np.sum(wins)) if n_wins > 0 else 0.0
     gross_loss = float(abs(np.sum(losses))) if n_losses > 0 else 0.0
     net_profit = float(np.sum(pnls))
 
-    # Profit factor: handle zero loss gracefully
-    if gross_loss > 0.0:
-        profit_factor = round(gross_profit / gross_loss, 4)
-    else:
-        profit_factor = round(gross_profit, 4) if gross_profit > 0 else 1.0
+    # Profit factor & status resolution
+    profit_factor, profit_factor_status = resolve_profit_factor_status(gross_profit, gross_loss, N)
 
     avg_win = float(np.mean(wins)) if n_wins > 0 else 0.0
     avg_loss = float(abs(np.mean(losses))) if n_losses > 0 else 0.0
@@ -187,16 +374,85 @@ def calculate_performance_metrics(
         for r in exit_reasons:
             reason_counts[r] = reason_counts.get(r, 0) + 1
 
+    # --- Phase 12.7 Statistical Reliability & Uncertainty Diagnostics ---
+    is_low_sample = (N < low_sample_threshold)
+
+    # 1. 95% Wilson Score Interval for Win Rate
+    wr_ci_lower, wr_ci_upper = compute_wilson_score_interval(
+        wins=n_wins, total=N, confidence=ci_confidence_level
+    )
+
+    # 2. Trade-Level Expected Payoff Uncertainty (Student's t)
+    payoff_diag = compute_expected_payoff_uncertainty(
+        pnls=pnls, confidence=ci_confidence_level
+    )
+
+    # 3. Trade-Level Sharpe Diagnostics (unannualized per-trade Sharpe & Lo's SE)
+    trade_sharpe, trade_sharpe_se = compute_trade_sharpe_diagnostics(pnls)
+
+    # 4. Structured Informational Diagnostics Warnings
+    warnings: List[str] = []
+    if is_low_sample:
+        warnings.append(
+            f"LOW_SAMPLE_SIZE: Sample size N={N} is below warning threshold of {low_sample_threshold} trades. "
+            "Performance metrics exhibit high sampling error."
+        )
+    if profit_factor_status == "UNBOUNDED_NO_LOSSES":
+        warnings.append(
+            "PROFIT_FACTOR_UNBOUNDED: Zero gross losses observed. Profit factor is mathematically unbounded (inf)."
+        )
+    if wr_ci_lower is not None and wr_ci_upper is not None:
+        wr_span = round(wr_ci_upper - wr_ci_lower, 4)
+        if wr_span > 0.30:
+            warnings.append(
+                f"WIDE_WIN_RATE_CI: 95% Wilson confidence interval span is {wr_span:.2f} "
+                f"([{wr_ci_lower:.2f}, {wr_ci_upper:.2f}]). Point estimate {win_rate:.2f} has substantial uncertainty."
+            )
+    if N == 1:
+        warnings.append(
+            "EXPECTED_PAYOFF_INSUFFICIENT_SAMPLE: Single trade (N=1) cannot provide sample standard deviation, "
+            "standard error, or Student-t significance."
+        )
+    elif payoff_diag["p_value"] is not None and payoff_diag["p_value"] >= 0.05:
+        warnings.append(
+            f"MEAN_PNL_INCONCLUSIVE: Two-sided Student-t test against zero mean PnL yields p={payoff_diag['p_value']:.4f} >= 0.05. "
+            "Mean net PnL is not statistically distinguishable from zero at 95% confidence."
+        )
+    if N < 10:
+        warnings.append(
+            f"SHARPE_UNSUPPORTED_SAMPLE: N={N} trades is insufficient for asymptotic Sharpe standard error (minimum N=10 required)."
+        )
+    warnings.append(
+        "STATISTICAL_ASSUMPTIONS_CAVEAT: Statistical tests assume independent, identically distributed trade returns. "
+        "Serial correlation, regime shifts, and strategy selection may invalidate naive inference."
+    )
+
     return PerformanceMetrics(
         total_trades=N,
         winning_trades=n_wins,
         losing_trades=n_losses,
+        zero_pnl_trades=n_zero,
+        is_low_sample=is_low_sample,
+        low_sample_threshold=low_sample_threshold,
         win_rate=round(win_rate, 4),
+        win_rate_ci_lower=wr_ci_lower,
+        win_rate_ci_upper=wr_ci_upper,
+        win_rate_ci_level=ci_confidence_level,
         gross_profit_usd=round(gross_profit, 2),
         gross_loss_usd=round(gross_loss, 2),
         net_profit_usd=round(net_profit, 2),
         profit_factor=profit_factor,
+        profit_factor_status=profit_factor_status,
         expected_payoff_usd=round(expected_payoff, 2),
+        mean_pnl_usd=round(expected_payoff, 2),
+        std_pnl_usd=payoff_diag["std"],
+        stderr_pnl_usd=payoff_diag["stderr"],
+        mean_pnl_ci_lower=payoff_diag["ci_lower"],
+        mean_pnl_ci_upper=payoff_diag["ci_upper"],
+        mean_pnl_ci_level=ci_confidence_level,
+        degrees_of_freedom=payoff_diag["df"],
+        t_statistic=payoff_diag["t_stat"],
+        p_value_two_sided=payoff_diag["p_value"],
         average_win_usd=round(avg_win, 2),
         average_loss_usd=round(avg_loss, 2),
         win_loss_payout_ratio=payout_ratio,
@@ -204,6 +460,8 @@ def calculate_performance_metrics(
         max_drawdown_pct=round(max_dd_pct, 2),
         max_drawdown_duration_bars=max_dd_duration,
         max_drawdown_duration_trades=max_dd_duration,
+        trade_sharpe_ratio=trade_sharpe,
+        trade_sharpe_stderr=trade_sharpe_se,
         annualized_sharpe_ratio=round(sharpe, 4),
         annualized_sortino_ratio=round(sortino, 4),
         calmar_ratio=calmar,
@@ -212,4 +470,5 @@ def calculate_performance_metrics(
         total_slippage_usd=round(total_slip, 2),
         total_friction_usd=round(total_comm + total_slip, 2),
         exit_reason_counts=reason_counts,
+        warnings=warnings,
     )

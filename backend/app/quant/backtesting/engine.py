@@ -735,6 +735,7 @@ class BacktestConfig:
     sl_multiplier: float = 1.2                      # 1.2 * ATR_14
     vertical_horizon_minutes: int = 80              # 80 M1 bars = 16 M5 bars
     latency_ms: int = 100                           # Causal decision processing latency in ms (t_avail = t_decision + latency_ms; fills at first eligible M1 bar at or after t_avail)
+    low_sample_threshold: int = 30                  # Warning threshold for small sample statistical diagnostics (Phase 12.7 F-03)
 
     def __post_init__(self):
         if self.simulation_mode == "synthetic_fallback":
@@ -1476,6 +1477,7 @@ class InstitutionalBacktester:
             slippages=slippages,
             initial_capital=config.initial_capital_usd,
             exit_reasons=exit_reasons_list,
+            low_sample_threshold=config.low_sample_threshold,
         )
 
         equity_curve = (
@@ -1597,6 +1599,7 @@ class InstitutionalBacktester:
             slippages=all_slippages,
             initial_capital=config.initial_capital_usd,
             exit_reasons=all_exit_reasons,
+            low_sample_threshold=config.low_sample_threshold,
         )
 
         pooled_equity = (
