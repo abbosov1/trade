@@ -131,39 +131,104 @@ class M1QuoteCache:
 
     @property
     def m1_open_bid(self) -> np.ndarray:
-        return self._m1_open_bid if self._m1_open_bid is not None else (self.m1_open - (self.m1_spread / 2.0))
+        if self._m1_open_bid is not None:
+            return self._m1_open_bid
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine bid_open array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_open - (self.m1_spread / 2.0)
 
     @property
     def m1_high_bid(self) -> np.ndarray:
-        return self._m1_high_bid if self._m1_high_bid is not None else (self.m1_high - (self.m1_spread / 2.0))
+        if self._m1_high_bid is not None:
+            return self._m1_high_bid
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine bid_high array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_high - (self.m1_spread / 2.0)
 
     @property
     def m1_low_bid(self) -> np.ndarray:
-        return self._m1_low_bid if self._m1_low_bid is not None else (self.m1_low - (self.m1_spread / 2.0))
+        if self._m1_low_bid is not None:
+            return self._m1_low_bid
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine bid_low array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_low - (self.m1_spread / 2.0)
 
     @property
     def m1_close_bid(self) -> np.ndarray:
-        return self._m1_close_bid if self._m1_close_bid is not None else self.m1_bid
+        if self._m1_close_bid is not None:
+            return self._m1_close_bid
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine bid_close array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_bid
 
     @property
     def m1_open_ask(self) -> np.ndarray:
-        return self._m1_open_ask if self._m1_open_ask is not None else (self.m1_open + (self.m1_spread / 2.0))
+        if self._m1_open_ask is not None:
+            return self._m1_open_ask
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine ask_open array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_open + (self.m1_spread / 2.0)
 
     @property
     def m1_high_ask(self) -> np.ndarray:
-        return self._m1_high_ask if self._m1_high_ask is not None else (self.m1_high + (self.m1_spread / 2.0))
+        if self._m1_high_ask is not None:
+            return self._m1_high_ask
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine ask_high array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_high + (self.m1_spread / 2.0)
 
     @property
     def m1_low_ask(self) -> np.ndarray:
-        return self._m1_low_ask if self._m1_low_ask is not None else (self.m1_low + (self.m1_spread / 2.0))
+        if self._m1_low_ask is not None:
+            return self._m1_low_ask
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine ask_low array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_low + (self.m1_spread / 2.0)
 
     @property
     def m1_close_ask(self) -> np.ndarray:
-        return self._m1_close_ask if self._m1_close_ask is not None else self.m1_ask
+        if self._m1_close_ask is not None:
+            return self._m1_close_ask
+        if self.is_verified:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine ask_close array. "
+                "Silent fallback to spread-derived or mid-price proxies is strictly prohibited."
+            )
+        return self.m1_ask
 
     @property
     def has_independent_bid_ask(self) -> bool:
-        return self._m1_open_bid is not None
+        return (
+            self._m1_open_bid is not None
+            and self._m1_high_bid is not None
+            and self._m1_low_bid is not None
+            and self._m1_close_bid is not None
+            and self._m1_open_ask is not None
+            and self._m1_high_ask is not None
+            and self._m1_low_ask is not None
+            and self._m1_close_ask is not None
+        )
 
 
 def compute_cache_content_hash(cache: M1QuoteCache) -> str:
@@ -288,40 +353,162 @@ def _authorize_and_seal_quote_cache(
             f"Dataset parquet hash mismatch on disk: {actual_dataset_sha} != {token.dataset_sha256}"
         )
 
-    # 3. Verify that cache quote arrays match the verified Arrow table
+    # 3. Comprehensive Verification of All Execution-Relevant Source and Cache Arrays
+    if cache.total_bars == 0 or len(source_table) == 0:
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Cannot authorize empty quote cache or source dataset table (0 bars)."
+        )
+
     if cache.total_bars != len(source_table):
         raise QuoteCacheProvenanceError(
             f"Cache total_bars ({cache.total_bars}) does not match verified dataset row count ({len(source_table)})."
         )
 
-    # Check timestamps
+    # Required columns in source Arrow table
+    required_source_cols = (
+        "interval_start",
+        "open", "high", "low", "close",
+        "bid_open", "bid_high", "bid_low", "bid_close",
+        "ask_open", "ask_high", "ask_low", "ask_close",
+    )
+    for col in required_source_cols:
+        if col not in source_table.column_names:
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Missing required execution column '{col}' from verified source dataset table. "
+                "Quote caches require genuine directional Bid/Ask and Mid quote series."
+            )
+
+    # Required non-None arrays in cache
+    required_cache_arrays = [
+        ("m1_ts_us", cache.m1_ts_us, np.dtype("datetime64[us]")),
+        ("m1_open", cache.m1_open, np.dtype("float64")),
+        ("m1_high", cache.m1_high, np.dtype("float64")),
+        ("m1_low", cache.m1_low, np.dtype("float64")),
+        ("m1_close", cache.m1_close, np.dtype("float64")),
+        ("m1_spread", cache.m1_spread, np.dtype("float64")),
+        ("m1_bid", cache.m1_bid, np.dtype("float64")),
+        ("m1_ask", cache.m1_ask, np.dtype("float64")),
+        ("_m1_open_bid", cache._m1_open_bid, np.dtype("float64")),
+        ("_m1_high_bid", cache._m1_high_bid, np.dtype("float64")),
+        ("_m1_low_bid", cache._m1_low_bid, np.dtype("float64")),
+        ("_m1_close_bid", cache._m1_close_bid, np.dtype("float64")),
+        ("_m1_open_ask", cache._m1_open_ask, np.dtype("float64")),
+        ("_m1_high_ask", cache._m1_high_ask, np.dtype("float64")),
+        ("_m1_low_ask", cache._m1_low_ask, np.dtype("float64")),
+        ("_m1_close_ask", cache._m1_close_ask, np.dtype("float64")),
+    ]
+    for arr_name, arr_val, expected_dtype in required_cache_arrays:
+        if arr_val is None or not isinstance(arr_val, np.ndarray):
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Quote cache is missing required array '{arr_name}'. "
+                "All directional Bid/Ask, Mid, and auxiliary quote arrays must be populated."
+            )
+        if len(arr_val) != cache.total_bars:
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Array '{arr_name}' length ({len(arr_val)}) does not match total_bars ({cache.total_bars})."
+            )
+        if arr_val.dtype != expected_dtype:
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Array '{arr_name}' dtype '{arr_val.dtype}' does not match expected '{expected_dtype}'."
+            )
+        if not np.all(np.isfinite(arr_val)):
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Array '{arr_name}' contains non-finite values (NaN or Inf)."
+            )
+
+    # 3.1 Verify Timestamps
     table_ts = source_table["interval_start"].to_pandas().dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
     if not np.array_equal(cache.m1_ts_us, table_ts):
         raise QuoteCacheProvenanceError("Cache timestamps do not match verified dataset interval_start.")
+    if len(cache.m1_ts_us) > 1 and not np.all(cache.m1_ts_us[1:] > cache.m1_ts_us[:-1]):
+        raise QuoteCacheProvenanceError("Cache timestamps are not strictly monotonically increasing.")
 
-    # Check open, high, low, close prices against table
-    table_open = source_table["open"].to_numpy()
-    table_close = source_table["close"].to_numpy()
-    if not np.allclose(cache.m1_open, table_open, rtol=1e-6):
-        raise QuoteCacheProvenanceError("Cache open prices do not match verified dataset open.")
-    if not np.allclose(cache.m1_close, table_close, rtol=1e-6):
-        raise QuoteCacheProvenanceError("Cache close prices do not match verified dataset close.")
+    # 3.2 Verify Direct and Derived Price Arrays Against Verified Source (tight tolerance atol=1e-8)
+    TOLERANCE_ATOL = 1e-8
+
+    def _verify_match(cache_arr: np.ndarray, source_col: str, expected_arr: np.ndarray, desc: str) -> None:
+        if not np.allclose(cache_arr, expected_arr, rtol=0, atol=TOLERANCE_ATOL):
+            diff_mask = ~np.isclose(cache_arr, expected_arr, rtol=0, atol=TOLERANCE_ATOL)
+            idx = int(np.where(diff_mask)[0][0])
+            raise QuoteCacheProvenanceError(
+                f"CRITICAL: Cache {desc} does not match verified source column '{source_col}' at index {idx}: "
+                f"cache={cache_arr[idx]} != source={expected_arr[idx]}."
+            )
+
+    # Mid OHLC
+    table_open = source_table["open"].to_numpy(zero_copy_only=False)
+    table_high = source_table["high"].to_numpy(zero_copy_only=False)
+    table_low = source_table["low"].to_numpy(zero_copy_only=False)
+    table_close = source_table["close"].to_numpy(zero_copy_only=False)
+    _verify_match(cache.m1_open, "open", table_open, "open prices")
+    _verify_match(cache.m1_high, "high", table_high, "high prices")
+    _verify_match(cache.m1_low, "low", table_low, "low prices")
+    _verify_match(cache.m1_close, "close", table_close, "close prices")
+
+    # Bid OHLC
+    table_bid_open = source_table["bid_open"].to_numpy(zero_copy_only=False)
+    table_bid_high = source_table["bid_high"].to_numpy(zero_copy_only=False)
+    table_bid_low = source_table["bid_low"].to_numpy(zero_copy_only=False)
+    table_bid_close = source_table["bid_close"].to_numpy(zero_copy_only=False)
+    _verify_match(cache._m1_open_bid, "bid_open", table_bid_open, "bid_open prices")
+    _verify_match(cache._m1_high_bid, "bid_high", table_bid_high, "bid_high prices")
+    _verify_match(cache._m1_low_bid, "bid_low", table_bid_low, "bid_low prices")
+    _verify_match(cache._m1_close_bid, "bid_close", table_bid_close, "bid_close prices")
+
+    # Ask OHLC
+    table_ask_open = source_table["ask_open"].to_numpy(zero_copy_only=False)
+    table_ask_high = source_table["ask_high"].to_numpy(zero_copy_only=False)
+    table_ask_low = source_table["ask_low"].to_numpy(zero_copy_only=False)
+    table_ask_close = source_table["ask_close"].to_numpy(zero_copy_only=False)
+    _verify_match(cache._m1_open_ask, "ask_open", table_ask_open, "ask_open prices")
+    _verify_match(cache._m1_high_ask, "ask_high", table_ask_high, "ask_high prices")
+    _verify_match(cache._m1_low_ask, "ask_low", table_ask_low, "ask_low prices")
+    _verify_match(cache._m1_close_ask, "ask_close", table_ask_close, "ask_close prices")
+
+    # Auxiliary & Derived Arrays
+    _verify_match(cache.m1_bid, "bid_close", table_bid_close, "m1_bid (bar close bid)")
+    _verify_match(cache.m1_ask, "ask_close", table_ask_close, "m1_ask (bar close ask)")
+
+    expected_spread = np.ascontiguousarray(table_ask_close - table_bid_close, dtype=np.float64)
+    _verify_match(cache.m1_spread, "ask_close - bid_close", expected_spread, "m1_spread")
+
+    # 3.3 Numeric Validity & Geometric Invariants
+    for name, arr in [
+        ("open", cache.m1_open), ("high", cache.m1_high), ("low", cache.m1_low), ("close", cache.m1_close),
+        ("bid_open", cache._m1_open_bid), ("bid_high", cache._m1_high_bid), ("bid_low", cache._m1_low_bid), ("bid_close", cache._m1_close_bid),
+        ("ask_open", cache._m1_open_ask), ("ask_high", cache._m1_high_ask), ("ask_low", cache._m1_low_ask), ("ask_close", cache._m1_close_ask),
+    ]:
+        if np.any(arr <= 0.0):
+            raise QuoteCacheProvenanceError(f"CRITICAL: Non-positive prices detected in '{name}' array.")
+
+    if np.any(cache.m1_spread < 0.0):
+        raise QuoteCacheProvenanceError("CRITICAL: Negative spread detected in cache.")
+
+    if np.any(cache._m1_open_bid > cache._m1_open_ask):
+        raise QuoteCacheProvenanceError("CRITICAL: Crossed quote detected: bid_open > ask_open.")
+    if np.any(cache._m1_high_bid > cache._m1_high_ask):
+        raise QuoteCacheProvenanceError("CRITICAL: Crossed quote detected: bid_high > ask_high.")
+    if np.any(cache._m1_low_bid > cache._m1_low_ask):
+        raise QuoteCacheProvenanceError("CRITICAL: Crossed quote detected: bid_low > ask_low.")
+    if np.any(cache._m1_close_bid > cache._m1_close_ask):
+        raise QuoteCacheProvenanceError("CRITICAL: Crossed quote detected: bid_close > ask_close.")
+
+    if np.any(cache.m1_low > cache.m1_open) or np.any(cache.m1_low > cache.m1_close) or np.any(cache.m1_high < cache.m1_open) or np.any(cache.m1_high < cache.m1_close):
+        raise QuoteCacheProvenanceError("CRITICAL: Mid OHLC price geometry violated (low <= open/close <= high).")
+    if np.any(cache._m1_low_bid > cache._m1_open_bid) or np.any(cache._m1_low_bid > cache._m1_close_bid) or np.any(cache._m1_high_bid < cache._m1_open_bid) or np.any(cache._m1_high_bid < cache._m1_close_bid):
+        raise QuoteCacheProvenanceError("CRITICAL: Bid OHLC price geometry violated.")
+    if np.any(cache._m1_low_ask > cache._m1_open_ask) or np.any(cache._m1_low_ask > cache._m1_close_ask) or np.any(cache._m1_high_ask < cache._m1_open_ask) or np.any(cache._m1_high_ask < cache._m1_close_ask):
+        raise QuoteCacheProvenanceError("CRITICAL: Ask OHLC price geometry violated.")
 
     # 4. Freeze numpy arrays into read-only mode to prevent accidental in-place mutation
     for arr in [
         cache.m1_ts_us, cache.m1_open, cache.m1_high, cache.m1_low,
         cache.m1_close, cache.m1_spread, cache.m1_bid, cache.m1_ask,
+        cache._m1_open_bid, cache._m1_high_bid, cache._m1_low_bid, cache._m1_close_bid,
+        cache._m1_open_ask, cache._m1_high_ask, cache._m1_low_ask, cache._m1_close_ask,
     ]:
         if isinstance(arr, np.ndarray):
             arr.flags.writeable = False
-
-    if cache._m1_open_bid is not None:
-        for arr in [
-            cache._m1_open_bid, cache._m1_high_bid, cache._m1_low_bid, cache._m1_close_bid,
-            cache._m1_open_ask, cache._m1_high_ask, cache._m1_low_ask, cache._m1_close_ask,
-        ]:
-            if isinstance(arr, np.ndarray):
-                arr.flags.writeable = False
 
     # 5. Compute content digest and HMAC integrity seal
     content_hash = compute_cache_content_hash(cache)
@@ -351,21 +538,36 @@ def validate_quote_cache_integrity(cache: M1QuoteCache) -> None:
     """
     Validates the provenance, source integrity, and immutability of an M1QuoteCache.
     Fails closed on:
+    - Missing or None cache.
     - Unverified caches.
     - Missing or unapproved provenance.
     - Synthetic, mock, or DISPLAY_ONLY provenance.
     - Missing or invalid source path / dataset ID.
     - Source path outside permitted allowlist.
+    - Missing verified independent Bid/Ask quote series.
     - Tampered or altered array contents (content hash mismatch).
     - Forged verification metadata or invalid integrity seal.
     """
+    if cache is None:
+        raise ValueError("CRITICAL: Quote cache cannot be None.")
+
     if not isinstance(cache, M1QuoteCache):
         raise TypeError(f"Expected M1QuoteCache, got {type(cache)}")
+
+    if cache.total_bars == 0 or len(cache.m1_ts_us) == 0:
+        raise ValueError("CRITICAL: Quote cache cannot be empty (0 quote bars).")
 
     if not cache.is_verified:
         raise QuoteCacheProvenanceError(
             "CRITICAL: M1QuoteCache is unverified. Direct construction or unverified quote caches "
             "are strictly rejected by InstitutionalBacktester. Use verified research datasets."
+        )
+
+    if not cache.has_independent_bid_ask:
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Quote cache is missing verified independent Bid/Ask OHLC arrays. "
+            "Production quote replay strictly requires genuine directional Bid/Ask quote data. "
+            "Fallback to synthetic mid-price or spread-derived approximations is strictly prohibited."
         )
 
     if not cache.provenance or cache.provenance not in APPROVED_PROVENANCE_VALUES:
@@ -820,6 +1022,11 @@ class InstitutionalBacktester:
            - Collision resolution: Conservative Stop-Loss first!
         5. Vertical expiry at bar 80 close quote if no barrier touched.
         """
+        if m1_cache.is_verified and not m1_cache.has_independent_bid_ask:
+            raise QuoteCacheProvenanceError(
+                "CRITICAL: Verified quote cache is missing genuine independent Bid/Ask quote series. "
+                "Fallback to unverified execution proxies is strictly prohibited."
+            )
         t_entry = decision_ts + pd.Timedelta(minutes=1)
         t_entry_us = np.datetime64(t_entry.tz_convert("UTC").tz_localize(None), "us")
 
