@@ -9,7 +9,9 @@ import io
 import json
 import logging
 import math
+import os
 from pathlib import Path
+import stat
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -178,6 +180,121 @@ def compute_canonical_config_hash(payload: Dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
+DEFAULT_APPROVED_M5_ROOT_NAME: str = "data/research_datasets"
+
+
+class DatasetSecurityError(ValueError):
+    """Raised when a dataset path violates security boundaries, approved roots, or integrity policies."""
+    pass
+
+
+def get_approved_research_data_root() -> Path:
+    """
+    Returns the fixed production approved research data root directory.
+    Anchored to the Git repository root (find_repo_root()), immune to process current working directory.
+    """
+    repo_root = find_repo_root()
+    return (repo_root / DEFAULT_APPROVED_M5_ROOT_NAME).resolve()
+
+
+def validate_and_resolve_dataset_path(
+    dataset_path: Union[str, Path],
+    approved_root: Optional[Path] = None,
+) -> Tuple[Path, str]:
+    """
+    Validates that a dataset path conforms strictly to the approved research data root policy.
+
+    Guarantees:
+    1. Fails closed on empty/null/whitespace path input.
+    2. Rejects known prohibited and contaminated dataset paths before any filesystem access.
+    3. Interprets relative paths relative to repository root (find_repo_root()), NOT process CWD.
+    4. Rejects absolute paths outside the approved root.
+    5. Rejects parent-directory traversal ('../') attempting to escape the approved root.
+    6. Canonical resolution strictly enforces containment within the approved root (rejecting symlink escapes).
+    7. Rejects root directory itself; only regular files are eligible.
+    8. Missing approved root or missing dataset file fails closed (FileNotFoundError).
+
+    Returns:
+        Tuple of (canonical_path: Path, canonical_path_str: str)
+    """
+    if dataset_path is None or not str(dataset_path).strip():
+        raise ValueError("Dataset path must not be empty.")
+
+    path_str = str(dataset_path).strip()
+
+    # 1. Reject known prohibited and contaminated paths before touching the filesystem
+    if is_prohibited_dataset_path(path_str):
+        raise DatasetSecurityError(
+            f"SECURITY VIOLATION: Cannot load prohibited dataset: '{path_str}' under incident classification "
+            "ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+        )
+
+    # 2. Determine target approved root
+    if approved_root is not None:
+        effective_root = Path(approved_root).resolve()
+    else:
+        effective_root = get_approved_research_data_root()
+
+    # 3. Resolve relative to repository root, NOT process working directory
+    raw_path = Path(path_str)
+    repo_root = find_repo_root()
+
+    if raw_path.is_absolute():
+        candidate_path = raw_path
+        # Lexical containment check for absolute paths
+        try:
+            candidate_path.relative_to(effective_root)
+        except ValueError:
+            raise DatasetSecurityError(
+                f"SECURITY VIOLATION: Absolute dataset path '{path_str}' is outside approved research data root '{effective_root}'."
+            )
+    else:
+        candidate_path = repo_root / raw_path
+        # Lexical containment check for relative paths
+        try:
+            candidate_path.relative_to(effective_root)
+        except ValueError:
+            raise DatasetSecurityError(
+                f"SECURITY VIOLATION: Relative dataset path '{path_str}' escapes approved research data root '{effective_root}'."
+            )
+
+    # 4. Canonical resolution (resolves internal symlinks and normalizes)
+    canonical_path = candidate_path.resolve()
+
+    # 5. Enforce canonical containment within approved root (rejects symlink escapes)
+    try:
+        canonical_path.relative_to(effective_root)
+    except ValueError:
+        raise DatasetSecurityError(
+            f"SECURITY VIOLATION: Canonical dataset path '{canonical_path}' is outside approved research data root '{effective_root}'."
+        )
+
+    # 6. Reject approved root itself
+    if canonical_path == effective_root:
+        raise DatasetSecurityError(
+            f"SECURITY VIOLATION: Dataset path '{path_str}' references the approved root directory, not a regular file."
+        )
+
+    # 7. Check canonical path against prohibited dataset policy
+    if is_prohibited_dataset_path(canonical_path):
+        raise DatasetSecurityError(
+            f"SECURITY VIOLATION: Canonical dataset path '{canonical_path}' matches prohibited dataset policy."
+        )
+
+    # 8. Check approved root directory existence
+    if not effective_root.is_dir():
+        raise FileNotFoundError(f"Approved research data root directory does not exist: {effective_root}")
+
+    # 9. Existence and regular file checks
+    if not canonical_path.exists():
+        raise FileNotFoundError(f"Dataset file not found at canonical path: {canonical_path}")
+
+    if not canonical_path.is_file():
+        raise DatasetSecurityError(f"SECURITY VIOLATION: Dataset path is not a regular file: {canonical_path}")
+
+    return canonical_path, str(canonical_path)
+
+
 PROHIBITED_DATASET_PATTERNS = [
     "data/holdout",
     "development_dataset.parquet",
@@ -239,8 +356,10 @@ def load_verified_dataset_bytes(
     m5_token: Optional[Any] = None,
 ) -> VerifiedDatasetSnapshot:
     """
-    Loads Parquet file bytes once into memory, computes SHA-256 over those exact bytes,
-    and parses the DataFrame from that byte snapshot.
+    Loads Parquet file bytes once into memory using secure descriptor-by-descriptor directory traversal,
+    verifies metadata before and after reading to detect concurrent modification, computes SHA-256 over
+    those exact bytes, and parses the DataFrame from that byte snapshot.
+
     Eliminates TOCTOU hash-to-load discrepancies.
     Enforces separate trust claims:
     1. Byte identity
@@ -249,23 +368,92 @@ def load_verified_dataset_bytes(
     4. Policy eligibility
     """
     path_str = str(dataset_path)
-    if is_prohibited_dataset_path(path_str):
-        raise ValueError(
-            f"SECURITY VIOLATION: Cannot load prohibited dataset: '{path_str}' under incident classification "
-            "ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
-        )
 
-    resolved_path = Path(dataset_path).resolve()
-    if is_prohibited_dataset_path(resolved_path):
-        raise ValueError(
-            f"SECURITY VIOLATION: Resolved dataset path '{resolved_path}' matches prohibited dataset policy."
-        )
+    # 1. Enforce positive approved research data root policy
+    effective_root = get_approved_research_data_root()
+    canonical_path, resolved_path_str = validate_and_resolve_dataset_path(
+        dataset_path=dataset_path,
+        approved_root=effective_root,
+    )
 
-    if not resolved_path.is_file():
-        raise FileNotFoundError(f"Dataset file not found at: {resolved_path}")
+    # 2. Secure descriptor-by-descriptor traversal from approved root
+    rel_subpath = canonical_path.relative_to(effective_root)
+    parts = rel_subpath.parts
 
-    with open(resolved_path, "rb") as f:
-        raw_bytes = f.read()
+    has_dir_fd = os.open in getattr(os, "supports_dir_fd", set()) and hasattr(os, "O_DIRECTORY")
+    open_cloexec = getattr(os, "O_CLOEXEC", 0)
+    open_nofollow = getattr(os, "O_NOFOLLOW", 0)
+
+    if has_dir_fd and parts:
+        curr_fd = os.open(str(effective_root), os.O_RDONLY | os.O_DIRECTORY | open_cloexec)
+        file_fd = -1
+        try:
+            for part in parts[:-1]:
+                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+                st = os.fstat(next_fd)
+                if not stat.S_ISDIR(st.st_mode):
+                    os.close(next_fd)
+                    raise DatasetSecurityError(f"Directory component '{part}' is not a regular directory.")
+                os.close(curr_fd)
+                curr_fd = next_fd
+
+            file_fd = os.open(parts[-1], os.O_RDONLY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+            os.close(curr_fd)
+            curr_fd = -1
+
+            st_before = os.fstat(file_fd)
+            if not stat.S_ISREG(st_before.st_mode):
+                os.close(file_fd)
+                file_fd = -1
+                raise DatasetSecurityError(f"Opened dataset file is not a regular file: {canonical_path}")
+
+            with os.fdopen(file_fd, "rb") as f:
+                file_fd = -1  # os.fdopen took ownership
+                raw_bytes = f.read()
+                st_after = os.fstat(f.fileno())
+
+            # Compare file metadata before and after reading to detect concurrent modification
+            if (
+                st_before.st_size != st_after.st_size
+                or st_before.st_mtime_ns != st_after.st_mtime_ns
+                or st_before.st_ino != st_after.st_ino
+                or st_before.st_dev != st_after.st_dev
+                or len(raw_bytes) != st_before.st_size
+            ):
+                raise DatasetSecurityError(
+                    f"Concurrent modification detected during reading of dataset: {canonical_path}"
+                )
+        except OSError as e:
+            if curr_fd >= 0:
+                try:
+                    os.close(curr_fd)
+                except OSError:
+                    pass
+            if file_fd >= 0:
+                try:
+                    os.close(file_fd)
+                except OSError:
+                    pass
+            raise DatasetSecurityError(
+                f"Secure filesystem traversal failed for '{dataset_path}' -> '{canonical_path}': {e}"
+            ) from e
+    else:
+        # Fallback for platforms without dir_fd support
+        with open(canonical_path, "rb") as f:
+            st_before = os.fstat(f.fileno())
+            if not stat.S_ISREG(st_before.st_mode):
+                raise DatasetSecurityError(f"Dataset path is not a regular file: {canonical_path}")
+            raw_bytes = f.read()
+            st_after = os.fstat(f.fileno())
+            if (
+                st_before.st_size != st_after.st_size
+                or st_before.st_mtime_ns != st_after.st_mtime_ns
+                or st_before.st_ino != st_after.st_ino
+                or len(raw_bytes) != st_before.st_size
+            ):
+                raise DatasetSecurityError(
+                    f"Concurrent modification detected during reading of dataset: {canonical_path}"
+                )
 
     byte_count = len(raw_bytes)
     raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
@@ -314,7 +502,10 @@ def load_verified_dataset_bytes(
         )
 
     # 4. Policy eligibility
-    policy_eligibility = (not is_prohibited_dataset_path(resolved_path)) and (source_authenticity == "HMAC_TOKEN_VERIFIED")
+    policy_eligibility = (
+        (not is_prohibited_dataset_path(canonical_path))
+        and (source_authenticity == "HMAC_TOKEN_VERIFIED")
+    )
     if not policy_eligibility and source_authenticity != "HMAC_TOKEN_VERIFIED":
         ineligibility_reasons.append("Dataset lacks approved builder HMAC signature token.")
 
@@ -326,7 +517,7 @@ def load_verified_dataset_bytes(
 
     provenance_record = {
         "dataset_path": path_str,
-        "resolved_path": str(resolved_path),
+        "resolved_path": resolved_path_str,
         "dataset_id": m5_dataset_id,
         "content_sha256": raw_sha256,
         "byte_count": byte_count,
@@ -345,7 +536,7 @@ def load_verified_dataset_bytes(
 
     return VerifiedDatasetSnapshot(
         dataset_path=path_str,
-        resolved_path=str(resolved_path),
+        resolved_path=resolved_path_str,
         raw_bytes_sha256=raw_sha256,
         byte_count=byte_count,
         row_count=row_count,
