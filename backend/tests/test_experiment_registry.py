@@ -466,7 +466,14 @@ def test_backtester_integration_with_experiment_registry(tmp_path, temp_registry
 # -----------------------------------------------------------------------------
 def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_registry, monkeypatch):
     """Test 21: Proves KeyboardInterrupt appends EXPERIMENT_INTERRUPTED event and re-raises original exception."""
-    dataset_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    dataset_root = fake_repo / "data" / "research_datasets"
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
+    )
     ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
     monkeypatch.setattr(
         "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
@@ -486,10 +493,6 @@ def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_regi
 
     market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
-    monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: dataset_root.resolve(),
-    )
 
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated user interrupt (SIGINT / Ctrl+C)")
@@ -525,7 +528,14 @@ def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_regi
 # -----------------------------------------------------------------------------
 def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, monkeypatch):
     """Test 22: Proves SystemExit appends EXPERIMENT_INTERRUPTED and preserves exit semantics."""
-    dataset_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    dataset_root = fake_repo / "data" / "research_datasets"
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
+    )
     ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
     monkeypatch.setattr(
         "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
@@ -545,10 +555,6 @@ def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, m
 
     market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
-    monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: dataset_root.resolve(),
-    )
 
     def mock_read_parquet_exit(*args, **kwargs):
         raise SystemExit(1)
@@ -577,7 +583,14 @@ def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, m
 # -----------------------------------------------------------------------------
 def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path, temp_registry, monkeypatch):
     """Test 23: If writing the interruption event fails, original exception is not masked and experiment is discoverable as incomplete."""
-    dataset_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    dataset_root = fake_repo / "data" / "research_datasets"
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
+    )
     ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
     monkeypatch.setattr(
         "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
@@ -597,10 +610,6 @@ def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path,
 
     market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
-    monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: dataset_root.resolve(),
-    )
 
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated Ctrl+C")
@@ -721,15 +730,18 @@ def test_production_walk_forward_without_registry_fails_closed(tmp_path, monkeyp
 # -----------------------------------------------------------------------------
 def test_explicit_allow_unregistered_test_flag_permits_testing(tmp_path, monkeypatch):
     """Test 28: Proves that allow_unregistered_test_execution=True permits isolated unit testing without registry."""
-    dataset_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    dataset_root = fake_repo / "data" / "research_datasets"
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
+    )
     ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
     monkeypatch.setattr(
         "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
         (dataset_root.resolve(),),
-    )
-    monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: dataset_root.resolve(),
     )
     adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
     cache = adapter.to_m1_quote_cache(ds_dir)
@@ -1207,11 +1219,13 @@ def test_m5_single_source_byte_snapshot_eliminates_toctou(tmp_path, monkeypatch)
     snapshot, and subsequent disk modification does not alter in-memory data or hash.
     """
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
-    sim_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    sim_root = fake_repo / "data" / "research_datasets"
     sim_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: sim_root.resolve(),
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
     )
     p = sim_root / "research_m5.parquet"
     df_orig = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=10, freq="5min", tz="UTC"), "feat": range(10)})
@@ -1432,11 +1446,13 @@ def test_path_policy_rejects_known_prohibited_paths_before_io():
 def test_exact_bytes_read_are_bytes_hashed_and_parsed(tmp_path, monkeypatch):
     """Case 11: The exact bytes read are the bytes hashed and parsed."""
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
-    sim_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    sim_root = fake_repo / "data" / "research_datasets"
     sim_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: sim_root.resolve(),
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
     )
     p = sim_root / "verified_features.parquet"
     df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=15, freq="5min", tz="UTC"), "feature_x": range(15)})
@@ -1458,11 +1474,13 @@ def test_exact_bytes_read_are_bytes_hashed_and_parsed(tmp_path, monkeypatch):
 def test_replacing_pathname_after_snapshot_does_not_alter_data(tmp_path, monkeypatch):
     """Case 12: Replacing the original pathname after snapshot creation does not alter in-memory DataFrame or digest."""
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
-    sim_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    sim_root = fake_repo / "data" / "research_datasets"
     sim_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: sim_root.resolve(),
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
     )
     p = sim_root / "source.parquet"
     df_initial = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=8, freq="5min", tz="UTC"), "val": range(8)})
@@ -1488,11 +1506,13 @@ def test_replacing_pathname_after_snapshot_does_not_alter_data(tmp_path, monkeyp
 def test_missing_m5_token_retains_confirmatory_ineligibility(tmp_path, monkeypatch):
     """Case 13: Missing M5 token continues to yield confirmatory ineligibility."""
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
-    sim_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    sim_root = fake_repo / "data" / "research_datasets"
     sim_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: sim_root.resolve(),
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
     )
     p = sim_root / "exploratory_run.parquet"
     df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=6, freq="5min", tz="UTC"), "f": range(6)})
@@ -1528,11 +1548,13 @@ def test_no_arbitrary_public_allowlist_override_exists():
 def test_concurrent_modification_detected_during_read(tmp_path, monkeypatch):
     """Proves that metadata discrepancy before/after reading detects concurrent file modification."""
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
-    sim_root = tmp_path / "research_datasets"
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True, exist_ok=True)
+    sim_root = fake_repo / "data" / "research_datasets"
     sim_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(
-        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
-        lambda: sim_root.resolve(),
+        "backend.app.quant.experiments.provenance.find_repo_root",
+        lambda *args, **kwargs: fake_repo,
     )
     p = sim_root / "race_test.parquet"
     df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
@@ -1544,12 +1566,13 @@ def test_concurrent_modification_detected_during_read(tmp_path, monkeypatch):
     def mock_fstat(fd):
         st = orig_fstat(fd)
         call_count[0] += 1
-        # On second fstat (after read inside with-block), simulate modified size
-        if call_count[0] >= 2:
+        # On fourth fstat (after read inside with-block), simulate modified size
+        if call_count[0] == 4:
             class MockStat:
                 st_mode = st.st_mode
                 st_size = st.st_size + 999
                 st_mtime_ns = st.st_mtime_ns + 1000
+                st_ctime_ns = st.st_ctime_ns + 1000
                 st_ino = st.st_ino
                 st_dev = st.st_dev
             return MockStat()
@@ -1559,6 +1582,490 @@ def test_concurrent_modification_detected_during_read(tmp_path, monkeypatch):
 
     with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
         load_verified_dataset_bytes(p)
+
+
+# =============================================================================
+# PHASE 13.1.8 REMEDIATION TESTS: D-09, D-10, D-11
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 58. D-09: Ordinary research_datasets Directory Succeeds
+# -----------------------------------------------------------------------------
+def test_d09_ordinary_research_datasets_directory_succeeds(tmp_path, monkeypatch):
+    """Proves ordinary data/research_datasets directory inside repo succeeds."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "ordinary.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    snapshot = load_verified_dataset_bytes(p)
+    assert snapshot.byte_count > 0
+    assert snapshot.resolved_path == str(p.resolve())
+
+
+# -----------------------------------------------------------------------------
+# 59. D-09: data/research_datasets Symlink to External Directory Fails
+# -----------------------------------------------------------------------------
+def test_d09_research_datasets_symlink_to_external_fails(tmp_path, monkeypatch):
+    """Proves data/research_datasets symlink to external directory fails closed."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    (fake_repo / "data").mkdir()
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    ext_dir = tmp_path / "external_datasets"
+    ext_dir.mkdir()
+    evil_file = ext_dir / "evil.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(evil_file)
+
+    # Create symlink: data/research_datasets -> external_datasets
+    (fake_repo / "data" / "research_datasets").symlink_to(ext_dir)
+
+    with pytest.raises(DatasetSecurityError, match="SECURITY VIOLATION"):
+        load_verified_dataset_bytes(fake_repo / "data" / "research_datasets" / "evil.parquet")
+
+    # Absolute external path also rejected
+    with pytest.raises(DatasetSecurityError, match="SECURITY VIOLATION"):
+        load_verified_dataset_bytes(evil_file)
+
+
+# -----------------------------------------------------------------------------
+# 60. D-09: data Itself as a Symlink to External Directory Fails
+# -----------------------------------------------------------------------------
+def test_d09_data_symlink_to_external_fails(tmp_path, monkeypatch):
+    """Proves data directory as a symlink to external directory fails closed."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    ext_data = tmp_path / "external_data"
+    (ext_data / "research_datasets").mkdir(parents=True)
+    evil_file = ext_data / "research_datasets" / "evil.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(evil_file)
+
+    # Create symlink: fake_repo/data -> external_data
+    (fake_repo / "data").symlink_to(ext_data)
+
+    with pytest.raises(DatasetSecurityError, match="SECURITY VIOLATION"):
+        load_verified_dataset_bytes(evil_file)
+
+
+# -----------------------------------------------------------------------------
+# 61. D-09: Root Replaced With Symlink Between Validation and Open Fails
+# -----------------------------------------------------------------------------
+def test_d09_root_replaced_with_symlink_between_validation_and_open_fails(tmp_path, monkeypatch):
+    """Proves swapping approved root to a symlink after preliminary validation is caught by anchored traversal."""
+    import shutil
+    import backend.app.quant.experiments.provenance as prov
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "valid.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    ext_dir = tmp_path / "evil_dir"
+    ext_dir.mkdir()
+    (ext_dir / "valid.parquet").write_bytes(b"evil_bytes")
+
+    orig_validate = prov.validate_and_resolve_dataset_path
+    def swapping_validate(dataset_path, approved_root=None):
+        res = orig_validate(dataset_path, approved_root=approved_root)
+        # Swap res_dir to symlink pointing to ext_dir right after validation
+        shutil.rmtree(res_dir)
+        res_dir.symlink_to(ext_dir)
+        return res
+
+    monkeypatch.setattr(prov, "validate_and_resolve_dataset_path", swapping_validate)
+
+    with pytest.raises(prov.DatasetSecurityError, match="SECURITY VIOLATION"):
+        prov.load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 62. D-09: Missing Approved Root Fails Closed
+# -----------------------------------------------------------------------------
+def test_d09_missing_approved_root_fails_closed(tmp_path, monkeypatch):
+    """Proves missing approved root components fail closed with FileNotFoundError."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    # data/research_datasets is intentionally NOT created
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    with pytest.raises(FileNotFoundError):
+        load_verified_dataset_bytes(fake_repo / "data" / "research_datasets" / "test.parquet")
+
+
+# -----------------------------------------------------------------------------
+# 63. D-09: Internal File Symlink Binds Canonical Target
+# -----------------------------------------------------------------------------
+def test_d09_internal_file_symlink_binds_canonical_target(tmp_path, monkeypatch):
+    """Proves internal symlink inside approved root binds to real canonical file."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    (res_dir / "sub").mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    real_file = res_dir / "sub" / "target.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(real_file)
+
+    alias = res_dir / "alias.parquet"
+    alias.symlink_to(real_file)
+
+    snapshot = load_verified_dataset_bytes(alias)
+    assert snapshot.resolved_path == str(real_file.resolve())
+
+
+# -----------------------------------------------------------------------------
+# 64. D-09: External Symlink Target Rejected
+# -----------------------------------------------------------------------------
+def test_d09_external_symlink_target_rejected(tmp_path, monkeypatch):
+    """Proves symlink inside approved root pointing to external target is rejected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    ext_file = tmp_path / "secret.parquet"
+    ext_file.write_bytes(b"secret")
+
+    escape_link = res_dir / "escape.parquet"
+    escape_link.symlink_to(ext_file)
+
+    with pytest.raises(DatasetSecurityError, match="SECURITY VIOLATION"):
+        load_verified_dataset_bytes(escape_link)
+
+
+# -----------------------------------------------------------------------------
+# 65. D-10: Same-Size In-Place Modification Detected by ctime
+# -----------------------------------------------------------------------------
+def test_d10_same_size_inplace_modification_detected_by_ctime(tmp_path, monkeypatch):
+    """Proves same-size in-place modification with restored mtime_ns is detected by st_ctime_ns."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "ctime_target.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    call_count = [0]
+
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        call_count[0] += 1
+        # Call 4 is file post-read fstat: simulate restored mtime but mutated ctime
+        if call_count[0] == 4:
+            class MockStat:
+                st_mode = st.st_mode
+                st_size = st.st_size  # Same size!
+                st_mtime_ns = st.st_mtime_ns  # Restored mtime!
+                st_ctime_ns = st.st_ctime_ns + 99999  # Inode status change detected!
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return MockStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 66. D-10: Truncation During Read Detected
+# -----------------------------------------------------------------------------
+def test_d10_truncation_during_read_detected(tmp_path, monkeypatch):
+    """Proves file truncation during read is detected and rejected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "trunc_test.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    call_count = [0]
+
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        call_count[0] += 1
+        if call_count[0] == 4:
+            class MockStat:
+                st_mode = st.st_mode
+                st_size = max(0, st.st_size - 10)
+                st_mtime_ns = st.st_mtime_ns + 100
+                st_ctime_ns = st.st_ctime_ns + 100
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return MockStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 67. D-10: Extension During Read Detected
+# -----------------------------------------------------------------------------
+def test_d10_extension_during_read_detected(tmp_path, monkeypatch):
+    """Proves file extension during read is detected and rejected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "ext_test.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    call_count = [0]
+
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        call_count[0] += 1
+        if call_count[0] == 4:
+            class MockStat:
+                st_mode = st.st_mode
+                st_size = st.st_size + 500
+                st_mtime_ns = st.st_mtime_ns + 100
+                st_ctime_ns = st.st_ctime_ns + 100
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return MockStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 68. D-11: Descriptor Cleanup on Success
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_success(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed on successful dataset load."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "clean.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    snapshot = load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+    assert snapshot.byte_count > 0
+
+
+# -----------------------------------------------------------------------------
+# 69. D-11: Descriptor Cleanup on Symlink Rejection
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_symlink_rejection(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed when symlink component is rejected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    ext_sub = tmp_path / "ext_sub"
+    ext_sub.mkdir()
+    (ext_sub / "f.parquet").write_bytes(b"data")
+    (res_dir / "sym_sub").symlink_to(ext_sub)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(DatasetSecurityError):
+        load_verified_dataset_bytes(res_dir / "sym_sub" / "f.parquet")
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 70. D-11: Descriptor Cleanup on Non-Directory Component Rejection
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_non_directory_rejection(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed when non-directory intermediate component is rejected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    fake_file_as_dir = res_dir / "not_a_dir"
+    fake_file_as_dir.write_text("regular_file_content")
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises((DatasetSecurityError, FileNotFoundError)):
+        load_verified_dataset_bytes(fake_file_as_dir / "leaf.parquet")
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 71. D-11: Descriptor Cleanup on Regular File Failure
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_regular_file_failure(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed when target is a directory, not a regular file."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    target_dir = res_dir / "sub_directory"
+    target_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(DatasetSecurityError, match="not a regular file"):
+        load_verified_dataset_bytes(target_dir)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 72. D-11: Descriptor Cleanup on Concurrent Modification Detection
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_concurrent_modification(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed when concurrent modification is detected."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "fd_cleanup.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    call_count = [0]
+
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        call_count[0] += 1
+        if call_count[0] == 4:
+            class MockStat:
+                st_mode = st.st_mode
+                st_size = st.st_size
+                st_mtime_ns = st.st_mtime_ns
+                st_ctime_ns = st.st_ctime_ns + 1000
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return MockStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 73. D-11: Descriptor Cleanup on Parsing Failure
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_parsing_failure(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed when DataFrame parsing fails."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "parse_fail.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    def mock_read_parquet_error(*args, **kwargs):
+        raise ValueError("Corrupt Parquet metadata")
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet_error)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(ValueError, match="Corrupt Parquet metadata"):
+        load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 74. D-11: Descriptor Cleanup on Simulated KeyboardInterrupt
+# -----------------------------------------------------------------------------
+def test_d11_descriptor_cleanup_on_keyboard_interrupt(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed on KeyboardInterrupt without leak."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "interrupt.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p)
+
+    def mock_read_parquet_interrupt(*args, **kwargs):
+        raise KeyboardInterrupt("Simulated Ctrl+C")
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet_interrupt)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(KeyboardInterrupt, match=r"Simulated Ctrl\+C"):
+        load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
 
 
 
