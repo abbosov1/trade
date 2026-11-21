@@ -358,6 +358,19 @@ class ResearchDatasetAdapter:
                 )
 
         # 2. Extract and Map Price Arrays
+        required_execution_columns = (
+            "interval_start", "symbol", "timeframe",
+            "open", "high", "low", "close",
+            "bid_open", "bid_high", "bid_low", "bid_close",
+            "ask_open", "ask_high", "ask_low", "ask_close",
+        )
+        for col in required_execution_columns:
+            if col not in table.column_names:
+                raise SchemaAdaptationError(
+                    f"CRITICAL: Missing required execution column '{col}' from dataset table. "
+                    "Genuine directional Bid/Ask and Mid quote series are required."
+                )
+
         m1_open = np.ascontiguousarray(table["open"].to_numpy(), dtype=np.float64)
         m1_high = np.ascontiguousarray(table["high"].to_numpy(), dtype=np.float64)
         m1_low = np.ascontiguousarray(table["low"].to_numpy(), dtype=np.float64)

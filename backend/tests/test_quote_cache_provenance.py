@@ -470,7 +470,7 @@ def test_suspected_bypass_forged_token_or_mismatched_arrays_fails_closed(tmp_pat
     fake_cache.m1_open = np.array(fake_cache.m1_open, copy=True)
     fake_cache.m1_open[0] = 9999.99  # Does not match real_table open price
 
-    with pytest.raises(QuoteCacheProvenanceError, match="Cache open prices do not match verified dataset open"):
+    with pytest.raises(QuoteCacheProvenanceError, match="open prices does not match verified source column"):
         _authorize_and_seal_quote_cache(fake_cache, token=real_token, source_table=real_table)
 
 
@@ -529,3 +529,297 @@ def test_legacy_development_loader_cannot_load_unapproved_source():
     # 6. None source
     with pytest.raises(ValueError, match="m1_parquet_path cannot be None"):
         load_development_m1_quotes(None)
+
+
+# ---------------------------------------------------------------------------
+# Phase 12.5.3 Adversarial Verification Suite
+# ---------------------------------------------------------------------------
+
+def test_confirmed_attack_reproduction_fabricated_bid_open_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test 15 (Confirmed Attack Vector 1): Proves that a caller holding a valid DatasetVerificationToken
+    with correct timestamps and matching mid OHLC, but fabricated bid execution arrays,
+    fails closed and cannot obtain an authorized sealed quote cache.
+    """
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_bid", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+    assert valid_token is not None
+
+    # Construct cache with exact timestamps and mid prices matching source_table
+    ts_series = real_table["interval_start"].to_pandas()
+    m1_ts_us = ts_series.dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
+    m1_open = real_table["open"].to_numpy()
+    m1_high = real_table["high"].to_numpy()
+    m1_low = real_table["low"].to_numpy()
+    m1_close = real_table["close"].to_numpy()
+    m1_bid = real_table["bid_close"].to_numpy()
+    m1_ask = real_table["ask_close"].to_numpy()
+    m1_spread = m1_ask - m1_bid
+
+    # Deliberately fabricate bid_open (e.g. 1234.0 instead of ~2000.0)
+    fabricated_open_bid = np.full(10, 1234.0, dtype=np.float64)
+
+    cache = M1QuoteCache(
+        m1_ts_us=m1_ts_us,
+        m1_open=m1_open,
+        m1_high=m1_high,
+        m1_low=m1_low,
+        m1_close=m1_close,
+        m1_spread=m1_spread,
+        m1_bid=m1_bid,
+        m1_ask=m1_ask,
+        total_bars=10,
+        min_timestamp=str(ts_series.iloc[0]),
+        max_timestamp=str(ts_series.iloc[-1]),
+        _m1_open_bid=fabricated_open_bid,
+        _m1_high_bid=real_table["bid_high"].to_numpy(),
+        _m1_low_bid=real_table["bid_low"].to_numpy(),
+        _m1_close_bid=real_table["bid_close"].to_numpy(),
+        _m1_open_ask=real_table["ask_open"].to_numpy(),
+        _m1_high_ask=real_table["ask_high"].to_numpy(),
+        _m1_low_ask=real_table["ask_low"].to_numpy(),
+        _m1_close_ask=real_table["ask_close"].to_numpy(),
+    )
+
+    with pytest.raises(QuoteCacheProvenanceError, match="bid_open prices does not match verified source column 'bid_open'"):
+        _authorize_and_seal_quote_cache(cache, token=valid_token, source_table=real_table)
+
+
+def test_confirmed_attack_reproduction_fabricated_ask_open_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test 16 (Confirmed Attack Vector 2): Proves that a caller holding a valid DatasetVerificationToken
+    with correct timestamps and matching mid OHLC, but fabricated ask execution arrays,
+    fails closed and cannot obtain an authorized sealed quote cache.
+    """
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_ask", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+    assert valid_token is not None
+
+    ts_series = real_table["interval_start"].to_pandas()
+    m1_ts_us = ts_series.dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
+    m1_open = real_table["open"].to_numpy()
+    m1_high = real_table["high"].to_numpy()
+    m1_low = real_table["low"].to_numpy()
+    m1_close = real_table["close"].to_numpy()
+    m1_bid = real_table["bid_close"].to_numpy()
+    m1_ask = real_table["ask_close"].to_numpy()
+    m1_spread = m1_ask - m1_bid
+
+    # Deliberately fabricate ask_open (e.g. 2999.0 instead of ~2000.3)
+    fabricated_open_ask = np.full(10, 2999.0, dtype=np.float64)
+
+    cache = M1QuoteCache(
+        m1_ts_us=m1_ts_us,
+        m1_open=m1_open,
+        m1_high=m1_high,
+        m1_low=m1_low,
+        m1_close=m1_close,
+        m1_spread=m1_spread,
+        m1_bid=m1_bid,
+        m1_ask=m1_ask,
+        total_bars=10,
+        min_timestamp=str(ts_series.iloc[0]),
+        max_timestamp=str(ts_series.iloc[-1]),
+        _m1_open_bid=real_table["bid_open"].to_numpy(),
+        _m1_high_bid=real_table["bid_high"].to_numpy(),
+        _m1_low_bid=real_table["bid_low"].to_numpy(),
+        _m1_close_bid=real_table["bid_close"].to_numpy(),
+        _m1_open_ask=fabricated_open_ask,
+        _m1_high_ask=real_table["ask_high"].to_numpy(),
+        _m1_low_ask=real_table["ask_low"].to_numpy(),
+        _m1_close_ask=real_table["ask_close"].to_numpy(),
+    )
+
+    with pytest.raises(QuoteCacheProvenanceError, match="ask_open prices does not match verified source column 'ask_open'"):
+        _authorize_and_seal_quote_cache(cache, token=valid_token, source_table=real_table)
+
+
+def test_fabricated_bid_high_low_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 17: Fabricated bid_high and bid_low arrays are rejected."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_bid_hl", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    # Fabricate bid_high
+    cache_high = adapter.to_m1_quote_cache(ds_dir)
+    cache_high._m1_high_bid = np.array(cache_high._m1_high_bid, copy=True)
+    cache_high._m1_high_bid[0] += 5.0
+    with pytest.raises(QuoteCacheProvenanceError, match="bid_high prices does not match verified source column 'bid_high'"):
+        _authorize_and_seal_quote_cache(cache_high, token=valid_token, source_table=real_table)
+
+    # Fabricate bid_low
+    cache_low = adapter.to_m1_quote_cache(ds_dir)
+    cache_low._m1_low_bid = np.array(cache_low._m1_low_bid, copy=True)
+    cache_low._m1_low_bid[0] -= 5.0
+    with pytest.raises(QuoteCacheProvenanceError, match="bid_low prices does not match verified source column 'bid_low'"):
+        _authorize_and_seal_quote_cache(cache_low, token=valid_token, source_table=real_table)
+
+
+def test_fabricated_ask_high_low_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 18: Fabricated ask_high and ask_low arrays are rejected."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_ask_hl", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    # Fabricate ask_high
+    cache_high = adapter.to_m1_quote_cache(ds_dir)
+    cache_high._m1_high_ask = np.array(cache_high._m1_high_ask, copy=True)
+    cache_high._m1_high_ask[0] += 5.0
+    with pytest.raises(QuoteCacheProvenanceError, match="ask_high prices does not match verified source column 'ask_high'"):
+        _authorize_and_seal_quote_cache(cache_high, token=valid_token, source_table=real_table)
+
+    # Fabricate ask_low
+    cache_low = adapter.to_m1_quote_cache(ds_dir)
+    cache_low._m1_low_ask = np.array(cache_low._m1_low_ask, copy=True)
+    cache_low._m1_low_ask[0] -= 5.0
+    with pytest.raises(QuoteCacheProvenanceError, match="ask_low prices does not match verified source column 'ask_low'"):
+        _authorize_and_seal_quote_cache(cache_low, token=valid_token, source_table=real_table)
+
+
+def test_modified_mid_high_low_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 19: Modified mid high/low values are rejected."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_mid_hl", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    # Modify mid high
+    cache_high = adapter.to_m1_quote_cache(ds_dir)
+    cache_high.m1_high = np.array(cache_high.m1_high, copy=True)
+    cache_high.m1_high[0] += 2.0
+    with pytest.raises(QuoteCacheProvenanceError, match="high prices does not match verified source column 'high'"):
+        _authorize_and_seal_quote_cache(cache_high, token=valid_token, source_table=real_table)
+
+    # Modify mid low
+    cache_low = adapter.to_m1_quote_cache(ds_dir)
+    cache_low.m1_low = np.array(cache_low.m1_low, copy=True)
+    cache_low.m1_low[0] -= 2.0
+    with pytest.raises(QuoteCacheProvenanceError, match="low prices does not match verified source column 'low'"):
+        _authorize_and_seal_quote_cache(cache_low, token=valid_token, source_table=real_table)
+
+
+def test_fabricated_spread_or_auxiliary_arrays_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 20: Fabricated spread, bid, or ask auxiliary arrays are rejected."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_attack_aux", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    # Fabricate spread
+    cache_spread = adapter.to_m1_quote_cache(ds_dir)
+    cache_spread.m1_spread = np.array(cache_spread.m1_spread, copy=True)
+    cache_spread.m1_spread[0] += 1.0  # Incorrect spread
+    with pytest.raises(QuoteCacheProvenanceError, match="m1_spread does not match verified source column 'ask_close - bid_close'"):
+        _authorize_and_seal_quote_cache(cache_spread, token=valid_token, source_table=real_table)
+
+    # Fabricate m1_bid
+    cache_bid = adapter.to_m1_quote_cache(ds_dir)
+    cache_bid.m1_bid = np.array(cache_bid.m1_bid, copy=True)
+    cache_bid.m1_bid[0] -= 1.0
+    with pytest.raises(QuoteCacheProvenanceError, match=r"m1_bid \(bar close bid\) does not match verified source column 'bid_close'"):
+        _authorize_and_seal_quote_cache(cache_bid, token=valid_token, source_table=real_table)
+
+    # Fabricate m1_ask
+    cache_ask = adapter.to_m1_quote_cache(ds_dir)
+    cache_ask.m1_ask = np.array(cache_ask.m1_ask, copy=True)
+    cache_ask.m1_ask[0] += 1.0
+    with pytest.raises(QuoteCacheProvenanceError, match=r"m1_ask \(bar close ask\) does not match verified source column 'ask_close'"):
+        _authorize_and_seal_quote_cache(cache_ask, token=valid_token, source_table=real_table)
+
+
+def test_missing_bid_ask_source_columns_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 21: Missing bid/ask source columns fail closed in adapter and engine."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_incomplete", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    # Drop 'bid_open' from table
+    incomplete_table = real_table.drop(["bid_open"])
+    cache = adapter.to_m1_quote_cache(ds_dir)
+
+    with pytest.raises(QuoteCacheProvenanceError, match="Missing required execution column 'bid_open'"):
+        _authorize_and_seal_quote_cache(cache, token=valid_token, source_table=incomplete_table)
+
+    from backend.app.market_data.research.adapter import SchemaAdaptationError
+    with pytest.raises((SchemaAdaptationError, Exception)):
+        adapter.to_m1_quote_cache(incomplete_table)
+
+
+def test_missing_directional_arrays_in_cache_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 22: Missing directional arrays in cache fail closed and cannot fall back to synthetic proxies."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_no_bid_arrays", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    real_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    cache._m1_open_bid = None
+
+    # Pre-sealing rejection
+    with pytest.raises(QuoteCacheProvenanceError, match="Quote cache is missing required array '_m1_open_bid'"):
+        _authorize_and_seal_quote_cache(cache, token=valid_token, source_table=real_table)
+
+    # Post-sealing property rejection on verified cache
+    cache.is_verified = True
+    with pytest.raises(QuoteCacheProvenanceError, match="Verified quote cache is missing genuine bid_open array"):
+        _ = cache.m1_open_bid
+
+    # Backtester integrity validation rejection
+    with pytest.raises(QuoteCacheProvenanceError, match="missing verified independent Bid/Ask OHLC arrays"):
+        validate_quote_cache_integrity(cache)
+
+
+def test_correct_source_derived_arrays_pass_verification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 23: Genuine source-derived arrays strictly pass authorization and sealing."""
+    cache, ds_dir = helper_build_verified_cache(tmp_path, monkeypatch, n_bars=10)
+    assert cache.is_verified is True
+    assert cache.has_independent_bid_ask is True
+    assert cache._integrity_seal is not None
+    validate_quote_cache_integrity(cache)
