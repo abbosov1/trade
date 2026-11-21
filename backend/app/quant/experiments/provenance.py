@@ -2,8 +2,10 @@
 Software Provenance, Configuration Hashing, and Safe JSON Sanitization.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime, date
 import hashlib
+import io
 import json
 import logging
 import math
@@ -12,6 +14,7 @@ import subprocess
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
+import pandas as pd
 
 from backend.app.quant.experiments.schemas import SoftwareProvenance
 
@@ -214,11 +217,154 @@ def compute_file_sha256(path_input: Union[str, Path], chunk_size: int = 65536) -
         return None
 
 
-def build_experiment_data_provenance(
-    m5_dataset_path: Union[str, Path],
-    m1_cache: Any,
-    backtest_config: Any,
+@dataclass(frozen=True)
+class VerifiedDatasetSnapshot:
+    """Immutable snapshot of a dataset loaded into memory from exact verified bytes."""
+    dataset_path: str
+    resolved_path: str
+    raw_bytes_sha256: str
+    byte_count: int
+    row_count: int
+    first_timestamp_iso: Optional[str]
+    last_timestamp_iso: Optional[str]
+    columns: Tuple[str, ...]
+    df: pd.DataFrame
+    provenance_record: Dict[str, Any]
+    confirmatory_evaluation_eligible: bool
+    ineligibility_reasons: Tuple[str, ...]
+
+
+def load_verified_dataset_bytes(
+    dataset_path: Union[str, Path],
     m5_token: Optional[Any] = None,
+) -> VerifiedDatasetSnapshot:
+    """
+    Loads Parquet file bytes once into memory, computes SHA-256 over those exact bytes,
+    and parses the DataFrame from that byte snapshot.
+    Eliminates TOCTOU hash-to-load discrepancies.
+    Enforces separate trust claims:
+    1. Byte identity
+    2. Integrity binding
+    3. Source authenticity
+    4. Policy eligibility
+    """
+    path_str = str(dataset_path)
+    if is_prohibited_dataset_path(path_str):
+        raise ValueError(
+            f"SECURITY VIOLATION: Cannot load prohibited dataset: '{path_str}' under incident classification "
+            "ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED."
+        )
+
+    resolved_path = Path(dataset_path).resolve()
+    if is_prohibited_dataset_path(resolved_path):
+        raise ValueError(
+            f"SECURITY VIOLATION: Resolved dataset path '{resolved_path}' matches prohibited dataset policy."
+        )
+
+    if not resolved_path.is_file():
+        raise FileNotFoundError(f"Dataset file not found at: {resolved_path}")
+
+    with open(resolved_path, "rb") as f:
+        raw_bytes = f.read()
+
+    byte_count = len(raw_bytes)
+    raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+    df = pd.read_parquet(io.BytesIO(raw_bytes))
+    row_count = len(df)
+
+    first_ts_iso: Optional[str] = None
+    last_ts_iso: Optional[str] = None
+    for ts_col in ["time", "decision_timestamp", "timestamp"]:
+        if ts_col in df.columns and len(df) > 0:
+            ts_series = pd.to_datetime(df[ts_col])
+            first_ts_iso = ts_series.iloc[0].isoformat()
+            last_ts_iso = ts_series.iloc[-1].isoformat()
+            break
+
+    # Separate trust claims
+    ineligibility_reasons: List[str] = []
+
+    # 1. Byte identity
+    byte_identity = {
+        "content_sha256": raw_sha256,
+        "byte_count": byte_count,
+    }
+
+    # 2. Integrity binding & 3. Source authenticity
+    m5_manifest_hash = getattr(m5_token, "manifest_sha256", None) if m5_token else None
+    m5_dataset_id = getattr(m5_token, "dataset_id", None) if m5_token else None
+
+    if m5_token is not None:
+        expected_hash = getattr(m5_token, "file_hash", None) or getattr(m5_token, "dataset_sha256", None)
+        if expected_hash and expected_hash != raw_sha256:
+            integrity_binding = "TOKEN_HASH_MISMATCH"
+            source_authenticity = "UNVERIFIED_HASH_MISMATCH"
+            ineligibility_reasons.append(
+                f"M5 token hash mismatch: expected {expected_hash}, calculated {raw_sha256}."
+            )
+        else:
+            integrity_binding = "CRYPTOGRAPHICALLY_VERIFIED"
+            source_authenticity = "HMAC_TOKEN_VERIFIED"
+    else:
+        integrity_binding = "UNVERIFIED_MANIFEST_MISSING_TOKEN"
+        source_authenticity = "LOCAL_UNVERIFIED_SOURCE"
+        ineligibility_reasons.append(
+            "M5 dataset lacks HMAC verification token; run is classified as exploratory and is ineligible for confirmatory evaluation."
+        )
+
+    # 4. Policy eligibility
+    policy_eligibility = (not is_prohibited_dataset_path(resolved_path)) and (source_authenticity == "HMAC_TOKEN_VERIFIED")
+    if not policy_eligibility and source_authenticity != "HMAC_TOKEN_VERIFIED":
+        ineligibility_reasons.append("Dataset lacks approved builder HMAC signature token.")
+
+    confirmatory_eligible = (
+        source_authenticity == "HMAC_TOKEN_VERIFIED"
+        and integrity_binding == "CRYPTOGRAPHICALLY_VERIFIED"
+        and policy_eligibility
+    )
+
+    provenance_record = {
+        "dataset_path": path_str,
+        "resolved_path": str(resolved_path),
+        "dataset_id": m5_dataset_id,
+        "content_sha256": raw_sha256,
+        "byte_count": byte_count,
+        "row_count": row_count,
+        "first_timestamp_utc": first_ts_iso,
+        "last_timestamp_utc": last_ts_iso,
+        "manifest_sha256": m5_manifest_hash,
+        "byte_identity": byte_identity,
+        "integrity_binding": integrity_binding,
+        "source_authenticity": source_authenticity,
+        "policy_eligibility": policy_eligibility,
+        "provenance_status": "CRYPTOGRAPHICALLY_VERIFIED" if confirmatory_eligible else "FILE_DIGEST_UNVERIFIED_MANIFEST",
+        "confirmatory_evaluation_eligible": confirmatory_eligible,
+        "ineligibility_reasons": ineligibility_reasons,
+    }
+
+    return VerifiedDatasetSnapshot(
+        dataset_path=path_str,
+        resolved_path=str(resolved_path),
+        raw_bytes_sha256=raw_sha256,
+        byte_count=byte_count,
+        row_count=row_count,
+        first_timestamp_iso=first_ts_iso,
+        last_timestamp_iso=last_ts_iso,
+        columns=tuple(str(c) for c in df.columns),
+        df=df,
+        provenance_record=provenance_record,
+        confirmatory_evaluation_eligible=confirmatory_eligible,
+        ineligibility_reasons=tuple(ineligibility_reasons),
+    )
+
+
+def build_experiment_data_provenance(
+    m5_dataset_path: Optional[Union[str, Path]] = None,
+    m1_cache: Any = None,
+    backtest_config: Any = None,
+    m5_token: Optional[Any] = None,
+    m5_snapshot: Optional[VerifiedDatasetSnapshot] = None,
 ) -> Dict[str, Any]:
     """
     Constructs a verified data provenance record separating:
@@ -226,25 +372,66 @@ def build_experiment_data_provenance(
     2. Counterfactual Execution quote dataset (M1)
     3. Reproducibility and Confirmatory Evaluation eligibility status
     """
+    ineligibility_reasons: List[str] = []
+
     # 1. Decision / Features input provenance (M5)
-    m5_str = str(m5_dataset_path)
-    is_m5_prohibited = is_prohibited_dataset_path(m5_str)
+    if m5_snapshot is not None:
+        m5_record = m5_snapshot.provenance_record
+        m5_eligible = m5_snapshot.confirmatory_evaluation_eligible
+        ineligibility_reasons.extend(m5_snapshot.ineligibility_reasons)
+    elif m5_dataset_path is not None:
+        m5_str = str(m5_dataset_path)
+        is_m5_prohibited = is_prohibited_dataset_path(m5_str)
 
-    m5_sha256: Optional[str] = None
-    if not is_m5_prohibited:
-        m5_sha256 = compute_file_sha256(m5_dataset_path)
+        m5_sha256: Optional[str] = None
+        if not is_m5_prohibited:
+            m5_sha256 = compute_file_sha256(m5_dataset_path)
 
-    m5_manifest_hash = getattr(m5_token, "manifest_sha256", None) if m5_token else None
-    m5_dataset_id = getattr(m5_token, "dataset_id", None) if m5_token else None
+        m5_manifest_hash = getattr(m5_token, "manifest_sha256", None) if m5_token else None
+        m5_dataset_id = getattr(m5_token, "dataset_id", None) if m5_token else None
 
-    if is_m5_prohibited:
-        m5_status = "PROHIBITED_DATASET_BLOCKED"
-    elif m5_manifest_hash and m5_sha256:
-        m5_status = "CRYPTOGRAPHICALLY_VERIFIED"
-    elif m5_sha256:
-        m5_status = "FILE_DIGEST_UNVERIFIED_MANIFEST"
+        if is_m5_prohibited:
+            m5_status = "PROHIBITED_DATASET_BLOCKED"
+            m5_eligible = False
+            ineligibility_reasons.append("Prohibited dataset path.")
+        elif m5_manifest_hash and m5_sha256:
+            m5_status = "CRYPTOGRAPHICALLY_VERIFIED"
+            m5_eligible = True
+        elif m5_sha256:
+            m5_status = "FILE_DIGEST_UNVERIFIED_MANIFEST"
+            m5_eligible = False
+            ineligibility_reasons.append("M5 dataset lacks HMAC verification token.")
+        else:
+            m5_status = "UNVERIFIED_MISSING_DIGEST"
+            m5_eligible = False
+            ineligibility_reasons.append("Missing M5 dataset digest.")
+
+        m5_record = {
+            "dataset_path": m5_str,
+            "dataset_id": m5_dataset_id,
+            "content_sha256": m5_sha256,
+            "manifest_sha256": m5_manifest_hash,
+            "provenance_status": m5_status,
+            "byte_identity": {"content_sha256": m5_sha256},
+            "source_authenticity": "HMAC_TOKEN_VERIFIED" if m5_eligible else "LOCAL_UNVERIFIED_SOURCE",
+            "integrity_binding": "CRYPTOGRAPHICALLY_VERIFIED" if m5_eligible else "UNVERIFIED_MANIFEST",
+            "policy_eligibility": not is_m5_prohibited and m5_eligible,
+        }
     else:
-        m5_status = "UNVERIFIED_MISSING_DIGEST"
+        # Caller supplied in-memory DataFrame with no byte source
+        m5_record = {
+            "dataset_path": None,
+            "dataset_id": None,
+            "content_sha256": None,
+            "manifest_sha256": None,
+            "provenance_status": "IN_MEMORY_UNBOUND_DATAFRAME",
+            "byte_identity": None,
+            "source_authenticity": "UNVERIFIED_IN_MEMORY",
+            "integrity_binding": "UNBOUND",
+            "policy_eligibility": False,
+        }
+        m5_eligible = False
+        ineligibility_reasons.append("In-memory dataset cannot be verified against file bytes.")
 
     # 2. Execution quotes input provenance (M1)
     token = getattr(m1_cache, "token", None) if m1_cache is not None else None
@@ -254,30 +441,31 @@ def build_experiment_data_provenance(
     m1_cache_digest = getattr(token, "signature", None) or getattr(token, "token_digest", None) if token else None
 
     m1_status = "CRYPTOGRAPHICALLY_VERIFIED" if (token and m1_cache_digest) else "UNVERIFIED_OR_SYNTHETIC"
+    m1_eligible = (m1_status == "CRYPTOGRAPHICALLY_VERIFIED")
+    if not m1_eligible:
+        ineligibility_reasons.append("M1 quote cache lacks cryptographic verification token.")
 
     # 3. Overall dataset provenance completeness & eligibility
-    is_dataset_verified = (m5_status == "CRYPTOGRAPHICALLY_VERIFIED" and m1_status == "CRYPTOGRAPHICALLY_VERIFIED")
+    confirmatory_eligible = m5_eligible and m1_eligible
 
     return {
-        "m5_decision_features": {
-            "dataset_path": m5_str,
-            "dataset_id": m5_dataset_id,
-            "content_sha256": m5_sha256,
-            "manifest_sha256": m5_manifest_hash,
-            "provenance_status": m5_status,
-        },
+        "m5_decision_features": m5_record,
         "m1_execution_quotes": {
             "dataset_path": str(m1_parquet_path) if m1_parquet_path else None,
             "manifest_sha256": m1_manifest_hash,
             "parquet_sha256": m1_parquet_hash,
             "quote_cache_digest": m1_cache_digest,
             "provenance_status": m1_status,
+            "source_authenticity": "HMAC_TOKEN_VERIFIED" if m1_eligible else "UNVERIFIED_OR_SYNTHETIC",
+            "integrity_binding": "CRYPTOGRAPHICALLY_VERIFIED" if m1_eligible else "UNVERIFIED",
+            "policy_eligibility": m1_eligible,
         },
         "evaluation_governance": {
-            "dataset_provenance_complete": is_dataset_verified,
-            "dataset_provenance_status": "COMPLETE_VERIFIED" if is_dataset_verified else "PARTIAL_OR_UNVERIFIED",
+            "dataset_provenance_complete": confirmatory_eligible,
+            "dataset_provenance_status": "COMPLETE_VERIFIED" if confirmatory_eligible else "PARTIAL_OR_UNVERIFIED",
             "walk_forward_evaluation_span_utc": ["2024-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"],
-            "confirmatory_evaluation_eligible": is_dataset_verified,
+            "confirmatory_evaluation_eligible": confirmatory_eligible,
+            "ineligibility_reasons": ineligibility_reasons,
         },
     }
 

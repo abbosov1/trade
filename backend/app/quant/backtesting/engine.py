@@ -64,7 +64,10 @@ from backend.app.quant.ml.schemas import (
 )
 from backend.app.quant.ml.model_trainer import APPROVED_MODEL_CONFIGS
 from backend.app.quant.experiments.registry import ExperimentRegistryError
-from backend.app.quant.experiments.provenance import build_experiment_data_provenance
+from backend.app.quant.experiments.provenance import (
+    build_experiment_data_provenance,
+    load_verified_dataset_bytes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1678,22 +1681,46 @@ class InstitutionalBacktester:
                     "take_profit_atr": 2.0,
                     "stop_loss_atr": 1.5,
                 },
+                "intended_dataset_path": str(dataset_path) if dataset_path else None,
             }
-            reg_data_provenance = build_experiment_data_provenance(
-                m5_dataset_path=dataset_path,
-                m1_cache=self.m1_cache,
-                backtest_config=config,
-                m5_token=m5_token,
-            )
+            # Requirement A: Register EXPERIMENT_STARTED before opening or reading any dataset
+            initial_provenance = {
+                "intended_dataset_path": str(dataset_path) if dataset_path else None,
+                "status": "PENDING_SNAPSHOT_BINDING",
+            }
             exp_id, trial_idx, cfg_hash, exec_status = registry.record_start(
                 trial_family_id=trial_family_id or "walk_forward_backtest",
                 model_id=config.model_id,
                 config_payload=reg_config_payload,
-                data_provenance=reg_data_provenance,
+                data_provenance=initial_provenance,
             )
 
         try:
-            market_df = pd.read_parquet(dataset_path)
+            # Single-source immutable input workflow: Load Parquet bytes once into snapshot
+            if dataset_path is not None:
+                snapshot = load_verified_dataset_bytes(dataset_path, m5_token=m5_token)
+                market_df = snapshot.df
+                reg_data_provenance = build_experiment_data_provenance(
+                    m5_snapshot=snapshot,
+                    m1_cache=self.m1_cache,
+                    backtest_config=config,
+                    m5_token=m5_token,
+                )
+            else:
+                # In-memory DataFrame without file path
+                reg_data_provenance = build_experiment_data_provenance(
+                    m5_dataset_path=None,
+                    m1_cache=self.m1_cache,
+                    backtest_config=config,
+                    m5_token=m5_token,
+                )
+
+            # Requirement A: Append separate immutable INPUTS_BOUND event before backtest execution
+            if registry is not None and exp_id is not None:
+                registry.record_inputs_bound(
+                    experiment_id=exp_id,
+                    data_provenance=reg_data_provenance,
+                )
 
             fold_results: List[BacktestResult] = []
             all_trades: List[Dict[str, Any]] = []

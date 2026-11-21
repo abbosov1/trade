@@ -179,6 +179,7 @@ def test_validation_data_never_used_during_model_fitting(tmp_path):
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
     pipe_clean, preds_clean, _ = trainer.train_fold(df_dev, fold_1, config)
 

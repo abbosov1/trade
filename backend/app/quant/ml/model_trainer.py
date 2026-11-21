@@ -221,9 +221,11 @@ class WalkForwardModelTrainer:
         self,
         models_dir: Optional[Path] = None,
         predictions_dir: Optional[Path] = None,
+        allow_unregistered_test_execution: bool = False,
     ):
         self.models_dir = Path(models_dir or DEFAULT_MODELS_DIR)
         self.predictions_dir = Path(predictions_dir or DEFAULT_PREDICTIONS_DIR)
+        self.allow_unregistered_test_execution = allow_unregistered_test_execution
         self.models_dir.mkdir(parents=True, exist_ok=True)
         self.predictions_dir.mkdir(parents=True, exist_ok=True)
 
@@ -232,10 +234,26 @@ class WalkForwardModelTrainer:
         df: pd.DataFrame,
         fold: WalkForwardFold,
         config: ModelConfig,
+        registry: Optional[Any] = None,
+        experiment_id: Optional[str] = None,
+        allow_unregistered_test_execution: bool = False,
     ) -> Tuple[Any, pd.DataFrame, FoldTrainingResult]:
         """
         Train a model on a single walk-forward fold and generate validation predictions.
+        Enforces registered experiment context before fitting unless running in isolated test mode.
         """
+        effective_allow_test = allow_unregistered_test_execution or getattr(self, "allow_unregistered_test_execution", False)
+        if not effective_allow_test:
+            if registry is None or not experiment_id:
+                from backend.app.quant.experiments.registry import ExperimentRegistryError
+                raise ExperimentRegistryError(
+                    f"CRITICAL: Direct execution of WalkForwardModelTrainer.train_fold for '{config.model_id}' "
+                    f"on fold '{fold.manifest.fold_id}' requires an active registered experiment context "
+                    "(registry and experiment_id). Unregistered model training is strictly prohibited unless "
+                    "running in isolated test mode with allow_unregistered_test_execution=True."
+                )
+            registry.validate_registered_context(experiment_id)
+
         fold_id = fold.manifest.fold_id
         logger.info(f"Training {config.model_id} on {fold_id} (Train={len(fold.train_indices)}, Val={len(fold.val_indices)})...")
 
@@ -428,16 +446,39 @@ class WalkForwardModelTrainer:
         df: pd.DataFrame,
         folds: List[WalkForwardFold],
         config: ModelConfig,
+        registry: Optional[Any] = None,
+        experiment_id: Optional[str] = None,
+        allow_unregistered_test_execution: bool = False,
     ) -> Tuple[pd.DataFrame, List[FoldTrainingResult]]:
         """
         Train the model across all walk-forward folds and concatenate pooled out-of-fold predictions.
+        Enforces registered experiment context before fitting unless running in isolated test mode.
         """
+        effective_allow_test = allow_unregistered_test_execution or getattr(self, "allow_unregistered_test_execution", False)
+        if not effective_allow_test:
+            if registry is None or not experiment_id:
+                from backend.app.quant.experiments.registry import ExperimentRegistryError
+                raise ExperimentRegistryError(
+                    f"CRITICAL: Direct execution of WalkForwardModelTrainer.train_all_folds for '{config.model_id}' "
+                    "requires an active registered experiment context (registry and experiment_id). "
+                    "Unregistered model training is strictly prohibited unless running in isolated test mode "
+                    "with allow_unregistered_test_execution=True."
+                )
+            registry.validate_registered_context(experiment_id)
+
         logger.info(f"Executing 8-fold walk-forward training for model: {config.model_id}...")
         fold_dfs: List[pd.DataFrame] = []
         fold_results: List[FoldTrainingResult] = []
 
         for fold in folds:
-            _, preds_df, result = self.train_fold(df, fold, config)
+            _, preds_df, result = self.train_fold(
+                df=df,
+                fold=fold,
+                config=config,
+                registry=registry,
+                experiment_id=experiment_id,
+                allow_unregistered_test_execution=effective_allow_test,
+            )
             fold_dfs.append(preds_df)
             fold_results.append(result)
 

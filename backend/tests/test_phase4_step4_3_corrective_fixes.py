@@ -126,6 +126,7 @@ def test_logistic_regression_convergence_failure_reporting(synthetic_dev_df, tmp
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
@@ -178,6 +179,7 @@ def test_logistic_regression_converged_reporting(synthetic_dev_df, tmp_path):
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
@@ -228,6 +230,7 @@ def test_convergence_iteration_limit_reached(synthetic_dev_df, tmp_path):
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
@@ -275,6 +278,7 @@ def test_missing_iteration_metadata_without_warning(synthetic_dev_df, tmp_path, 
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
@@ -311,6 +315,7 @@ def test_baseline_model_convergence_behavior(synthetic_dev_df, tmp_path):
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)
@@ -359,6 +364,7 @@ def test_tree_estimator_numerical_convergence_not_applicable(synthetic_dev_df, t
     trainer = WalkForwardModelTrainer(
         models_dir=tmp_path / "models",
         predictions_dir=tmp_path / "preds",
+        allow_unregistered_test_execution=True,
     )
 
     _, _, result = trainer.train_fold(synthetic_dev_df, fold, config)

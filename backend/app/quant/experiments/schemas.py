@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional, Tuple
 class ExperimentEventType(str, Enum):
     """Lifecycle events recorded in the append-only experiment registry."""
     EXPERIMENT_STARTED = "EXPERIMENT_STARTED"
+    INPUTS_BOUND = "INPUTS_BOUND"
+    BACKTEST_FOLD_START = "BACKTEST_FOLD_START"
     EXPERIMENT_COMPLETED = "EXPERIMENT_COMPLETED"
     EXPERIMENT_FAILED = "EXPERIMENT_FAILED"
     EXPERIMENT_INTERRUPTED = "EXPERIMENT_INTERRUPTED"
