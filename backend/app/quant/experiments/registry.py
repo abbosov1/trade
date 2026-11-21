@@ -67,14 +67,14 @@ class ExperimentRegistry:
         self._init_database()
 
     def _get_connection(self) -> sqlite3.Connection:
-        """Creates a connection with busy timeout and foreign keys enabled."""
+        """Creates a connection with busy timeout, WAL mode, foreign keys, and FULL synchronous durability."""
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=30.0,
             isolation_level=None,  # Autocommit mode; transactions managed explicitly
         )
         conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA synchronous=FULL;")
         conn.execute("PRAGMA busy_timeout = 30000;")
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
@@ -164,7 +164,7 @@ class ExperimentRegistry:
                         "historical_trial_count_status": "UNKNOWN_UNTRACKED_PRE_REGISTRY_EXPLORATIONS",
                         "legacy_candidates": "prior_dummy, multinomial_logistic_regression, lightgbm_multiclass (Phase 4 exploratory)",
                         "prospective_trial_start_boundary": "1",
-                        "schema_version": "1.0.0",
+                        "schema_version": "1.1.0",
                     }
                     for k, v in initial_metadata.items():
                         cursor.execute(
@@ -174,6 +174,26 @@ class ExperimentRegistry:
                             """,
                             (k, v, now_utc),
                         )
+
+                    # 6. Baseline metadata immutability triggers (strictly reject UPDATE and DELETE)
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_metadata_update
+                        BEFORE UPDATE ON experiment_registry_metadata
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: Baseline experiment registry metadata is immutable and cannot be updated.');
+                        END;
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_metadata_delete
+                        BEFORE DELETE ON experiment_registry_metadata
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: Baseline experiment registry metadata cannot be deleted.');
+                        END;
+                        """
+                    )
 
                     cursor.execute("COMMIT;")
                 except Exception as e:
@@ -668,9 +688,58 @@ class ExperimentRegistry:
                     artifact_metadata=ctx.get("artifacts"),
                 )
         except (KeyboardInterrupt, SystemExit) as e:
-            self.record_interrupted(experiment_id=exp_id, reason=str(e))
+            try:
+                self.record_interrupted(experiment_id=exp_id, reason=f"{type(e).__name__}: {e}")
+            except Exception as reg_err:
+                logger.error(f"Failed to persist interruption event for {exp_id}: {reg_err}")
             raise
         except Exception as e:
             tb = traceback.format_exc()
-            self.record_failure(experiment_id=exp_id, error_message=str(e), traceback_str=tb)
+            try:
+                self.record_failure(experiment_id=exp_id, error_message=str(e), traceback_str=tb)
+            except Exception as reg_err:
+                logger.error(f"Failed to persist failure event for {exp_id}: {reg_err}")
             raise
+
+    def record_training_start(
+        self,
+        model_id: str,
+        hyperparameters: Dict[str, Any],
+        random_seed: int,
+        feature_schema_hash: str,
+        train_date_range_utc: Optional[Tuple[str, str]] = None,
+        eval_date_range_utc: Optional[Tuple[str, str]] = None,
+        dataset_path: Optional[str] = None,
+        dataset_content_sha256: Optional[str] = None,
+        dataset_manifest_hash: Optional[str] = None,
+        calibration_config: Optional[Dict[str, Any]] = None,
+        experiment_id: Optional[str] = None,
+        trial_family_id: str = "model_training",
+    ) -> Tuple[str, int, str, str]:
+        """
+        Specialized registration for ML model training experiments.
+        Captures exact model hyperparameters, seeds, feature schema hash, and dataset provenance before fitting.
+        """
+        config_payload = {
+            "model_id": model_id,
+            "hyperparameters": sanitize_json_payload(hyperparameters),
+            "random_seed": random_seed,
+            "feature_schema_hash": feature_schema_hash,
+            "train_date_range_utc": train_date_range_utc,
+            "eval_date_range_utc": eval_date_range_utc,
+            "calibration_config": sanitize_json_payload(calibration_config or {}),
+        }
+        data_provenance = {
+            "dataset_path": str(dataset_path) if dataset_path else None,
+            "dataset_content_sha256": dataset_content_sha256,
+            "dataset_manifest_hash": dataset_manifest_hash,
+            "provenance_status": "CRYPTOGRAPHICALLY_VERIFIED" if dataset_content_sha256 else "UNVERIFIED_DATASET",
+        }
+        return self.record_start(
+            experiment_id=experiment_id,
+            trial_family_id=trial_family_id,
+            model_id=model_id,
+            config_payload=config_payload,
+            data_provenance=data_provenance,
+        )
+

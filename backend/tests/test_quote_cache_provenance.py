@@ -157,7 +157,7 @@ def test_fabricated_live_source_string_cannot_authorize_cache():
     with pytest.raises(QuoteCacheProvenanceError, match="Quote cache integrity seal is invalid or missing"):
         validate_quote_cache_integrity(cache)
 
-    backtester = InstitutionalBacktester(m1_cache=cache)
+    backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
     with pytest.raises(QuoteCacheProvenanceError, match="Quote cache integrity seal is invalid or missing"):
         backtester.run_backtest_fold(
             predictions_df=pd.DataFrame({"row_id": [0], "decision_timestamp": [pd.Timestamp("2024-01-01 10:00:00", tz="UTC")], "fold_id": ["f1"], "prob_buy": [0.7], "prob_sell": [0.1]}),
@@ -239,7 +239,7 @@ def test_setting_pytest_current_test_does_not_enable_any_trusted_sealing(monkeyp
         validate_quote_cache_integrity(cache)
 
     # Attempt 2: Direct call to InstitutionalBacktester
-    backtester = InstitutionalBacktester(m1_cache=cache)
+    backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
     with pytest.raises((QuoteCacheSecurityError, QuoteCacheProvenanceError)):
         backtester.run_backtest_fold(
             predictions_df=pd.DataFrame({"row_id": [0], "decision_timestamp": [pd.Timestamp("2024-01-01 10:00:00", tz="UTC")], "fold_id": ["f1"], "prob_buy": [0.7], "prob_sell": [0.1]}),
@@ -301,7 +301,7 @@ def test_modified_provenance_or_metadata_invalidates_existing_seal(tmp_path: Pat
 def test_genuinely_verified_adapter_ingestion_passes_backtester(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Test 9: Genuine research dataset loaded via ResearchDatasetAdapter passes InstitutionalBacktester."""
     cache, _ = helper_build_verified_cache(tmp_path, monkeypatch, n_bars=30)
-    backtester = InstitutionalBacktester(m1_cache=cache)
+    backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
 
     preds_df = pd.DataFrame({
         "row_id": [0],
@@ -328,7 +328,7 @@ def test_genuinely_verified_adapter_ingestion_passes_backtester(tmp_path: Path, 
 
 def test_f01_missing_cache_and_empty_cache_checks_intact():
     """Test 10: F-01 fail-closed invariants are preserved."""
-    backtester_none = InstitutionalBacktester(m1_cache=None)
+    backtester_none = InstitutionalBacktester(m1_cache=None, allow_unregistered_test_execution=True)
     preds_df = pd.DataFrame({"row_id": [0], "decision_timestamp": [pd.Timestamp("2024-01-01 10:00:00", tz="UTC")], "fold_id": ["f1"], "prob_buy": [0.7], "prob_sell": [0.1]})
     market_df = pd.DataFrame({"row_id": [0], "atr_14": [2.0], "spread": [0.20]})
     cfg = BacktestConfig()
@@ -349,7 +349,7 @@ def test_f01_missing_cache_and_empty_cache_checks_intact():
         min_timestamp="2024-01-01 00:00:00",
         max_timestamp="2024-01-01 00:00:00",
     )
-    backtester_empty = InstitutionalBacktester(m1_cache=empty_cache)
+    backtester_empty = InstitutionalBacktester(m1_cache=empty_cache, allow_unregistered_test_execution=True)
     with pytest.raises(ValueError, match="empty M1QuoteCache with zero quote bars"):
         backtester_empty.run_backtest_fold(preds_df, market_df, cfg)
 

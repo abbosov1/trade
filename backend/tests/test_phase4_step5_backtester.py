@@ -280,7 +280,7 @@ def test_spread_to_atr_filter_blocks_trades(synthetic_backtest_predictions_df, s
     Verifies that when spread / ATR > max_spread_to_atr (0.15),
     signals are invalidated and no trades are executed.
     """
-    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache)
+    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache, allow_unregistered_test_execution=True)
     # Set spread = 1.0 on ATR = 3.0 -> ratio = 0.33 > 0.15
     market_df = synthetic_backtest_market_df.copy()
     market_df["spread"] = 1.0
@@ -306,7 +306,7 @@ def test_session_break_filter_blocks_trades(synthetic_backtest_predictions_df, s
     """
     Verifies that bars occurring during session breaks (22:00-23:00 UTC) are blocked when enabled.
     """
-    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache)
+    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache, allow_unregistered_test_execution=True)
     market_df = synthetic_backtest_market_df.copy()
     market_df["is_session_break"] = True  # All bars are session breaks
 
@@ -335,7 +335,7 @@ def test_sequential_position_locking(synthetic_backtest_predictions_df, syntheti
     Verifies that in sequential mode, an open trade locks the position until its exit timestamp,
     preventing overlapping trades.
     """
-    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache)
+    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache, allow_unregistered_test_execution=True)
 
     # 100 rows, each holding duration = 30 min (6 bars)
     # In sequential mode, after a trade enters at bar 0, subsequent bars 1..5 cannot trade
@@ -378,7 +378,7 @@ def test_cost_scenario_sensitivity(synthetic_backtest_predictions_df, synthetic_
     """
     Verifies cost hierarchy: zero_cost_spread_only > conservative_spot_gold_v1 > stress_high_slippage.
     """
-    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache)
+    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache, allow_unregistered_test_execution=True)
 
     cfg_zero = BacktestConfig(cost_scenario="zero_cost_spread_only", vertical_horizon_minutes=30)
     cfg_cons = BacktestConfig(cost_scenario="conservative_spot_gold_v1", vertical_horizon_minutes=30)
@@ -404,7 +404,7 @@ def test_run_backtest_fold_missing_m1_cache_raises_error(synthetic_backtest_pred
     Regression Test (F-01): Verifies that calling run_backtest_fold() with m1_cache=None
     fails closed with an explicit ValueError and cannot produce trades or normal metrics.
     """
-    backtester = InstitutionalBacktester(m1_cache=None)
+    backtester = InstitutionalBacktester(m1_cache=None, allow_unregistered_test_execution=True)
     config = BacktestConfig()
     with pytest.raises(ValueError, match="InstitutionalBacktester cannot execute backtest fold without a valid M1QuoteCache"):
         backtester.run_backtest_fold(
@@ -431,7 +431,7 @@ def test_empty_or_uninitialized_m1_cache_rejected(synthetic_backtest_predictions
         min_timestamp="",
         max_timestamp="",
     )
-    backtester = InstitutionalBacktester(m1_cache=empty_cache)
+    backtester = InstitutionalBacktester(m1_cache=empty_cache, allow_unregistered_test_execution=True)
     config = BacktestConfig()
     with pytest.raises(ValueError, match="empty M1QuoteCache with zero quote bars"):
         backtester.run_backtest_fold(
@@ -459,7 +459,7 @@ def test_entry_exit_columns_cannot_bypass_quote_replay(synthetic_backtest_predic
     assert "entry_price" in market_df_with_synthetic_cols.columns
     assert "exit_price" in market_df_with_synthetic_cols.columns
 
-    backtester = InstitutionalBacktester(m1_cache=None)
+    backtester = InstitutionalBacktester(m1_cache=None, allow_unregistered_test_execution=True)
     config = BacktestConfig()
     with pytest.raises(ValueError, match="InstitutionalBacktester cannot execute backtest fold without a valid M1QuoteCache"):
         backtester.run_backtest_fold(
@@ -481,7 +481,7 @@ def test_hardcoded_synthetic_prices_cannot_produce_backtest_result(synthetic_bac
     })
     preds_stripped = synthetic_backtest_predictions_df.iloc[:10].copy()
 
-    backtester = InstitutionalBacktester(m1_cache=None)
+    backtester = InstitutionalBacktester(m1_cache=None, allow_unregistered_test_execution=True)
     config = BacktestConfig()
     with pytest.raises(ValueError, match="InstitutionalBacktester cannot execute backtest fold without a valid M1QuoteCache"):
         backtester.run_backtest_fold(
@@ -500,7 +500,7 @@ def test_valid_synthetic_m1_quote_cache_executes_counterfactual_replay(
     Regression Test (F-01): Proves that valid in-memory M1QuoteCache executes genuine
     counterfactual quote replay, records correct simulation_mode, and produces valid results.
     """
-    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache)
+    backtester = InstitutionalBacktester(m1_cache=synthetic_m1_quote_cache, allow_unregistered_test_execution=True)
     config = BacktestConfig(
         confidence_threshold=0.50,
         ev_threshold_usd=0.50,
