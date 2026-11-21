@@ -353,6 +353,39 @@ class VerifiedDatasetSnapshot:
     ineligibility_reasons: Tuple[str, ...]
 
 
+def _verify_platform_descriptor_capabilities() -> Tuple[int, int, int]:
+    """
+    Verifies that the operating system platform supports secure descriptor-relative
+    file operations (dir_fd, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC) required for
+    TOCTOU-free dataset loading. Fails closed with DatasetSecurityError if any
+    required capability or flag is missing.
+    """
+    supports_dir_fd = getattr(os, "supports_dir_fd", set())
+    if os.open not in supports_dir_fd:
+        raise DatasetSecurityError(
+            "SECURITY VIOLATION: Operating system platform does not support descriptor-relative "
+            "opening ('os.open' with 'dir_fd'). Pathname-based fallback is prohibited."
+        )
+
+    if not hasattr(os, "O_DIRECTORY"):
+        raise DatasetSecurityError(
+            "SECURITY VIOLATION: Operating system platform does not support 'os.O_DIRECTORY'. "
+            "Descriptor-relative directory traversal cannot be securely enforced."
+        )
+
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise DatasetSecurityError(
+            "SECURITY VIOLATION: Operating system platform does not support 'os.O_NOFOLLOW'. "
+            "Symbolic link traversal prevention cannot be securely enforced."
+        )
+
+    open_cloexec = getattr(os, "O_CLOEXEC", 0)
+    open_directory = os.O_DIRECTORY
+    open_nofollow = os.O_NOFOLLOW
+
+    return open_directory, open_nofollow, open_cloexec
+
+
 def load_verified_dataset_bytes(
     dataset_path: Union[str, Path],
     m5_token: Optional[Any] = None,
@@ -379,6 +412,9 @@ def load_verified_dataset_bytes(
         approved_root=effective_root,
     )
 
+    # 2. Strict platform capability verification (L-01: fail-closed, no pathname fallback)
+    open_directory, open_nofollow, open_cloexec = _verify_platform_descriptor_capabilities()
+
     # D-11: Explicit descriptor ownership tracking for leak-free cleanup
     open_fds: Set[int] = set()
 
@@ -398,142 +434,147 @@ def load_verified_dataset_bytes(
             except OSError:
                 pass
 
-    has_dir_fd = os.open in getattr(os, "supports_dir_fd", set()) and hasattr(os, "O_DIRECTORY")
-    open_cloexec = getattr(os, "O_CLOEXEC", 0)
-    open_nofollow = getattr(os, "O_NOFOLLOW", 0)
-
     raw_bytes: bytes = b""
 
-    if has_dir_fd:
+    try:
+        # L-02: Hardened repository root opening and trust boundary verification:
+        # Trust Boundary:
+        # - Repository source tree & root: Trusted anchor (part of application TCB). Ancestor directory
+        #   hierarchies belong to host OS management; an adversary with permissions to replace the
+        #   repository root possesses local code-execution authority.
+        # - Approved subpaths: Kernel-enforced O_NOFOLLOW and descriptor-relative traversal enforce
+        #   strict confinement starting at repo_root_fd downwards into 'data' and 'research_datasets'.
         try:
-            # D-09 Step 1: Open repository root directory descriptor
-            try:
-                curr_fd = _safe_open(str(repo_root), os.O_RDONLY | os.O_DIRECTORY | open_cloexec)
-            except OSError as e:
-                raise DatasetSecurityError(f"Failed to open repository root directory '{repo_root}': {e}") from e
+            st_expected = os.stat(str(repo_root), follow_symlinks=False)
+        except OSError as e:
+            raise DatasetSecurityError(f"Failed to inspect repository root directory '{repo_root}': {e}") from e
 
-            # D-09 Steps 2-6: Step-by-step traversal of approved root components ("data", "research_datasets")
-            try:
-                root_components = effective_root.relative_to(repo_root).parts
-            except ValueError:
+        if not stat.S_ISDIR(st_expected.st_mode):
+            raise DatasetSecurityError(
+                f"SECURITY VIOLATION: Repository root '{repo_root}' is a symbolic link or non-directory."
+            )
+
+        try:
+            curr_fd = _safe_open(str(repo_root), os.O_RDONLY | open_directory | open_nofollow | open_cloexec)
+        except OSError as e:
+            if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
                 raise DatasetSecurityError(
-                    f"SECURITY VIOLATION: Approved research root '{effective_root}' is outside repository root '{repo_root}'."
-                )
+                    f"SECURITY VIOLATION: Repository root '{repo_root}' is a symbolic link or invalid directory."
+                ) from e
+            elif e.errno == errno.ENOENT:
+                raise FileNotFoundError(f"Repository root directory '{repo_root}' does not exist.") from e
+            raise DatasetSecurityError(f"Failed to open repository root directory '{repo_root}': {e}") from e
 
-            for comp in root_components:
-                try:
-                    next_fd = _safe_open(comp, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
-                except OSError as e:
-                    if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
-                        raise DatasetSecurityError(
-                            f"SECURITY VIOLATION: Approved root component '{comp}' is a symbolic link or invalid directory."
-                        ) from e
-                    elif e.errno == errno.ENOENT:
-                        raise FileNotFoundError(f"Approved root component '{comp}' does not exist: {effective_root}") from e
-                    raise DatasetSecurityError(f"Failed to open approved root component '{comp}': {e}") from e
+        st_repo = os.fstat(curr_fd)
+        if not stat.S_ISDIR(st_repo.st_mode):
+            raise DatasetSecurityError(f"SECURITY VIOLATION: Opened repository root is not a directory: {repo_root}")
+        if st_repo.st_ino != st_expected.st_ino or st_repo.st_dev != st_expected.st_dev:
+            raise DatasetSecurityError(
+                f"SECURITY VIOLATION: Repository root '{repo_root}' was replaced between inspection and descriptor acquisition."
+            )
 
-                st_comp = os.fstat(next_fd)
-                if not stat.S_ISDIR(st_comp.st_mode):
-                    raise DatasetSecurityError(f"Approved root component '{comp}' is not a directory.")
+        # D-09 Steps 2-6: Step-by-step traversal of approved root components ("data", "research_datasets")
+        try:
+            root_components = effective_root.relative_to(repo_root).parts
+        except ValueError:
+            raise DatasetSecurityError(
+                f"SECURITY VIOLATION: Approved research root '{effective_root}' is outside repository root '{repo_root}'."
+            )
 
-                _safe_close(curr_fd)
-                curr_fd = next_fd
-
-            # Step 7: Continue traversal from verified approved root descriptor across subcomponents
-            rel_subpath = canonical_path.relative_to(effective_root)
-            parts = rel_subpath.parts
-
-            for part in parts[:-1]:
-                try:
-                    next_fd = _safe_open(part, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
-                except OSError as e:
-                    if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
-                        raise DatasetSecurityError(
-                            f"SECURITY VIOLATION: Intermediate component '{part}' is a symbolic link or invalid directory."
-                        ) from e
-                    elif e.errno == errno.ENOENT:
-                        raise FileNotFoundError(f"Directory component '{part}' does not exist.") from e
-                    raise DatasetSecurityError(f"Failed to open directory component '{part}': {e}") from e
-
-                st_part = os.fstat(next_fd)
-                if not stat.S_ISDIR(st_part.st_mode):
-                    raise DatasetSecurityError(f"Directory component '{part}' is not a regular directory.")
-
-                _safe_close(curr_fd)
-                curr_fd = next_fd
-
-            # Step 8: Open final file with O_NOFOLLOW
-            target_filename = parts[-1]
+        for comp in root_components:
             try:
-                file_fd = _safe_open(target_filename, os.O_RDONLY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+                next_fd = _safe_open(comp, os.O_RDONLY | open_directory | open_nofollow | open_cloexec, dir_fd=curr_fd)
             except OSError as e:
-                if e.errno == errno.ELOOP:
+                if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
                     raise DatasetSecurityError(
-                        f"SECURITY VIOLATION: Target file '{target_filename}' is a symbolic link when direct file expected."
+                        f"SECURITY VIOLATION: Approved root component '{comp}' is a symbolic link or invalid directory."
                     ) from e
                 elif e.errno == errno.ENOENT:
-                    raise FileNotFoundError(f"Dataset file '{target_filename}' does not exist.") from e
-                raise DatasetSecurityError(f"Failed to open dataset file '{target_filename}': {e}") from e
+                    raise FileNotFoundError(f"Approved root component '{comp}' does not exist: {effective_root}") from e
+                raise DatasetSecurityError(f"Failed to open approved root component '{comp}': {e}") from e
+
+            st_comp = os.fstat(next_fd)
+            if not stat.S_ISDIR(st_comp.st_mode):
+                raise DatasetSecurityError(f"Approved root component '{comp}' is not a directory.")
 
             _safe_close(curr_fd)
-            curr_fd = -1
+            curr_fd = next_fd
 
-            st_before = os.fstat(file_fd)
-            if not stat.S_ISREG(st_before.st_mode):
-                raise DatasetSecurityError(f"Opened dataset file is not a regular file: {canonical_path}")
+        # Step 7: Continue traversal from verified approved root descriptor across subcomponents
+        rel_subpath = canonical_path.relative_to(effective_root)
+        parts = rel_subpath.parts
 
-            # Transfer file descriptor ownership to os.fdopen
-            f_stream = os.fdopen(file_fd, "rb")
-            open_fds.remove(file_fd)
+        for part in parts[:-1]:
+            try:
+                next_fd = _safe_open(part, os.O_RDONLY | open_directory | open_nofollow | open_cloexec, dir_fd=curr_fd)
+            except OSError as e:
+                if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
+                    raise DatasetSecurityError(
+                        f"SECURITY VIOLATION: Intermediate component '{part}' is a symbolic link or invalid directory."
+                    ) from e
+                elif e.errno == errno.ENOENT:
+                    raise FileNotFoundError(f"Directory component '{part}' does not exist.") from e
+                raise DatasetSecurityError(f"Failed to open directory component '{part}': {e}") from e
 
-            with f_stream:
-                raw_bytes = f_stream.read()
-                st_after = os.fstat(f_stream.fileno())
+            st_part = os.fstat(next_fd)
+            if not stat.S_ISDIR(st_part.st_mode):
+                raise DatasetSecurityError(f"Directory component '{part}' is not a regular directory.")
 
-            # D-10: Compare file metadata before and after reading, including st_ctime_ns
-            ctime_before = getattr(st_before, "st_ctime_ns", None)
-            ctime_after = getattr(st_after, "st_ctime_ns", None)
+            _safe_close(curr_fd)
+            curr_fd = next_fd
 
-            if (
-                st_before.st_size != st_after.st_size
-                or st_before.st_mtime_ns != st_after.st_mtime_ns
-                or ctime_before != ctime_after
-                or st_before.st_ino != st_after.st_ino
-                or st_before.st_dev != st_after.st_dev
-                or len(raw_bytes) != st_before.st_size
-            ):
+        # Step 8: Open final file with O_NOFOLLOW
+        target_filename = parts[-1]
+        try:
+            file_fd = _safe_open(target_filename, os.O_RDONLY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+        except OSError as e:
+            if e.errno == errno.ELOOP:
                 raise DatasetSecurityError(
-                    f"Concurrent modification detected during reading of dataset: {canonical_path}"
-                )
+                    f"SECURITY VIOLATION: Target file '{target_filename}' is a symbolic link when direct file expected."
+                ) from e
+            elif e.errno == errno.ENOENT:
+                raise FileNotFoundError(f"Dataset file '{target_filename}' does not exist.") from e
+            raise DatasetSecurityError(f"Failed to open dataset file '{target_filename}': {e}") from e
 
-        finally:
-            # D-11: Reliable cleanup closing all unowned open descriptors on EVERY exit path
-            for fd in list(open_fds):
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-            open_fds.clear()
-    else:
-        # Fallback for platforms without dir_fd support
-        with open(canonical_path, "rb") as f:
-            st_before = os.fstat(f.fileno())
-            if not stat.S_ISREG(st_before.st_mode):
-                raise DatasetSecurityError(f"Dataset path is not a regular file: {canonical_path}")
-            raw_bytes = f.read()
-            st_after = os.fstat(f.fileno())
-            ctime_before = getattr(st_before, "st_ctime_ns", None)
-            ctime_after = getattr(st_after, "st_ctime_ns", None)
-            if (
-                st_before.st_size != st_after.st_size
-                or st_before.st_mtime_ns != st_after.st_mtime_ns
-                or ctime_before != ctime_after
-                or st_before.st_ino != st_after.st_ino
-                or len(raw_bytes) != st_before.st_size
-            ):
-                raise DatasetSecurityError(
-                    f"Concurrent modification detected during reading of dataset: {canonical_path}"
-                )
+        _safe_close(curr_fd)
+        curr_fd = -1
+
+        st_before = os.fstat(file_fd)
+        if not stat.S_ISREG(st_before.st_mode):
+            raise DatasetSecurityError(f"Opened dataset file is not a regular file: {canonical_path}")
+
+        # Transfer file descriptor ownership to os.fdopen
+        f_stream = os.fdopen(file_fd, "rb")
+        open_fds.remove(file_fd)
+
+        with f_stream:
+            raw_bytes = f_stream.read()
+            st_after = os.fstat(f_stream.fileno())
+
+        # D-10 & L-03: Compare file metadata before and after reading, including st_ctime_ns (all 6 attributes)
+        ctime_before = getattr(st_before, "st_ctime_ns", None)
+        ctime_after = getattr(st_after, "st_ctime_ns", None)
+
+        if (
+            st_before.st_size != st_after.st_size
+            or st_before.st_mtime_ns != st_after.st_mtime_ns
+            or ctime_before != ctime_after
+            or st_before.st_ino != st_after.st_ino
+            or st_before.st_dev != st_after.st_dev
+            or len(raw_bytes) != st_before.st_size
+        ):
+            raise DatasetSecurityError(
+                f"Concurrent modification detected during reading of dataset: {canonical_path}"
+            )
+
+    finally:
+        # D-11: Reliable cleanup closing all unowned open descriptors on EVERY exit path
+        for fd in list(open_fds):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        open_fds.clear()
 
     byte_count = len(raw_bytes)
     raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()

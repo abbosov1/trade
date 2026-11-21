@@ -2067,5 +2067,369 @@ def test_d11_descriptor_cleanup_on_keyboard_interrupt(tmp_path, monkeypatch):
     assert fd_count_after == fd_count_before
 
 
+# =============================================================================
+# PHASE 13.1.10 REMEDIATION TESTS: L-01, L-02, L-03
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 75. L-01: Normal POSIX Descriptor-Based Loading Works
+# -----------------------------------------------------------------------------
+def test_l01_normal_posix_descriptor_loading_works(tmp_path, monkeypatch):
+    """Proves normal POSIX descriptor-based snapshot loading works cleanly."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "posix_ok.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "close": [1.0, 2.0, 3.0, 4.0, 5.0]})
+    df.to_parquet(p)
+
+    snap = load_verified_dataset_bytes(p)
+    assert snap.row_count == 5
+    assert len(snap.raw_bytes_sha256) == 64
+    assert snap.confirmatory_evaluation_eligible is False
+    assert "M5 dataset lacks HMAC verification token" in snap.ineligibility_reasons[0]
+
+
+# -----------------------------------------------------------------------------
+# 76. L-01: Missing dir_fd Support Causes DatasetSecurityError (No Fallback)
+# -----------------------------------------------------------------------------
+def test_l01_missing_dir_fd_fails_closed(tmp_path, monkeypatch):
+    """Proves platform without dir_fd fails closed immediately without opening files."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    monkeypatch.setattr(os, "supports_dir_fd", set())
+
+    with pytest.raises(DatasetSecurityError, match="does not support descriptor-relative opening"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 77. L-01: Missing O_DIRECTORY Causes DatasetSecurityError
+# -----------------------------------------------------------------------------
+def test_l01_missing_o_directory_fails_closed(tmp_path, monkeypatch):
+    """Proves missing O_DIRECTORY fails closed with DatasetSecurityError."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    monkeypatch.delattr(os, "O_DIRECTORY", raising=False)
+
+    with pytest.raises(DatasetSecurityError, match="does not support 'os.O_DIRECTORY'"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 78. L-01: Missing O_NOFOLLOW Causes DatasetSecurityError
+# -----------------------------------------------------------------------------
+def test_l01_missing_o_nofollow_fails_closed(tmp_path, monkeypatch):
+    """Proves missing O_NOFOLLOW fails closed with DatasetSecurityError without default fallback."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+
+    with pytest.raises(DatasetSecurityError, match="does not support 'os.O_NOFOLLOW'"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 79. L-01: Unsupported Descriptor Operations Never Invoke Pathname open()
+# -----------------------------------------------------------------------------
+def test_l01_unsupported_ops_never_invoke_pathname_open(tmp_path, monkeypatch):
+    """Proves ordinary pathname open() is never called when descriptor capabilities fail."""
+    import builtins
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    orig_open = builtins.open
+    def guarded_open(file, *args, **kwargs):
+        if str(file) == str(p.resolve()):
+            raise AssertionError("SECURITY VIOLATION: Insecure pathname open() was invoked!")
+        return orig_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", guarded_open)
+    monkeypatch.setattr(os, "supports_dir_fd", set())
+
+    with pytest.raises(DatasetSecurityError, match="does not support descriptor-relative opening"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 80. L-02: Repository Root Symlink Replacement Fails Closed
+# -----------------------------------------------------------------------------
+def test_l02_repo_root_symlink_fails_closed(tmp_path, monkeypatch):
+    """Proves repository root itself being replaced by a symlink is rejected via pre-stat and O_NOFOLLOW."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    real_repo = tmp_path / "real_repo"
+    real_repo.mkdir()
+    (real_repo / ".git").mkdir()
+    res_dir = real_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: real_repo)
+
+    import backend.app.quant.experiments.provenance as prov
+    orig_validate = prov.validate_and_resolve_dataset_path
+    def racing_validate(*args, **kwargs):
+        res = orig_validate(*args, **kwargs)
+        backup_repo = tmp_path / "backup_repo"
+        real_repo.rename(backup_repo)
+        real_repo.symlink_to(backup_repo, target_is_directory=True)
+        return res
+
+    monkeypatch.setattr(prov, "validate_and_resolve_dataset_path", racing_validate)
+
+    with pytest.raises(DatasetSecurityError, match=r"SECURITY VIOLATION: Repository root .* is a symbolic link or non-directory"):
+        load_verified_dataset_bytes("data/research_datasets/sample.parquet")
+
+
+# -----------------------------------------------------------------------------
+# 81. L-02: Repository Root Replaced Between Inspection and Open Fails Closed
+# -----------------------------------------------------------------------------
+def test_l02_repo_root_replaced_between_inspection_and_open(tmp_path, monkeypatch):
+    """Proves inode/device replacement of repository root between stat and open is caught."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    fstat_calls = [0]
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        fstat_calls[0] += 1
+        if fstat_calls[0] == 1:  # st_repo check
+            class InodeTamperedStat:
+                st_mode = st.st_mode
+                st_size = st.st_size
+                st_mtime_ns = st.st_mtime_ns
+                st_ctime_ns = st.st_ctime_ns
+                st_ino = st.st_ino + 999999  # Tampered inode
+                st_dev = st.st_dev
+            return InodeTamperedStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="was replaced between inspection and descriptor acquisition"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 82. L-02: Initial Repository Root Descriptor Verified as Directory
+# -----------------------------------------------------------------------------
+def test_l02_repo_root_descriptor_verified_as_directory(tmp_path, monkeypatch):
+    """Proves opened repository root descriptor is strictly verified via fstat S_ISDIR."""
+    import stat
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    fstat_calls = [0]
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        fstat_calls[0] += 1
+        if fstat_calls[0] == 1:  # st_repo check
+            class NonDirStat:
+                st_mode = stat.S_IFREG | 0o644  # Pretend it's a regular file
+                st_size = st.st_size
+                st_mtime_ns = st.st_mtime_ns
+                st_ctime_ns = st.st_ctime_ns
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return NonDirStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Opened repository root is not a directory"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 83. L-03: All Six Metadata Attributes Strictly Enforced (st_dev Discrepancy)
+# -----------------------------------------------------------------------------
+def test_l03_st_dev_discrepancy_detected(tmp_path, monkeypatch):
+    """Proves st_dev discrepancy between before/after reading triggers DatasetSecurityError."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sample.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    orig_fstat = os.fstat
+    fstat_calls = [0]
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        fstat_calls[0] += 1
+        # Calls: 1=st_repo, 2=data, 3=research_datasets, 4=st_before, 5=st_after
+        if fstat_calls[0] == 5:
+            class DevTamperedStat:
+                st_mode = st.st_mode
+                st_size = st.st_size
+                st_mtime_ns = st.st_mtime_ns
+                st_ctime_ns = st.st_ctime_ns
+                st_ino = st.st_ino
+                st_dev = st.st_dev + 1  # Altered st_dev
+            return DevTamperedStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+
+
+# -----------------------------------------------------------------------------
+# 84. L-03: Descriptor Cleanup on SystemExit
+# -----------------------------------------------------------------------------
+def test_l03_descriptor_cleanup_on_system_exit(tmp_path, monkeypatch):
+    """Proves all file descriptors are reliably closed on SystemExit without leaks."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "sysexit.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    def mock_read_exit(*args, **kwargs):
+        raise SystemExit(42)
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_exit)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(SystemExit) as exc_info:
+        load_verified_dataset_bytes(p)
+    assert exc_info.value.code == 42
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 85. L-03: Descriptor Cleanup on Arbitrary BaseException
+# -----------------------------------------------------------------------------
+def test_l03_descriptor_cleanup_on_base_exception(tmp_path, monkeypatch):
+    """Proves all file descriptors are closed on arbitrary BaseException."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "base_exc.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    class CustomBaseException(BaseException):
+        pass
+
+    def mock_read_base(*args, **kwargs):
+        raise CustomBaseException("Custom BaseException triggered")
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_base)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(CustomBaseException):
+        load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+# -----------------------------------------------------------------------------
+# 86. L-03: Descriptor Cleanup on os.fdopen Failure
+# -----------------------------------------------------------------------------
+def test_l03_descriptor_cleanup_on_fdopen_failure(tmp_path, monkeypatch):
+    """Proves file_fd is closed safely in finally block if os.fdopen raises OSError."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    fake_repo = tmp_path / "repo"
+    (fake_repo / ".git").mkdir(parents=True)
+    res_dir = fake_repo / "data" / "research_datasets"
+    res_dir.mkdir(parents=True)
+    monkeypatch.setattr("backend.app.quant.experiments.provenance.find_repo_root", lambda *args, **kwargs: fake_repo)
+
+    p = res_dir / "fdopen_fail.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=2, freq="5min", tz="UTC"), "v": [1, 2]})
+    df.to_parquet(p)
+
+    def mock_fdopen_fail(fd, mode="r", *args, **kwargs):
+        raise OSError("EMFILE: Too many open files")
+
+    monkeypatch.setattr(os, "fdopen", mock_fdopen_fail)
+
+    fd_count_before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(OSError, match="EMFILE"):
+        load_verified_dataset_bytes(p)
+    fd_count_after = len(os.listdir("/proc/self/fd"))
+
+    assert fd_count_after == fd_count_before
+
+
+
 
 
