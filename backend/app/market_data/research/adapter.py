@@ -481,4 +481,6 @@ class ResearchDatasetAdapter:
             source_table=table,
             permitted_roots=(self.dataset_root.resolve(),),
             schema_version="1.0",
+            expected_symbol=expected_symbol,
+            expected_timeframe="M1",
         )

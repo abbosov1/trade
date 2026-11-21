@@ -36,6 +36,7 @@ from backend.app.market_data.research.schemas import (
     DatasetVerificationToken,
     IntegrityVerificationError,
     SecurityBoundaryError,
+    RESEARCH_DATASET_ARROW_SCHEMA,
 )
 from backend.app.quant.backtesting.engine import (
     BacktestConfig,
@@ -823,3 +824,236 @@ def test_correct_source_derived_arrays_pass_verification(tmp_path: Path, monkeyp
     assert cache.has_independent_bid_ask is True
     assert cache._integrity_seal is not None
     validate_quote_cache_integrity(cache)
+
+
+# ---------------------------------------------------------------------------
+# 24. Attack Vector A: Genuine Token Cannot Authorize Fabricated Arrow Table (Phase 12.5.5)
+# ---------------------------------------------------------------------------
+
+def test_genuine_token_cannot_authorize_fabricated_arrow_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test 24 (Phase 12.5.5 Remediation): Proves that a valid DatasetVerificationToken
+    cannot be used to authorize a caller-fabricated Arrow table and matching cache.
+    Even with identical schemas, timestamps, and column names, the engine validates
+    directly against the Parquet file bytes on disk and rejects caller-supplied deviations.
+    """
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(
+        dataset_root / "ds_attack_fabricated_table",
+        n_bars=10,
+        open_bid_val=2000.0,
+        open_ask_val=2000.30,
+    )
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    genuine_table = adapter.load_verified_dataset(ds_dir)
+    valid_token = adapter._last_verification_token
+    assert valid_token is not None
+
+    # Construct fabricated Arrow table with identical schema and row count but altered prices
+    genuine_dict = genuine_table.to_pydict()
+    fabricated_dict = dict(genuine_dict)
+    fabricated_dict["bid_open"] = [1234.0] * 10
+    fabricated_dict["ask_open"] = [1234.3] * 10
+    fabricated_dict["bid_high"] = [1235.0] * 10
+    fabricated_dict["ask_high"] = [1235.3] * 10
+    fabricated_dict["bid_low"] = [1233.0] * 10
+    fabricated_dict["ask_low"] = [1233.3] * 10
+    fabricated_dict["bid_close"] = [1234.0] * 10
+    fabricated_dict["ask_close"] = [1234.3] * 10
+    fabricated_dict["open"] = [1234.15] * 10
+    fabricated_dict["high"] = [1235.15] * 10
+    fabricated_dict["low"] = [1233.15] * 10
+    fabricated_dict["close"] = [1234.15] * 10
+
+    fabricated_table = pa.Table.from_pydict(fabricated_dict, schema=RESEARCH_DATASET_ARROW_SCHEMA)
+
+    ts_series = fabricated_table["interval_start"].to_pandas()
+    fabricated_cache = M1QuoteCache(
+        m1_ts_us=ts_series.dt.tz_convert(None).to_numpy(dtype="datetime64[us]"),
+        m1_open=np.array(fabricated_dict["open"], dtype=np.float64),
+        m1_high=np.array(fabricated_dict["high"], dtype=np.float64),
+        m1_low=np.array(fabricated_dict["low"], dtype=np.float64),
+        m1_close=np.array(fabricated_dict["close"], dtype=np.float64),
+        m1_spread=np.array(fabricated_dict["ask_close"], dtype=np.float64) - np.array(fabricated_dict["bid_close"], dtype=np.float64),
+        m1_bid=np.array(fabricated_dict["bid_close"], dtype=np.float64),
+        m1_ask=np.array(fabricated_dict["ask_close"], dtype=np.float64),
+        total_bars=10,
+        min_timestamp=str(ts_series.iloc[0]),
+        max_timestamp=str(ts_series.iloc[-1]),
+        _m1_open_bid=np.array(fabricated_dict["bid_open"], dtype=np.float64),
+        _m1_high_bid=np.array(fabricated_dict["bid_high"], dtype=np.float64),
+        _m1_low_bid=np.array(fabricated_dict["bid_low"], dtype=np.float64),
+        _m1_close_bid=np.array(fabricated_dict["bid_close"], dtype=np.float64),
+        _m1_open_ask=np.array(fabricated_dict["ask_open"], dtype=np.float64),
+        _m1_high_ask=np.array(fabricated_dict["ask_high"], dtype=np.float64),
+        _m1_low_ask=np.array(fabricated_dict["ask_low"], dtype=np.float64),
+        _m1_close_ask=np.array(fabricated_dict["ask_close"], dtype=np.float64),
+    )
+
+    # Sub-case 1: Supplying fabricated_table fails with security violation
+    with pytest.raises(QuoteCacheProvenanceError, match="SECURITY VIOLATION: Caller-supplied source_table does not match"):
+        _authorize_and_seal_quote_cache(
+            cache=fabricated_cache,
+            token=valid_token,
+            source_table=fabricated_table,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+    # Sub-case 2: Supplying source_table=None also fails closed against disk-reconstructed table
+    with pytest.raises(QuoteCacheProvenanceError, match="open prices does not match verified source column 'open'"):
+        _authorize_and_seal_quote_cache(
+            cache=fabricated_cache,
+            token=valid_token,
+            source_table=None,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+
+# ---------------------------------------------------------------------------
+# 25. Attack Vector B: Cross-Dataset Substitution Fails Closed (Phase 12.5.5)
+# ---------------------------------------------------------------------------
+
+def test_cross_dataset_substitution_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test 25 (Phase 12.5.5 Remediation): Proves that a valid verification token from
+    dataset A cannot authorize an Arrow table or quote cache from dataset B.
+    """
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir_a = create_verified_research_dataset_fixture(
+        dataset_root / "ds_cross_a",
+        n_bars=10,
+        open_bid_val=2000.0,
+        open_ask_val=2000.30,
+        high_bid_val=2005.0,
+        high_ask_val=2005.30,
+        low_bid_val=1995.0,
+        low_ask_val=1995.30,
+        close_bid_val=2002.0,
+        close_ask_val=2002.30,
+    )
+    ds_dir_b = create_verified_research_dataset_fixture(
+        dataset_root / "ds_cross_b",
+        n_bars=10,
+        open_bid_val=2050.0,
+        open_ask_val=2050.30,
+        high_bid_val=2055.0,
+        high_ask_val=2055.30,
+        low_bid_val=2045.0,
+        low_ask_val=2045.30,
+        close_bid_val=2052.0,
+        close_ask_val=2052.30,
+    )
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+
+    # Ingest dataset A -> get token A
+    table_a = adapter.load_verified_dataset(ds_dir_a)
+    token_a = adapter._last_verification_token
+    assert token_a is not None
+
+    # Ingest dataset B -> get cache B and table B
+    cache_b = adapter.to_m1_quote_cache(ds_dir_b)
+    table_b = adapter.load_verified_dataset(ds_dir_b)
+
+    # Attempt cross-substitution: token A with table B and cache B
+    with pytest.raises(QuoteCacheProvenanceError, match="SECURITY VIOLATION: Caller-supplied source_table does not match"):
+        _authorize_and_seal_quote_cache(
+            cache=cache_b,
+            token=token_a,
+            source_table=table_b,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+    # Attempt cross-substitution with source_table=None
+    with pytest.raises(QuoteCacheProvenanceError, match="open prices does not match verified source column 'open'"):
+        _authorize_and_seal_quote_cache(
+            cache=cache_b,
+            token=token_a,
+            source_table=None,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+
+# ---------------------------------------------------------------------------
+# 26. Post-Verification Disk Modification / File Replacement Fails Closed (Phase 12.5.5)
+# ---------------------------------------------------------------------------
+
+def test_post_verification_disk_tampering_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """
+    Test 26 (Phase 12.5.5 Remediation): If Parquet or manifest files on disk are modified
+    after token issuance, authorization strictly fails closed due to TOCTOU checksum validation.
+    """
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_disk_tampering", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    table = adapter.load_verified_dataset(ds_dir)
+    token = adapter._last_verification_token
+    assert token is not None
+
+    cache = adapter.to_m1_quote_cache(ds_dir)
+
+    # 1. Modify dataset.parquet on disk after token issuance
+    parquet_path = ds_dir / "dataset.parquet"
+    original_bytes = parquet_path.read_bytes()
+    tampered_bytes = original_bytes[:-1] + b"\x00"
+    parquet_path.write_bytes(tampered_bytes)
+
+    with pytest.raises(QuoteCacheProvenanceError, match="Dataset parquet hash mismatch on disk"):
+        _authorize_and_seal_quote_cache(
+            cache=cache,
+            token=token,
+            source_table=table,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+    # Restore parquet, tamper with manifest.json
+    parquet_path.write_bytes(original_bytes)
+    manifest_path = ds_dir / "manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    tampered_manifest = manifest_bytes.replace(b"XAUUSD", b"EURUSD")
+    manifest_path.write_bytes(tampered_manifest)
+
+    with pytest.raises(QuoteCacheProvenanceError, match="Manifest hash mismatch on disk"):
+        _authorize_and_seal_quote_cache(
+            cache=cache,
+            token=token,
+            source_table=table,
+            permitted_roots=(dataset_root.resolve(),),
+        )
+
+
+# ---------------------------------------------------------------------------
+# 27. Invalid source_table Types Fail Closed (Phase 12.5.5)
+# ---------------------------------------------------------------------------
+
+def test_invalid_source_table_type_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Test 27: Passing non-pyarrow.Table object as source_table fails closed."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_invalid_type", n_bars=10)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    adapter.load_verified_dataset(ds_dir)
+    token = adapter._last_verification_token
+    cache = adapter.to_m1_quote_cache(ds_dir)
+
+    with pytest.raises(QuoteCacheProvenanceError, match="Invalid source_table type"):
+        _authorize_and_seal_quote_cache(
+            cache=cache,
+            token=token,
+            source_table={"not": "a table"},  # type: ignore
+            permitted_roots=(dataset_root.resolve(),),
+        )
