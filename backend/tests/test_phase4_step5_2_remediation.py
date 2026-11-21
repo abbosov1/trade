@@ -258,7 +258,7 @@ def test_continuous_position_locking_across_folds(tmp_path: Path, monkeypatch: p
     )
     adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
     cache = adapter.to_m1_quote_cache(ds_dir)
-    backtester = InstitutionalBacktester(m1_cache=cache)
+    backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
 
     # Fold 1 ends at 08:15 with an active position exiting at 09:00 UTC
     fold_1_exit = pd.Timestamp("2024-01-01 09:00:00", tz="UTC")

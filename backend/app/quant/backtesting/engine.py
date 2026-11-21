@@ -58,8 +58,13 @@ from backend.app.quant.timing import (
 )
 from backend.app.quant.ml.schemas import (
     CALIBRATED_PROBABILITY_COLUMNS,
+    FEATURE_ALLOWLIST,
     PROBABILITY_COLUMNS,
+    compute_schema_hash,
 )
+from backend.app.quant.ml.model_trainer import APPROVED_MODEL_CONFIGS
+from backend.app.quant.experiments.registry import ExperimentRegistryError
+from backend.app.quant.experiments.provenance import build_experiment_data_provenance
 
 logger = logging.getLogger(__name__)
 
@@ -1037,9 +1042,11 @@ class InstitutionalBacktester:
         self,
         cost_model: Optional[ExecutionCostModel] = None,
         m1_cache: Optional[M1QuoteCache] = None,
+        allow_unregistered_test_execution: bool = False,
     ):
         self.default_cost_model = cost_model or COST_SCENARIOS["conservative_spot_gold"]
         self.m1_cache = m1_cache
+        self.allow_unregistered_test_execution = allow_unregistered_test_execution
         self.last_trade_exit_ts: Optional[pd.Timestamp] = None
         self.trade_counter: int = 0
 
@@ -1262,12 +1269,92 @@ class InstitutionalBacktester:
         initial_position_exit_ts: Optional[pd.Timestamp] = None,
         trade_counter_start: int = 0,
         return_state: bool = False,
+        registry: Optional[Any] = None,
+        allow_unregistered_test_execution: bool = False,
+        _parent_walk_forward: bool = False,
     ) -> Any:
         """
         Execute backtest simulation on a single validation fold.
+        Internal execution helper when called as part of a parent walk-forward backtest.
+        Direct standalone execution requires either an active ExperimentRegistry or explicit allow_unregistered_test_execution=True.
 
         Preserves active position lock state across fold boundaries via `initial_position_exit_ts` or `self.last_trade_exit_ts`.
         """
+        effective_allow_test = allow_unregistered_test_execution or getattr(self, "allow_unregistered_test_execution", False)
+
+        if not _parent_walk_forward:
+            if registry is None and not effective_allow_test:
+                raise ExperimentRegistryError(
+                    f"CRITICAL: Direct standalone fold execution for '{fold_id}' must be registered with an "
+                    "active ExperimentRegistry, or explicitly flagged with allow_unregistered_test_execution=True "
+                    "for isolated unit testing. Unregistered standalone production fold execution is prohibited."
+                )
+
+        exp_id: Optional[str] = None
+        if not _parent_walk_forward and registry is not None:
+            reg_config_payload = {
+                "fold_id": fold_id,
+                "model_id": config.model_id,
+                "backtest_config": config.to_dict(),
+                "standalone_fold": True,
+            }
+            exp_id, _, _, _ = registry.record_start(
+                trial_family_id=f"standalone_fold_{fold_id}",
+                model_id=config.model_id,
+                config_payload=reg_config_payload,
+            )
+
+        try:
+            res = self._run_backtest_fold_core(
+                predictions_df=predictions_df,
+                market_df=market_df,
+                config=config,
+                fold_id=fold_id,
+                initial_position_exit_ts=initial_position_exit_ts,
+                trade_counter_start=trade_counter_start,
+                return_state=return_state,
+            )
+            if exp_id is not None and registry is not None:
+                metrics_dict = res[0].metrics if return_state else res.metrics
+                trades_list = res[0].trades if return_state else res.trades
+                registry.record_completion(
+                    experiment_id=exp_id,
+                    results_payload={
+                        "fold_id": fold_id,
+                        "metrics": metrics_dict,
+                        "total_trades": len(trades_list),
+                    },
+                )
+            return res
+        except (KeyboardInterrupt, SystemExit) as e:
+            if exp_id is not None and registry is not None:
+                try:
+                    registry.record_interrupted(experiment_id=exp_id, reason=f"{type(e).__name__}: {e}")
+                except Exception as reg_err:
+                    logger.error(f"Failed to record interruption for {exp_id}: {reg_err}")
+            raise
+        except Exception as e:
+            if exp_id is not None and registry is not None:
+                try:
+                    registry.record_failure(
+                        experiment_id=exp_id,
+                        error_message=str(e),
+                        traceback_str=traceback.format_exc(),
+                    )
+                except Exception as reg_err:
+                    logger.error(f"Failed to record failure for {exp_id}: {reg_err}")
+            raise
+
+    def _run_backtest_fold_core(
+        self,
+        predictions_df: pd.DataFrame,
+        market_df: pd.DataFrame,
+        config: BacktestConfig,
+        fold_id: str = "unknown_fold",
+        initial_position_exit_ts: Optional[pd.Timestamp] = None,
+        trade_counter_start: int = 0,
+        return_state: bool = False,
+    ) -> Any:
         cost_model = self.resolve_cost_model(config.cost_scenario)
         N_obs = len(predictions_df)
         if N_obs == 0:
@@ -1513,11 +1600,21 @@ class InstitutionalBacktester:
         m1_cache: Optional[M1QuoteCache] = None,
         registry: Optional[Any] = None,
         trial_family_id: Optional[str] = None,
+        allow_unregistered_test_execution: bool = False,
+        m5_token: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Execute chronological walk-forward backtest across all 8 folds with continuous position locking.
-        Optionally records atomic experiment events in the provided append-only ExperimentRegistry.
+        Requires an active append-only ExperimentRegistry for production execution.
         """
+        effective_allow_test = allow_unregistered_test_execution or getattr(self, "allow_unregistered_test_execution", False)
+        if registry is None and not effective_allow_test:
+            raise ExperimentRegistryError(
+                "CRITICAL: Production walk-forward backtest execution requires an active ExperimentRegistry. "
+                "Unregistered execution is prohibited unless running in isolated test mode with "
+                "allow_unregistered_test_execution=True."
+            )
+
         logger.info(
             f"Starting walk-forward backtest v2 for {config.model_id} "
             f"(source={config.probability_source}, cost={config.cost_scenario}, sim={config.simulation_mode})..."
@@ -1550,10 +1647,24 @@ class InstitutionalBacktester:
         exec_status: Optional[str] = None
 
         if registry is not None:
-            token = getattr(self.m1_cache, "token", None)
+            model_cfg_obj = APPROVED_MODEL_CONFIGS.get(config.model_id)
+            model_hyperparams = model_cfg_obj.hyperparameters if model_cfg_obj else {}
+            model_family = model_cfg_obj.model_family if model_cfg_obj else "unknown"
+            model_random_state = model_cfg_obj.random_state if model_cfg_obj else 42
+
+            try:
+                schema_hash = compute_schema_hash()
+            except Exception:
+                schema_hash = "unknown"
+
             reg_config_payload = {
                 "model_id": config.model_id,
+                "model_family": model_family,
+                "hyperparameters": model_hyperparams,
+                "random_state": model_random_state,
                 "probability_source": config.probability_source,
+                "feature_schema_hash": schema_hash,
+                "feature_allowlist_count": len(FEATURE_ALLOWLIST),
                 "backtest_config": config.to_dict(),
                 "timing_contract": {
                     "decision_timeframe": "M5",
@@ -1568,14 +1679,12 @@ class InstitutionalBacktester:
                     "stop_loss_atr": 1.5,
                 },
             }
-            reg_data_provenance = {
-                "dataset_path": str(dataset_path),
-                "m1_parquet_path": config.m1_parquet_path or (str(token.dataset_dir) if token else None),
-                "m1_manifest_hash": getattr(token, "manifest_hash", None) if token else None,
-                "m1_parquet_hash": getattr(token, "parquet_hash", None) if token else None,
-                "m1_cache_digest": getattr(token, "token_digest", None) if token else None,
-                "walk_forward_date_range_utc": ["2024-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"],
-            }
+            reg_data_provenance = build_experiment_data_provenance(
+                m5_dataset_path=dataset_path,
+                m1_cache=self.m1_cache,
+                backtest_config=config,
+                m5_token=m5_token,
+            )
             exp_id, trial_idx, cfg_hash, exec_status = registry.record_start(
                 trial_family_id=trial_family_id or "walk_forward_backtest",
                 model_id=config.model_id,
@@ -1619,6 +1728,7 @@ class InstitutionalBacktester:
                     initial_position_exit_ts=continuous_position_exit_ts,
                     trade_counter_start=global_trade_counter,
                     return_state=True,
+                    _parent_walk_forward=True,
                 )
 
                 fold_results.append(res)
@@ -1701,14 +1811,28 @@ class InstitutionalBacktester:
 
             return result_dict
 
+        except (KeyboardInterrupt, SystemExit) as e:
+            if registry is not None and exp_id is not None:
+                try:
+                    registry.record_interrupted(
+                        experiment_id=exp_id,
+                        reason=f"{type(e).__name__}: {e}",
+                    )
+                except Exception as reg_err:
+                    logger.error(f"Failed to record interruption for {exp_id}: {reg_err}")
+            raise
         except Exception as e:
             if registry is not None and exp_id is not None:
-                registry.record_failure(
-                    experiment_id=exp_id,
-                    error_message=str(e),
-                    traceback_str=traceback.format_exc(),
-                )
+                try:
+                    registry.record_failure(
+                        experiment_id=exp_id,
+                        error_message=str(e),
+                        traceback_str=traceback.format_exc(),
+                    )
+                except Exception as reg_err:
+                    logger.error(f"Failed to record failure for {exp_id}: {reg_err}")
             raise
+
 
     def evaluate_fixed_trade_set_sensitivity(
         self,

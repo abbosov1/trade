@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 import pytest
 
+import pandas as pd
 from backend.app.market_data.research.adapter import ResearchDatasetAdapter
 from backend.app.quant.backtesting.engine import (
     BacktestConfig,
@@ -19,8 +20,11 @@ from backend.app.quant.backtesting.engine import (
 )
 from backend.app.quant.backtesting.metrics import PerformanceMetrics
 from backend.app.quant.experiments.provenance import (
+    build_experiment_data_provenance,
     compute_canonical_config_hash,
+    compute_file_sha256,
     get_software_provenance,
+    is_prohibited_dataset_path,
     sanitize_json_payload,
 )
 from backend.app.quant.experiments.registry import (
@@ -33,6 +37,10 @@ from backend.app.quant.experiments.schemas import (
     ExecutionStatus,
     ExperimentEventType,
     SoftwareProvenance,
+)
+from backend.app.quant.ml.run_step4_pipeline import (
+    SecurityBoundaryViolationError,
+    run_full_step4_pipeline,
 )
 from backend.tests.test_phase4_step5_backtester import create_verified_research_dataset_fixture
 
@@ -449,3 +457,435 @@ def test_backtester_integration_with_experiment_registry(tmp_path, temp_registry
     assert len(events) == 2
     assert events[0].event_type == ExperimentEventType.EXPERIMENT_STARTED.value
     assert events[1].event_type == ExperimentEventType.EXPERIMENT_FAILED.value
+
+
+# -----------------------------------------------------------------------------
+# 21. KeyboardInterrupt Records INTERRUPTED and Re-raises (D-01)
+# -----------------------------------------------------------------------------
+def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_registry, monkeypatch):
+    """Test 21: Proves KeyboardInterrupt appends EXPERIMENT_INTERRUPTED event and re-raises original exception."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    def mock_read_parquet_interrupt(*args, **kwargs):
+        raise KeyboardInterrupt("Simulated user interrupt (SIGINT / Ctrl+C)")
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet_interrupt)
+
+    with pytest.raises(KeyboardInterrupt, match="Simulated user interrupt"):
+        backtester.run_walk_forward_backtest(
+            predictions_dir=tmp_path / "preds",
+            dataset_path=tmp_path / "market.parquet",
+            config=cfg,
+            m1_cache=cache,
+            registry=temp_registry,
+            trial_family_id="interrupt_test",
+        )
+
+    # Verify that EXPERIMENT_INTERRUPTED was recorded and no incomplete experiments remain
+    assert temp_registry.get_incomplete_experiments() == []
+    with temp_registry._get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT experiment_id FROM experiment_events WHERE event_type = 'EXPERIMENT_INTERRUPTED';")
+        interrupted_exp_id = cursor.fetchone()[0]
+
+    events = temp_registry.get_experiment_events(interrupted_exp_id)
+    assert len(events) == 2
+    assert events[0].event_type == ExperimentEventType.EXPERIMENT_STARTED.value
+    assert events[1].event_type == ExperimentEventType.EXPERIMENT_INTERRUPTED.value
+    assert "KeyboardInterrupt" in events[1].payload["reason"]
+
+
+# -----------------------------------------------------------------------------
+# 22. SystemExit Records INTERRUPTED and Re-raises (D-01)
+# -----------------------------------------------------------------------------
+def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, monkeypatch):
+    """Test 22: Proves SystemExit appends EXPERIMENT_INTERRUPTED and preserves exit semantics."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    def mock_read_parquet_exit(*args, **kwargs):
+        raise SystemExit(1)
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet_exit)
+
+    with pytest.raises(SystemExit):
+        backtester.run_walk_forward_backtest(
+            predictions_dir=tmp_path / "preds",
+            dataset_path=tmp_path / "market.parquet",
+            config=cfg,
+            m1_cache=cache,
+            registry=temp_registry,
+            trial_family_id="exit_test",
+        )
+
+    with temp_registry._get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT experiment_id FROM experiment_events WHERE event_type = 'EXPERIMENT_INTERRUPTED';")
+        rows = cursor.fetchall()
+        assert len(rows) >= 1
+
+
+# -----------------------------------------------------------------------------
+# 23. Interruption Recording Failure Leaves Experiment Discoverable as Incomplete (D-01)
+# -----------------------------------------------------------------------------
+def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path, temp_registry, monkeypatch):
+    """Test 23: If writing the interruption event fails, original exception is not masked and experiment is discoverable as incomplete."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    def mock_read_parquet_interrupt(*args, **kwargs):
+        raise KeyboardInterrupt("Simulated Ctrl+C")
+
+    def mock_record_interrupted_failure(*args, **kwargs):
+        raise sqlite3.OperationalError("Simulated disk I/O failure during interruption logging")
+
+    monkeypatch.setattr(pd, "read_parquet", mock_read_parquet_interrupt)
+    monkeypatch.setattr(temp_registry, "record_interrupted", mock_record_interrupted_failure)
+
+    with pytest.raises(KeyboardInterrupt, match=r"Simulated Ctrl\+C"):
+        backtester.run_walk_forward_backtest(
+            predictions_dir=tmp_path / "preds",
+            dataset_path=tmp_path / "market.parquet",
+            config=cfg,
+            m1_cache=cache,
+            registry=temp_registry,
+            trial_family_id="failing_interrupt_test",
+        )
+
+    # Start event was committed; interruption failed to write; experiment MUST be discoverable as incomplete!
+    incomplete = temp_registry.get_incomplete_experiments()
+    assert len(incomplete) == 1
+
+
+# -----------------------------------------------------------------------------
+# 24. Baseline Metadata Immutability Rejects UPDATE and DELETE (D-02)
+# -----------------------------------------------------------------------------
+def test_metadata_immutability_triggers(temp_registry):
+    """Test 24: Proves engine-level triggers reject ordinary SQL UPDATE and DELETE on experiment_registry_metadata."""
+    # Attempt UPDATE
+    with pytest.raises(ExperimentImmutabilityViolationError, match="IMMUTABILITY VIOLATION"):
+        temp_registry.execute_raw_immutable_test(
+            "UPDATE experiment_registry_metadata SET value = 'tampered' WHERE key = 'baseline_declaration';"
+        )
+
+    # Attempt DELETE
+    with pytest.raises(ExperimentImmutabilityViolationError, match="IMMUTABILITY VIOLATION"):
+        temp_registry.execute_raw_immutable_test(
+            "DELETE FROM experiment_registry_metadata WHERE key = 'baseline_declaration';"
+        )
+
+    # Verify baseline declaration remains intact
+    meta = temp_registry.get_baseline_metadata()
+    assert meta["baseline_declaration"] == BASELINE_DECLARATION
+    assert meta["historical_trial_count_status"] == "UNKNOWN_UNTRACKED_PRE_REGISTRY_EXPLORATIONS"
+    assert meta["prospective_trial_start_boundary"] == "1"
+
+
+# -----------------------------------------------------------------------------
+# 25. Baseline Metadata Survives Reinitialization Idempotently (D-02)
+# -----------------------------------------------------------------------------
+def test_baseline_declaration_survives_reinitialization(tmp_path):
+    """Test 25: Proves baseline metadata persists across registry reinitialization without trigger violation."""
+    db_path = tmp_path / "experiments.db"
+    reg1 = ExperimentRegistry(db_path=db_path)
+    meta1 = reg1.get_baseline_metadata()
+    assert meta1["baseline_declaration"] == BASELINE_DECLARATION
+
+    # Reinitialize on same db path
+    reg2 = ExperimentRegistry(db_path=db_path)
+    meta2 = reg2.get_baseline_metadata()
+    assert meta2 == meta1
+
+
+# -----------------------------------------------------------------------------
+# 26. Write Connections Use PRAGMA synchronous = FULL (Durability)
+# -----------------------------------------------------------------------------
+def test_write_connection_pragmas_synchronous_full(temp_registry):
+    """Test 26: Verifies WAL journal mode and PRAGMA synchronous = FULL on write connections."""
+    with temp_registry._get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA journal_mode;")
+        journal = cursor.fetchone()[0]
+        cursor.execute("PRAGMA synchronous;")
+        sync = cursor.fetchone()[0]
+
+    assert journal.lower() == "wal"
+    assert sync == 2  # 2 corresponds to FULL in SQLite
+
+
+# -----------------------------------------------------------------------------
+# 27. Normal Production Execution Without Registry Fails Closed (D-03)
+# -----------------------------------------------------------------------------
+def test_production_walk_forward_without_registry_fails_closed(tmp_path, monkeypatch):
+    """Test 27: Proves that calling run_walk_forward_backtest without registry fails closed."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    with pytest.raises(ExperimentRegistryError, match="Production walk-forward backtest execution requires an active ExperimentRegistry"):
+        backtester.run_walk_forward_backtest(
+            predictions_dir=tmp_path / "preds",
+            dataset_path=tmp_path / "market.parquet",
+            config=cfg,
+            m1_cache=cache,
+            registry=None,
+            allow_unregistered_test_execution=False,
+        )
+
+
+# -----------------------------------------------------------------------------
+# 28. Explicit Test Flag Permits Isolated Unit Testing Without Registry (D-03)
+# -----------------------------------------------------------------------------
+def test_explicit_allow_unregistered_test_flag_permits_testing(tmp_path, monkeypatch):
+    """Test 28: Proves that allow_unregistered_test_execution=True permits isolated unit testing without registry."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    # Bypasses registry check and reaches data loading stage
+    with pytest.raises(FileNotFoundError):
+        backtester.run_walk_forward_backtest(
+            predictions_dir=tmp_path / "nonexistent_preds",
+            dataset_path=tmp_path / "nonexistent_market.parquet",
+            config=cfg,
+            m1_cache=cache,
+            registry=None,
+        )
+
+
+# -----------------------------------------------------------------------------
+# 29. Direct Standalone Fold Execution Follows Governance Contract (D-03)
+# -----------------------------------------------------------------------------
+def test_direct_fold_execution_governance_contract(tmp_path, temp_registry, monkeypatch):
+    """Test 29: Standalone fold execution fails closed without registry or test flag, and records trial when registered."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
+    backtester = InstitutionalBacktester(m1_cache=cache)
+
+    cfg = BacktestConfig(
+        model_id="lightgbm_multiclass",
+        probability_source="calibrated",
+        cost_scenario="conservative_spot_gold",
+        simulation_mode="counterfactual_m1_quote_replay",
+        m1_parquet_path=str(ds_dir),
+    )
+
+    dummy_preds = pd.DataFrame({"row_id": [1], "prob_buy": [0.8], "prob_sell": [0.1], "prob_wait": [0.1], "decision_timestamp": [pd.Timestamp("2024-01-02 10:00:00")]})
+    dummy_market = pd.DataFrame({"row_id": [1], "atr_14": [1.5], "spread": [0.2], "decision_timestamp": [pd.Timestamp("2024-01-02 10:00:00")]})
+
+    # 1. Unregistered standalone call fails closed
+    with pytest.raises(ExperimentRegistryError, match="Direct standalone fold execution"):
+        backtester.run_backtest_fold(
+            predictions_df=dummy_preds,
+            market_df=dummy_market,
+            config=cfg,
+            fold_id="fold_1",
+            registry=None,
+            allow_unregistered_test_execution=False,
+            _parent_walk_forward=False,
+        )
+
+    # 2. Registered standalone call records experiment
+    initial_trials = temp_registry.get_trial_count()
+    res = backtester.run_backtest_fold(
+        predictions_df=dummy_preds,
+        market_df=dummy_market,
+        config=cfg,
+        fold_id="fold_1",
+        registry=temp_registry,
+        _parent_walk_forward=False,
+    )
+    assert temp_registry.get_trial_count() == initial_trials + 1
+
+
+# -----------------------------------------------------------------------------
+# 30. Model Hyperparameter Changes Alter Canonical Config Hash (D-04)
+# -----------------------------------------------------------------------------
+def test_hyperparameter_changes_alter_canonical_config_hash():
+    """Test 30: Proves that changing model hyperparameters strictly changes the canonical SHA-256 configuration hash."""
+    cfg1 = {
+        "model_id": "lightgbm_multiclass",
+        "hyperparameters": {"n_estimators": 100, "learning_rate": 0.05, "num_leaves": 31},
+        "random_seed": 42,
+    }
+    cfg2 = {
+        "model_id": "lightgbm_multiclass",
+        "hyperparameters": {"n_estimators": 100, "learning_rate": 0.02, "num_leaves": 31},
+        "random_seed": 42,
+    }
+    h1 = compute_canonical_config_hash(cfg1)
+    h2 = compute_canonical_config_hash(cfg2)
+    assert h1 != h2
+
+
+# -----------------------------------------------------------------------------
+# 31. M5 Feature Dataset Content Changes Alter Recorded Data Identity (D-04)
+# -----------------------------------------------------------------------------
+def test_m5_content_changes_alter_data_identity(tmp_path):
+    """Test 31: Proves that modifying M5 parquet file contents produces a different SHA-256 content digest."""
+    m5_v1 = tmp_path / "m5_features_v1.parquet"
+    m5_v2 = tmp_path / "m5_features_v2.parquet"
+
+    df1 = pd.DataFrame({"bar_time": [1000, 2000], "feature_1": [1.0, 2.0]})
+    df2 = pd.DataFrame({"bar_time": [1000, 2000], "feature_1": [1.5, 2.5]})
+    df1.to_parquet(m5_v1)
+    df2.to_parquet(m5_v2)
+
+    prov1 = build_experiment_data_provenance(m5_dataset_path=m5_v1, m1_cache=None, backtest_config=None)
+    prov2 = build_experiment_data_provenance(m5_dataset_path=m5_v2, m1_cache=None, backtest_config=None)
+
+    sha1 = prov1["m5_decision_features"]["content_sha256"]
+    sha2 = prov2["m5_decision_features"]["content_sha256"]
+    assert sha1 is not None
+    assert sha2 is not None
+    assert sha1 != sha2
+
+
+# -----------------------------------------------------------------------------
+# 32. Missing or Unverified Dataset Provenance Is Never Labelled Verified (D-04)
+# -----------------------------------------------------------------------------
+def test_unverified_dataset_provenance_never_labelled_verified(tmp_path):
+    """Test 32: Proves unverified or non-token datasets are explicitly marked as UNVERIFIED and ineligible for confirmatory eval."""
+    fake_path = tmp_path / "nonexistent.parquet"
+    prov = build_experiment_data_provenance(m5_dataset_path=fake_path, m1_cache=None, backtest_config=None)
+
+    gov = prov["evaluation_governance"]
+    assert gov["dataset_provenance_complete"] is False
+    assert gov["dataset_provenance_status"] == "PARTIAL_OR_UNVERIFIED"
+    assert gov["confirmatory_evaluation_eligible"] is False
+    assert prov["m5_decision_features"]["provenance_status"] == "UNVERIFIED_MISSING_DIGEST"
+    assert prov["m1_execution_quotes"]["provenance_status"] == "UNVERIFIED_OR_SYNTHETIC"
+
+
+# -----------------------------------------------------------------------------
+# 33. Prohibited Legacy Datasets Are Blocked in Model Training Pipeline
+# -----------------------------------------------------------------------------
+def test_step4_pipeline_blocks_prohibited_development_dataset(temp_registry):
+    """Test 33: Proves run_step4_pipeline raises SecurityBoundaryViolationError when given prohibited dataset paths."""
+    prohibited_path = Path("data/datasets/XAUUSD/development_dataset.parquet")
+
+    with pytest.raises(SecurityBoundaryViolationError, match="CRITICAL SECURITY VIOLATION"):
+        run_full_step4_pipeline(
+            dataset_path=prohibited_path,
+            registry=temp_registry,
+        )
+
+    # Calling without registry also fails closed
+    with pytest.raises(ExperimentRegistryError, match="Production model training pipeline execution requires an active ExperimentRegistry"):
+        run_full_step4_pipeline(
+            dataset_path=Path("data/permitted/synthetic.parquet"),
+            registry=None,
+            allow_unregistered_test_execution=False,
+        )
+
+
+# -----------------------------------------------------------------------------
+# 34. Model Training Registration Lifecycle
+# -----------------------------------------------------------------------------
+def test_model_training_experiment_registration_lifecycle(temp_registry):
+    """Test 34: Proves model training runs register start, completion, and hyperparameter provenance."""
+    exp_id, trial_idx, cfg_hash, status = temp_registry.record_training_start(
+        model_id="lightgbm_multiclass",
+        hyperparameters={"n_estimators": 100, "learning_rate": 0.05},
+        random_seed=42,
+        feature_schema_hash="schema_hash_abc123",
+        train_date_range_utc=("2022-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"),
+        eval_date_range_utc=("2024-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"),
+        dataset_path="data/research_datasets/synthetic.parquet",
+        dataset_content_sha256="content_hash_xyz",
+    )
+    assert trial_idx >= 1
+    assert len(cfg_hash) == 64
+
+    temp_registry.record_completion(
+        experiment_id=exp_id,
+        results_payload={"brier_score": 0.185, "accuracy": 0.42},
+    )
+
+    events = temp_registry.get_experiment_events(exp_id)
+    assert len(events) == 2
+    assert events[0].trial_family_id == "model_training"
+    assert events[0].event_type == ExperimentEventType.EXPERIMENT_STARTED.value
+    assert events[1].event_type == ExperimentEventType.EXPERIMENT_COMPLETED.value
+    assert events[0].payload["configuration"]["hyperparameters"]["learning_rate"] == 0.05
+

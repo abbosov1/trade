@@ -173,3 +173,111 @@ def compute_canonical_config_hash(payload: Dict[str, Any]) -> str:
         allow_nan=False,
     )
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+
+
+PROHIBITED_DATASET_PATTERNS = [
+    "data/holdout",
+    "development_dataset.parquet",
+    "data/parquet/xauusd/xauusd_m1.parquet",
+    "raw_2026",
+]
+
+
+def is_prohibited_dataset_path(path_input: Union[str, Path]) -> bool:
+    """Checks whether a dataset path matches prohibited holdout or contaminated paths."""
+    norm = str(path_input).replace("\\", "/").lower()
+    return any(p in norm for p in PROHIBITED_DATASET_PATTERNS)
+
+
+def compute_file_sha256(path_input: Union[str, Path], chunk_size: int = 65536) -> Optional[str]:
+    """
+    Computes streaming SHA-256 hash of a file on disk.
+    Refuses to hash prohibited holdout/contaminated datasets to preserve safety boundaries.
+    Returns None if file does not exist, cannot be read, or is prohibited.
+    """
+    if is_prohibited_dataset_path(path_input):
+        logger.warning(f"Refusing to hash prohibited dataset path: {path_input}")
+        return None
+
+    path = Path(path_input)
+    if not path.is_file():
+        return None
+
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            while chunk := f.read(chunk_size):
+                h.update(chunk)
+        return h.hexdigest()
+    except Exception as e:
+        logger.warning(f"Failed to compute SHA-256 for {path}: {e}")
+        return None
+
+
+def build_experiment_data_provenance(
+    m5_dataset_path: Union[str, Path],
+    m1_cache: Any,
+    backtest_config: Any,
+    m5_token: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """
+    Constructs a verified data provenance record separating:
+    1. Decision / Feature input dataset (M5)
+    2. Counterfactual Execution quote dataset (M1)
+    3. Reproducibility and Confirmatory Evaluation eligibility status
+    """
+    # 1. Decision / Features input provenance (M5)
+    m5_str = str(m5_dataset_path)
+    is_m5_prohibited = is_prohibited_dataset_path(m5_str)
+
+    m5_sha256: Optional[str] = None
+    if not is_m5_prohibited:
+        m5_sha256 = compute_file_sha256(m5_dataset_path)
+
+    m5_manifest_hash = getattr(m5_token, "manifest_sha256", None) if m5_token else None
+    m5_dataset_id = getattr(m5_token, "dataset_id", None) if m5_token else None
+
+    if is_m5_prohibited:
+        m5_status = "PROHIBITED_DATASET_BLOCKED"
+    elif m5_manifest_hash and m5_sha256:
+        m5_status = "CRYPTOGRAPHICALLY_VERIFIED"
+    elif m5_sha256:
+        m5_status = "FILE_DIGEST_UNVERIFIED_MANIFEST"
+    else:
+        m5_status = "UNVERIFIED_MISSING_DIGEST"
+
+    # 2. Execution quotes input provenance (M1)
+    token = getattr(m1_cache, "token", None) if m1_cache is not None else None
+    m1_parquet_path = getattr(backtest_config, "m1_parquet_path", None) or (str(token.dataset_dir) if token else None)
+    m1_manifest_hash = getattr(token, "manifest_sha256", None) or getattr(token, "manifest_hash", None) if token else None
+    m1_parquet_hash = getattr(token, "dataset_sha256", None) or getattr(token, "parquet_hash", None) if token else None
+    m1_cache_digest = getattr(token, "signature", None) or getattr(token, "token_digest", None) if token else None
+
+    m1_status = "CRYPTOGRAPHICALLY_VERIFIED" if (token and m1_cache_digest) else "UNVERIFIED_OR_SYNTHETIC"
+
+    # 3. Overall dataset provenance completeness & eligibility
+    is_dataset_verified = (m5_status == "CRYPTOGRAPHICALLY_VERIFIED" and m1_status == "CRYPTOGRAPHICALLY_VERIFIED")
+
+    return {
+        "m5_decision_features": {
+            "dataset_path": m5_str,
+            "dataset_id": m5_dataset_id,
+            "content_sha256": m5_sha256,
+            "manifest_sha256": m5_manifest_hash,
+            "provenance_status": m5_status,
+        },
+        "m1_execution_quotes": {
+            "dataset_path": str(m1_parquet_path) if m1_parquet_path else None,
+            "manifest_sha256": m1_manifest_hash,
+            "parquet_sha256": m1_parquet_hash,
+            "quote_cache_digest": m1_cache_digest,
+            "provenance_status": m1_status,
+        },
+        "evaluation_governance": {
+            "dataset_provenance_complete": is_dataset_verified,
+            "dataset_provenance_status": "COMPLETE_VERIFIED" if is_dataset_verified else "PARTIAL_OR_UNVERIFIED",
+            "walk_forward_evaluation_span_utc": ["2024-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"],
+            "confirmatory_evaluation_eligible": is_dataset_verified,
+        },
+    }
+
