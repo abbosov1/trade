@@ -19,13 +19,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backend.app.market_data.research.adapter import ResearchDatasetAdapter
 from backend.app.quant.backtesting.engine import (
     BacktestConfig,
     CalibratedPredictionsError,
     HoldoutAccessViolationError,
     InstitutionalBacktester,
     M1QuoteCache,
-    _seal_quote_cache_for_testing,
     is_new_york_session_break,
     load_development_m1_quotes,
     load_walk_forward_predictions,
@@ -33,6 +33,7 @@ from backend.app.quant.backtesting.engine import (
 from backend.app.quant.backtesting.metrics import (
     calculate_performance_metrics,
 )
+from backend.tests.test_phase4_step5_backtester import create_verified_research_dataset_fixture
 from backend.app.quant.models.cost_model import (
     COST_SCENARIOS,
 )
@@ -235,31 +236,28 @@ def test_counterfactual_conservative_collision_resolution(synthetic_m1_cache):
 # 3. Position Locking & Boundary Tests
 # =========================================================================
 
-def test_continuous_position_locking_across_folds():
+def test_continuous_position_locking_across_folds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Verifies that an open position locks signals across fold boundaries."""
-    n_bars = 180
-    m1_ts = pd.date_range("2024-01-01 08:00:00", periods=n_bars, freq="1min", tz="UTC")
-    ts_us = m1_ts.tz_convert(None).to_numpy(dtype="datetime64[us]")
-    opens = np.full(n_bars, 2000.0, dtype=np.float64)
-    highs = np.full(n_bars, 2001.0, dtype=np.float64)
-    lows = np.full(n_bars, 1999.0, dtype=np.float64)
-    closes = np.full(n_bars, 2000.0, dtype=np.float64)
-    spreads = np.full(n_bars, 0.20, dtype=np.float64)
-    bids = np.full(n_bars, 1999.90, dtype=np.float64)
-    asks = np.full(n_bars, 2000.10, dtype=np.float64)
-    cache = _seal_quote_cache_for_testing(M1QuoteCache(
-        m1_ts_us=ts_us,
-        m1_open=opens,
-        m1_high=highs,
-        m1_low=lows,
-        m1_close=closes,
-        m1_spread=spreads,
-        m1_bid=bids,
-        m1_ask=asks,
-        total_bars=n_bars,
-        min_timestamp=str(m1_ts[0]),
-        max_timestamp=str(m1_ts[-1]),
-    ))
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(
+        dataset_root / "ds_pos_lock",
+        n_bars=180,
+        start_time="2024-01-01 08:00:00",
+        open_bid_val=1999.90,
+        open_ask_val=2000.10,
+        high_bid_val=2000.90,
+        high_ask_val=2001.10,
+        low_bid_val=1998.90,
+        low_ask_val=1999.10,
+        close_bid_val=1999.90,
+        close_ask_val=2000.10,
+    )
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    cache = adapter.to_m1_quote_cache(ds_dir)
     backtester = InstitutionalBacktester(m1_cache=cache)
 
     # Fold 1 ends at 08:15 with an active position exiting at 09:00 UTC

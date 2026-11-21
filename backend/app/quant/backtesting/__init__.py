@@ -12,11 +12,9 @@ from backend.app.quant.backtesting.engine import (
     QuoteCacheProvenanceError,
     QuoteCacheSecurityError,
     TradeRecord,
-    _seal_quote_cache_for_testing,
     is_new_york_session_break,
     load_development_m1_quotes,
     load_walk_forward_predictions,
-    seal_verified_quote_cache,
     validate_quote_cache_integrity,
 )
 from backend.app.quant.backtesting.metrics import (
@@ -38,8 +36,6 @@ __all__ = [
     "HoldoutAccessViolationError",
     "QuoteCacheSecurityError",
     "QuoteCacheProvenanceError",
-    "seal_verified_quote_cache",
     "validate_quote_cache_integrity",
-    "_seal_quote_cache_for_testing",
     "is_new_york_session_break",
 ]

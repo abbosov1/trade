@@ -38,6 +38,7 @@ from backend.app.market_data.research.schemas import (
     SourceChecksumMismatchError,
     SourceSessionContribution,
     VerificationResult,
+    DatasetVerificationToken,
 )
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "DatasetVerifier",
     "DatasetManifest",
     "VerificationResult",
+    "DatasetVerificationToken",
     "ExcludedRecord",
     "SourceSessionContribution",
     "SessionGapRecord",

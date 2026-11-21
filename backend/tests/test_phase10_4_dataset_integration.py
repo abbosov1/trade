@@ -669,8 +669,31 @@ def test_no_lookahead_leakage(tmp_path: Path):
     pydict["open"][6] = 5000.0  # Future price surge
     pydict["high"][6] = 5100.0
     pydict["close"][6] = 5050.0
+    pydict["bid_open"][6] = 4999.85
+    pydict["bid_high"][6] = 5099.85
+    pydict["bid_close"][6] = 5049.85
+    pydict["ask_open"][6] = 5000.15
+    pydict["ask_high"][6] = 5100.15
+    pydict["ask_close"][6] = 5050.15
     table2 = pa.Table.from_pydict(pydict, schema=RESEARCH_DATASET_ARROW_SCHEMA)
-    cache2 = adapter.to_m1_quote_cache(table2)
+    ds_dir2 = dataset_root / "ds2_future_surge"
+    ds_dir2.mkdir(parents=True, exist_ok=True)
+    pq_path2 = ds_dir2 / "dataset.parquet"
+    pq.write_table(table2, pq_path2)
+    exc_path2 = ds_dir2 / "exclusions.jsonl"
+    exc_path2.write_text("", encoding="utf-8")
+    man2 = DatasetManifest(
+        dataset_id="ds2_future_surge",
+        symbol="XAUUSD",
+        timeframe="M1",
+        dataset_sha256=compute_file_sha256(pq_path2),
+        exclusions_sha256=compute_file_sha256(exc_path2),
+        eligible_bars_retained=len(table2),
+    )
+    man_path2 = ds_dir2 / "manifest.json"
+    man_path2.write_text(man2.to_json(), encoding="utf-8")
+    (ds_dir2 / "manifest.sha256").write_text(f"{compute_file_sha256(man_path2)}  manifest.json\n", encoding="utf-8")
+    cache2 = adapter.to_m1_quote_cache(ds_dir2)
 
     trade2 = backtester.simulate_counterfactual_trade(
         decision_ts=decision_ts,
