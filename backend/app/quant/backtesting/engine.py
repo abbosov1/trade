@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.dataset as ds
+import pyarrow.parquet as pq
 
 from backend.app.market_data.forward.models import DataProvenance
 from backend.app.market_data.research.schemas import DatasetVerificationToken
@@ -270,15 +271,19 @@ def compute_integrity_seal(
 def _authorize_and_seal_quote_cache(
     cache: M1QuoteCache,
     token: DatasetVerificationToken,
-    source_table: pa.Table,
+    source_table: Optional[pa.Table] = None,
     permitted_roots: Optional[Tuple[Path, ...]] = None,
     schema_version: str = "1.0",
+    expected_symbol: Optional[str] = "XAUUSD",
+    expected_timeframe: Optional[str] = "M1",
 ) -> M1QuoteCache:
     """
     Internal trusted authorization and sealing operation.
     Requires unforgeable evidence of successful source validation (DatasetVerificationToken)
-    from ResearchDatasetAdapter, verifies the source dataset on disk, and verifies
-    that cache arrays strictly match the verified dataset table.
+    from ResearchDatasetAdapter, verifies the source dataset on disk, parses the verified
+    Parquet table directly from verified bytes, and strictly validates all cache arrays
+    against the verified source dataset table. Caller-supplied tables are strictly asserted
+    to match the disk-verified table and cannot override trusted source data.
     """
     if not isinstance(token, DatasetVerificationToken):
         raise QuoteCacheProvenanceError(
@@ -297,9 +302,9 @@ def _authorize_and_seal_quote_cache(
             f"Must be one of {APPROVED_PROVENANCE_VALUES}."
         )
 
-    if not isinstance(source_table, pa.Table):
+    if source_table is not None and not isinstance(source_table, pa.Table):
         raise QuoteCacheProvenanceError(
-            f"Invalid source_table type '{type(source_table)}'. Expected pyarrow.Table."
+            f"Invalid source_table type '{type(source_table)}'. Expected pyarrow.Table or None."
         )
 
     # 1. Resolve source path and verify boundaries
@@ -325,7 +330,7 @@ def _authorize_and_seal_quote_cache(
             f"{[str(r) for r in effective_permitted_roots]}."
         )
 
-    # 2. Verify dataset files on disk match token hashes
+    # 2. Verify dataset files on disk match token hashes & TOCTOU mitigation
     manifest_file = resolved_source / "manifest.json"
     manifest_sidecar = resolved_source / "manifest.sha256"
     parquet_file = resolved_source / "dataset.parquet"
@@ -335,7 +340,8 @@ def _authorize_and_seal_quote_cache(
             f"Missing required dataset artifact files in '{resolved_source}'."
         )
 
-    actual_manifest_sha = hashlib.sha256(manifest_file.read_bytes()).hexdigest()
+    manifest_bytes = manifest_file.read_bytes()
+    actual_manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
     if actual_manifest_sha != token.manifest_sha256:
         raise QuoteCacheProvenanceError(
             f"Manifest hash mismatch on disk: {actual_manifest_sha} != {token.manifest_sha256}"
@@ -347,35 +353,104 @@ def _authorize_and_seal_quote_cache(
             f"Manifest sidecar mismatch: {actual_manifest_sha} != {sidecar_content}"
         )
 
-    actual_dataset_sha = hashlib.sha256(parquet_file.read_bytes()).hexdigest()
+    parquet_bytes = parquet_file.read_bytes()
+    actual_dataset_sha = hashlib.sha256(parquet_bytes).hexdigest()
     if actual_dataset_sha != token.dataset_sha256:
         raise QuoteCacheProvenanceError(
             f"Dataset parquet hash mismatch on disk: {actual_dataset_sha} != {token.dataset_sha256}"
         )
 
-    # 3. Comprehensive Verification of All Execution-Relevant Source and Cache Arrays
-    if cache.total_bars == 0 or len(source_table) == 0:
+    try:
+        manifest_data = json.loads(manifest_bytes.decode("utf-8"))
+    except Exception as e:
+        raise QuoteCacheProvenanceError(f"Failed to parse dataset manifest.json: {e}")
+
+    manifest_ds_id = str(manifest_data.get("dataset_id", resolved_source.name))
+    if manifest_ds_id != token.dataset_id:
         raise QuoteCacheProvenanceError(
-            "CRITICAL: Cannot authorize empty quote cache or source dataset table (0 bars)."
+            f"Manifest dataset_id '{manifest_ds_id}' does not match token dataset_id '{token.dataset_id}'."
         )
 
-    if cache.total_bars != len(source_table):
-        raise QuoteCacheProvenanceError(
-            f"Cache total_bars ({cache.total_bars}) does not match verified dataset row count ({len(source_table)})."
-        )
+    if expected_symbol is not None:
+        manifest_symbol = manifest_data.get("symbol")
+        if manifest_symbol != expected_symbol:
+            raise QuoteCacheProvenanceError(
+                f"Manifest symbol '{manifest_symbol}' does not match expected '{expected_symbol}'."
+            )
 
-    # Required columns in source Arrow table
+    if expected_timeframe is not None:
+        manifest_timeframe = manifest_data.get("timeframe")
+        if manifest_timeframe != expected_timeframe:
+            raise QuoteCacheProvenanceError(
+                f"Manifest timeframe '{manifest_timeframe}' does not match expected '{expected_timeframe}'."
+            )
+
+    # In-memory Parquet table reconstruction from verified bytes
+    try:
+        verified_table = pq.read_table(pa.BufferReader(parquet_bytes))
+    except Exception as e:
+        raise QuoteCacheProvenanceError(f"Failed to parse parquet table from verified bytes: {e}")
+
+    # Required columns in verified source Arrow table
     required_source_cols = (
         "interval_start",
         "open", "high", "low", "close",
         "bid_open", "bid_high", "bid_low", "bid_close",
         "ask_open", "ask_high", "ask_low", "ask_close",
     )
+
+    # If caller supplied a source_table, verify it against required cols and assert strict equality
+    if source_table is not None:
+        for col in required_source_cols:
+            if col not in source_table.column_names:
+                raise QuoteCacheProvenanceError(
+                    f"CRITICAL: Missing required execution column '{col}' from verified source dataset table. "
+                    "Quote caches require genuine directional Bid/Ask and Mid quote series."
+                )
+        if not source_table.equals(verified_table, check_metadata=False):
+            raise QuoteCacheProvenanceError(
+                "SECURITY VIOLATION: Caller-supplied source_table does not match the cryptographically "
+                "verified dataset table. Fabricated in-memory tables cannot be authorized with a valid token."
+            )
+
     for col in required_source_cols:
-        if col not in source_table.column_names:
+        if col not in verified_table.column_names:
             raise QuoteCacheProvenanceError(
                 f"CRITICAL: Missing required execution column '{col}' from verified source dataset table. "
                 "Quote caches require genuine directional Bid/Ask and Mid quote series."
+            )
+
+    # 3. Comprehensive Verification of All Execution-Relevant Source and Cache Arrays
+    if cache.total_bars == 0 or len(verified_table) == 0:
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Cannot authorize empty quote cache or source dataset table (0 bars)."
+        )
+
+    if cache.total_bars != len(verified_table):
+        raise QuoteCacheProvenanceError(
+            f"Cache total_bars ({cache.total_bars}) does not match verified dataset row count ({len(verified_table)})."
+        )
+
+    # Verify provenance in table columns if present
+    if "provenance" in verified_table.column_names:
+        table_provs = verified_table["provenance"].to_pylist()
+        if any(p != token.provenance for p in table_provs):
+            raise QuoteCacheProvenanceError(
+                f"Verified table provenance values do not match token provenance '{token.provenance}'."
+            )
+
+    if expected_symbol is not None and "symbol" in verified_table.column_names:
+        table_syms = verified_table["symbol"].to_pylist()
+        if any(s != expected_symbol for s in table_syms):
+            raise QuoteCacheProvenanceError(
+                f"Verified table symbol does not match expected '{expected_symbol}'."
+            )
+
+    if expected_timeframe is not None and "timeframe" in verified_table.column_names:
+        table_tfs = verified_table["timeframe"].to_pylist()
+        if any(tf != expected_timeframe for tf in table_tfs):
+            raise QuoteCacheProvenanceError(
+                f"Verified table timeframe does not match expected '{expected_timeframe}'."
             )
 
     # Required non-None arrays in cache
@@ -417,7 +492,7 @@ def _authorize_and_seal_quote_cache(
             )
 
     # 3.1 Verify Timestamps
-    table_ts = source_table["interval_start"].to_pandas().dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
+    table_ts = verified_table["interval_start"].to_pandas().dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
     if not np.array_equal(cache.m1_ts_us, table_ts):
         raise QuoteCacheProvenanceError("Cache timestamps do not match verified dataset interval_start.")
     if len(cache.m1_ts_us) > 1 and not np.all(cache.m1_ts_us[1:] > cache.m1_ts_us[:-1]):
@@ -436,35 +511,34 @@ def _authorize_and_seal_quote_cache(
             )
 
     # Mid OHLC
-    table_open = source_table["open"].to_numpy(zero_copy_only=False)
-    table_high = source_table["high"].to_numpy(zero_copy_only=False)
-    table_low = source_table["low"].to_numpy(zero_copy_only=False)
-    table_close = source_table["close"].to_numpy(zero_copy_only=False)
+    table_open = verified_table["open"].to_numpy(zero_copy_only=False)
+    table_high = verified_table["high"].to_numpy(zero_copy_only=False)
+    table_low = verified_table["low"].to_numpy(zero_copy_only=False)
+    table_close = verified_table["close"].to_numpy(zero_copy_only=False)
     _verify_match(cache.m1_open, "open", table_open, "open prices")
     _verify_match(cache.m1_high, "high", table_high, "high prices")
     _verify_match(cache.m1_low, "low", table_low, "low prices")
     _verify_match(cache.m1_close, "close", table_close, "close prices")
 
     # Bid OHLC
-    table_bid_open = source_table["bid_open"].to_numpy(zero_copy_only=False)
-    table_bid_high = source_table["bid_high"].to_numpy(zero_copy_only=False)
-    table_bid_low = source_table["bid_low"].to_numpy(zero_copy_only=False)
-    table_bid_close = source_table["bid_close"].to_numpy(zero_copy_only=False)
+    table_bid_open = verified_table["bid_open"].to_numpy(zero_copy_only=False)
+    table_bid_high = verified_table["bid_high"].to_numpy(zero_copy_only=False)
+    table_bid_low = verified_table["bid_low"].to_numpy(zero_copy_only=False)
+    table_bid_close = verified_table["bid_close"].to_numpy(zero_copy_only=False)
     _verify_match(cache._m1_open_bid, "bid_open", table_bid_open, "bid_open prices")
     _verify_match(cache._m1_high_bid, "bid_high", table_bid_high, "bid_high prices")
     _verify_match(cache._m1_low_bid, "bid_low", table_bid_low, "bid_low prices")
     _verify_match(cache._m1_close_bid, "bid_close", table_bid_close, "bid_close prices")
 
     # Ask OHLC
-    table_ask_open = source_table["ask_open"].to_numpy(zero_copy_only=False)
-    table_ask_high = source_table["ask_high"].to_numpy(zero_copy_only=False)
-    table_ask_low = source_table["ask_low"].to_numpy(zero_copy_only=False)
-    table_ask_close = source_table["ask_close"].to_numpy(zero_copy_only=False)
+    table_ask_open = verified_table["ask_open"].to_numpy(zero_copy_only=False)
+    table_ask_high = verified_table["ask_high"].to_numpy(zero_copy_only=False)
+    table_ask_low = verified_table["ask_low"].to_numpy(zero_copy_only=False)
+    table_ask_close = verified_table["ask_close"].to_numpy(zero_copy_only=False)
     _verify_match(cache._m1_open_ask, "ask_open", table_ask_open, "ask_open prices")
     _verify_match(cache._m1_high_ask, "ask_high", table_ask_high, "ask_high prices")
     _verify_match(cache._m1_low_ask, "ask_low", table_ask_low, "ask_low prices")
     _verify_match(cache._m1_close_ask, "ask_close", table_ask_close, "ask_close prices")
-
     # Auxiliary & Derived Arrays
     _verify_match(cache.m1_bid, "bid_close", table_bid_close, "m1_bid (bar close bid)")
     _verify_match(cache.m1_ask, "ask_close", table_ask_close, "m1_ask (bar close ask)")
