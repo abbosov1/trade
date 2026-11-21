@@ -12,6 +12,11 @@ from backend.app.quant.experiments.schemas import (
     ExperimentRecord,
 )
 from backend.app.quant.experiments.provenance import (
+    DEFAULT_APPROVED_M5_ROOT_NAME,
+    DatasetSecurityError,
+    get_approved_research_data_root,
+    validate_and_resolve_dataset_path,
+    load_verified_dataset_bytes,
     get_software_provenance,
     compute_canonical_config_hash,
     sanitize_json_payload,
@@ -39,4 +44,9 @@ __all__ = [
     "get_software_provenance",
     "compute_canonical_config_hash",
     "sanitize_json_payload",
+    "DEFAULT_APPROVED_M5_ROOT_NAME",
+    "DatasetSecurityError",
+    "get_approved_research_data_root",
+    "validate_and_resolve_dataset_path",
+    "load_verified_dataset_bytes",
 ]

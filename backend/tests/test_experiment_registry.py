@@ -5,8 +5,10 @@ XAUUSD Experiment Registry, Reproducibility Foundation, and Immutability Verific
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sqlite3
 import pytest
@@ -482,8 +484,12 @@ def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_regi
         m1_parquet_path=str(ds_dir),
     )
 
-    market_path = tmp_path / "market.parquet"
+    market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: dataset_root.resolve(),
+    )
 
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated user interrupt (SIGINT / Ctrl+C)")
@@ -537,8 +543,12 @@ def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, m
         m1_parquet_path=str(ds_dir),
     )
 
-    market_path = tmp_path / "market.parquet"
+    market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: dataset_root.resolve(),
+    )
 
     def mock_read_parquet_exit(*args, **kwargs):
         raise SystemExit(1)
@@ -585,8 +595,12 @@ def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path,
         m1_parquet_path=str(ds_dir),
     )
 
-    market_path = tmp_path / "market.parquet"
+    market_path = dataset_root / "market.parquet"
     market_path.write_bytes(b"dummy_raw_parquet_bytes")
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: dataset_root.resolve(),
+    )
 
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated Ctrl+C")
@@ -713,6 +727,10 @@ def test_explicit_allow_unregistered_test_flag_permits_testing(tmp_path, monkeyp
         "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
         (dataset_root.resolve(),),
     )
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: dataset_root.resolve(),
+    )
     adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
     cache = adapter.to_m1_quote_cache(ds_dir)
     backtester = InstitutionalBacktester(m1_cache=cache, allow_unregistered_test_execution=True)
@@ -729,7 +747,7 @@ def test_explicit_allow_unregistered_test_flag_permits_testing(tmp_path, monkeyp
     with pytest.raises(FileNotFoundError):
         backtester.run_walk_forward_backtest(
             predictions_dir=tmp_path / "nonexistent_preds",
-            dataset_path=tmp_path / "nonexistent_market.parquet",
+            dataset_path=dataset_root / "nonexistent_market.parquet",
             config=cfg,
             m1_cache=cache,
             registry=None,
@@ -1183,13 +1201,19 @@ def test_d07_model_trainer_governance_lifecycle(temp_registry):
 # -----------------------------------------------------------------------------
 # 41. M5 Single-Source Byte Snapshot Eliminates TOCTOU Discrepancy
 # -----------------------------------------------------------------------------
-def test_m5_single_source_byte_snapshot_eliminates_toctou(tmp_path):
+def test_m5_single_source_byte_snapshot_eliminates_toctou(tmp_path, monkeypatch):
     """
     Test 41: Proves load_verified_dataset_bytes reads file bytes once into an immutable
     snapshot, and subsequent disk modification does not alter in-memory data or hash.
     """
     from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
-    p = tmp_path / "research_m5.parquet"
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: sim_root.resolve(),
+    )
+    p = sim_root / "research_m5.parquet"
     df_orig = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=10, freq="5min", tz="UTC"), "feat": range(10)})
     df_orig.to_parquet(p, index=False)
 
@@ -1234,5 +1258,307 @@ def test_inputs_bound_lifecycle_event(temp_registry):
     assert events[1].event_type == ExperimentEventType.INPUTS_BOUND.value
     assert events[2].event_type == ExperimentEventType.EXPERIMENT_COMPLETED.value
     assert events[1].payload["data_provenance"]["m5_decision_features"]["content_sha256"] == "abc123sha"
+
+
+# -----------------------------------------------------------------------------
+# 43. Path Policy Accepts Parquet in Simulated Approved Root (Case 1)
+# -----------------------------------------------------------------------------
+def test_path_policy_accepts_parquet_in_simulated_root(tmp_path):
+    """Case 1: A synthetic Parquet file within a temporary simulated approved root is accepted by the path-policy helper."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    file_path = sim_root / "test_dataset.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "feat": [1, 2, 3, 4, 5]})
+    df.to_parquet(file_path, index=False)
+
+    resolved_path, resolved_str = validate_and_resolve_dataset_path(file_path, approved_root=sim_root)
+    assert resolved_path == file_path.resolve()
+    assert resolved_str == str(file_path.resolve())
+
+
+# -----------------------------------------------------------------------------
+# 44. Path Policy Rejects Absolute Path Outside Approved Root (Case 2)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_absolute_path_outside_root(tmp_path):
+    """Case 2: An absolute path outside the root is rejected."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    outside_file = tmp_path / "outside.parquet"
+    outside_file.write_bytes(b"dummy")
+
+    with pytest.raises(DatasetSecurityError, match="outside approved research data root"):
+        validate_and_resolve_dataset_path(outside_file.resolve(), approved_root=sim_root)
+
+
+# -----------------------------------------------------------------------------
+# 45. Path Policy Rejects Path Under /tmp by Production Policy (Case 3)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_tmp_path_under_production_policy():
+    """Case 3: A path under /tmp is rejected by the production policy."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    # Under production policy (approved_root=None), /tmp/... is outside data/research_datasets/
+    with pytest.raises(DatasetSecurityError, match="outside approved research data root"):
+        validate_and_resolve_dataset_path("/tmp/arbitrary_exploratory_file.parquet")
+
+
+# -----------------------------------------------------------------------------
+# 46. Path Policy Rejects Relative Traversal Escapes (Case 4)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_relative_traversal_escape(tmp_path):
+    """Case 4: Relative path traversal using '../' is rejected."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    traversal_path = "data/research_datasets/../../outside.parquet"
+
+    with pytest.raises(DatasetSecurityError, match="(escapes|outside) approved research data root"):
+        validate_and_resolve_dataset_path(traversal_path, approved_root=sim_root)
+
+
+# -----------------------------------------------------------------------------
+# 47. Path Policy Rejects Symbolic Link Escapes (Case 5)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_symlink_escape(tmp_path):
+    """Case 5: A symbolic link escaping the approved root is rejected."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    secret_file = tmp_path / "secret.parquet"
+    secret_file.write_bytes(b"sensitive_data")
+
+    escape_symlink = sim_root / "escape_link.parquet"
+    escape_symlink.symlink_to(secret_file)
+
+    with pytest.raises(DatasetSecurityError, match="outside approved research data root"):
+        validate_and_resolve_dataset_path(escape_symlink, approved_root=sim_root)
+
+
+# -----------------------------------------------------------------------------
+# 48. Path Policy Permits Internal Symlink to Real Approved File (Case 6)
+# -----------------------------------------------------------------------------
+def test_path_policy_handles_permitted_symlink_to_real_file(tmp_path):
+    """Case 6: A symbolic link resolving to a permitted file is handled per documented policy."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path
+    sim_root = tmp_path / "research_datasets"
+    sub_dir = sim_root / "sub"
+    sub_dir.mkdir(parents=True, exist_ok=True)
+    real_file = sub_dir / "target.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=3, freq="5min", tz="UTC"), "feat": [10, 20, 30]})
+    df.to_parquet(real_file, index=False)
+
+    alias_symlink = sim_root / "alias.parquet"
+    alias_symlink.symlink_to(real_file)
+
+    resolved_path, resolved_str = validate_and_resolve_dataset_path(alias_symlink, approved_root=sim_root)
+    # Documented policy: binds canonical identity to real target file inside approved root
+    assert resolved_path == real_file.resolve()
+    assert resolved_str == str(real_file.resolve())
+
+
+# -----------------------------------------------------------------------------
+# 49. Path Policy Rejects Directory or Non-Regular File (Case 7)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_directory_or_non_regular_file(tmp_path):
+    """Case 7: A directory or non-regular file is rejected."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    sim_root = tmp_path / "research_datasets"
+    sim_dir = sim_root / "nested_directory"
+    sim_dir.mkdir(parents=True, exist_ok=True)
+
+    with pytest.raises(DatasetSecurityError, match="not a regular file"):
+        validate_and_resolve_dataset_path(sim_dir, approved_root=sim_root)
+
+
+# -----------------------------------------------------------------------------
+# 50. Path Policy Fails Closed on Missing Root and Missing File (Case 8)
+# -----------------------------------------------------------------------------
+def test_path_policy_fails_closed_on_missing_root_and_missing_file(tmp_path):
+    """Case 8: A missing root and missing file fail closed."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path
+    # 8a. Missing approved root
+    missing_root = tmp_path / "nonexistent_root"
+    with pytest.raises(FileNotFoundError, match="Approved research data root directory does not exist"):
+        validate_and_resolve_dataset_path(missing_root / "test.parquet", approved_root=missing_root)
+
+    # 8b. Missing file in existing root
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(FileNotFoundError, match="Dataset file not found at canonical path"):
+        validate_and_resolve_dataset_path(sim_root / "nonexistent_file.parquet", approved_root=sim_root)
+
+
+# -----------------------------------------------------------------------------
+# 51. Process Working Directory Changes Do Not Alter Policy (Case 9)
+# -----------------------------------------------------------------------------
+def test_path_policy_immune_to_working_directory_changes():
+    """Case 9: Changing process working directory does not change the repository-relative policy."""
+    import tempfile
+    from backend.app.quant.experiments.provenance import get_approved_research_data_root, find_repo_root
+
+    orig_cwd = os.getcwd()
+    tmp_dir = tempfile.gettempdir()
+    try:
+        os.chdir(tmp_dir)
+        root = get_approved_research_data_root()
+        repo = find_repo_root()
+        assert root == (repo / "data" / "research_datasets").resolve()
+        assert not str(root).startswith(tmp_dir)
+    finally:
+        os.chdir(orig_cwd)
+
+
+# -----------------------------------------------------------------------------
+# 52. Known Prohibited Paths Rejected Before Read or Hash (Case 10)
+# -----------------------------------------------------------------------------
+def test_path_policy_rejects_known_prohibited_paths_before_io():
+    """Case 10: Known prohibited paths remain rejected before any read or hash."""
+    from backend.app.quant.experiments.provenance import validate_and_resolve_dataset_path, DatasetSecurityError
+    prohibited_candidates = [
+        "data/holdout/future_test.parquet",
+        "data/parquet/xauusd/xauusd_m1.parquet",
+        "development_dataset.parquet",
+        "raw_2026/ticks.parquet",
+    ]
+    for path in prohibited_candidates:
+        with pytest.raises(DatasetSecurityError, match="SECURITY VIOLATION"):
+            validate_and_resolve_dataset_path(path)
+
+
+# -----------------------------------------------------------------------------
+# 53. Exact Bytes Read Are Bytes Hashed and Parsed (Case 11)
+# -----------------------------------------------------------------------------
+def test_exact_bytes_read_are_bytes_hashed_and_parsed(tmp_path, monkeypatch):
+    """Case 11: The exact bytes read are the bytes hashed and parsed."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: sim_root.resolve(),
+    )
+    p = sim_root / "verified_features.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=15, freq="5min", tz="UTC"), "feature_x": range(15)})
+    df.to_parquet(p, index=False)
+
+    snapshot = load_verified_dataset_bytes(p)
+    raw_disk_bytes = p.read_bytes()
+    expected_sha256 = hashlib.sha256(raw_disk_bytes).hexdigest()
+
+    assert snapshot.raw_bytes_sha256 == expected_sha256
+    assert snapshot.byte_count == len(raw_disk_bytes)
+    assert len(snapshot.df) == 15
+    assert list(snapshot.df["feature_x"]) == list(range(15))
+
+
+# -----------------------------------------------------------------------------
+# 54. Replacing Pathname After Snapshot Does Not Alter Data (Case 12)
+# -----------------------------------------------------------------------------
+def test_replacing_pathname_after_snapshot_does_not_alter_data(tmp_path, monkeypatch):
+    """Case 12: Replacing the original pathname after snapshot creation does not alter in-memory DataFrame or digest."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: sim_root.resolve(),
+    )
+    p = sim_root / "source.parquet"
+    df_initial = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=8, freq="5min", tz="UTC"), "val": range(8)})
+    df_initial.to_parquet(p, index=False)
+
+    snapshot = load_verified_dataset_bytes(p)
+    recorded_sha = snapshot.raw_bytes_sha256
+    assert len(snapshot.df) == 8
+
+    # Overwrite file on disk or remove it entirely
+    p.unlink()
+    df_replacement = pd.DataFrame({"time": pd.date_range("2025-01-01", periods=20, freq="5min", tz="UTC"), "val": range(20)})
+    df_replacement.to_parquet(p, index=False)
+
+    # In-memory snapshot remains 100% immutable
+    assert snapshot.raw_bytes_sha256 == recorded_sha
+    assert len(snapshot.df) == 8
+
+
+# -----------------------------------------------------------------------------
+# 55. Missing M5 Token Retains Confirmatory Ineligibility (Case 13)
+# -----------------------------------------------------------------------------
+def test_missing_m5_token_retains_confirmatory_ineligibility(tmp_path, monkeypatch):
+    """Case 13: Missing M5 token continues to yield confirmatory ineligibility."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: sim_root.resolve(),
+    )
+    p = sim_root / "exploratory_run.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=6, freq="5min", tz="UTC"), "f": range(6)})
+    df.to_parquet(p, index=False)
+
+    snapshot = load_verified_dataset_bytes(p, m5_token=None)
+    assert snapshot.confirmatory_evaluation_eligible is False
+    assert snapshot.provenance_record["source_authenticity"] == "LOCAL_UNVERIFIED_SOURCE"
+    assert snapshot.provenance_record["integrity_binding"] == "UNVERIFIED_MANIFEST_MISSING_TOKEN"
+    assert snapshot.provenance_record["policy_eligibility"] is False
+    assert any("lacks HMAC verification token" in r for r in snapshot.ineligibility_reasons)
+
+
+# -----------------------------------------------------------------------------
+# 56. No Arbitrary Public Allowlist Override Exists (Case 14)
+# -----------------------------------------------------------------------------
+def test_no_arbitrary_public_allowlist_override_exists():
+    """Case 14: No arbitrary public allowlist override exists."""
+    import inspect
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+
+    sig = inspect.signature(load_verified_dataset_bytes)
+    param_names = list(sig.parameters.keys())
+    # Signature must only contain dataset_path and m5_token
+    assert param_names == ["dataset_path", "m5_token"], f"Unexpected parameters in public API: {param_names}"
+    for disallowed in ["approved_root", "allowlist", "permitted_roots", "base_dir", "root_dir"]:
+        assert disallowed not in param_names, f"Public override parameter '{disallowed}' must not exist"
+
+
+# -----------------------------------------------------------------------------
+# 57. Concurrent Modification Detected During Reading Raises Security Error
+# -----------------------------------------------------------------------------
+def test_concurrent_modification_detected_during_read(tmp_path, monkeypatch):
+    """Proves that metadata discrepancy before/after reading detects concurrent file modification."""
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes, DatasetSecurityError
+    sim_root = tmp_path / "research_datasets"
+    sim_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        "backend.app.quant.experiments.provenance.get_approved_research_data_root",
+        lambda: sim_root.resolve(),
+    )
+    p = sim_root / "race_test.parquet"
+    df = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=5, freq="5min", tz="UTC"), "f": range(5)})
+    df.to_parquet(p, index=False)
+
+    orig_fstat = os.fstat
+    call_count = [0]
+
+    def mock_fstat(fd):
+        st = orig_fstat(fd)
+        call_count[0] += 1
+        # On second fstat (after read inside with-block), simulate modified size
+        if call_count[0] >= 2:
+            class MockStat:
+                st_mode = st.st_mode
+                st_size = st.st_size + 999
+                st_mtime_ns = st.st_mtime_ns + 1000
+                st_ino = st.st_ino
+                st_dev = st.st_dev
+            return MockStat()
+        return st
+
+    monkeypatch.setattr(os, "fstat", mock_fstat)
+
+    with pytest.raises(DatasetSecurityError, match="Concurrent modification detected"):
+        load_verified_dataset_bytes(p)
+
 
 
