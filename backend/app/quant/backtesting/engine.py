@@ -48,6 +48,13 @@ from backend.app.quant.models.cost_model import (
     COST_SCENARIOS,
     ExecutionCostModel,
 )
+from backend.app.quant.timing import (
+    TimingContractError,
+    TimezoneValidationError,
+    UnalignedQuoteError,
+    is_friday_ny_pre_close,
+    resolve_first_eligible_m1_entry,
+)
 from backend.app.quant.ml.schemas import (
     CALIBRATED_PROBABILITY_COLUMNS,
     PROBABILITY_COLUMNS,
@@ -727,7 +734,7 @@ class BacktestConfig:
     tp_multiplier: float = 2.2                      # 2.2 * ATR_14
     sl_multiplier: float = 1.2                      # 1.2 * ATR_14
     vertical_horizon_minutes: int = 80              # 80 M1 bars = 16 M5 bars
-    latency_ms: int = 100                           # Execution delay after M5 close
+    latency_ms: int = 100                           # Causal decision processing latency in ms (t_avail = t_decision + latency_ms; fills at first eligible M1 bar at or after t_avail)
 
     def __post_init__(self):
         if self.simulation_mode == "synthetic_fallback":
@@ -1101,12 +1108,13 @@ class InstitutionalBacktester:
                 "CRITICAL: Verified quote cache is missing genuine independent Bid/Ask quote series. "
                 "Fallback to unverified execution proxies is strictly prohibited."
             )
-        t_entry = decision_ts + pd.Timedelta(minutes=1)
-        t_entry_us = np.datetime64(t_entry.tz_convert("UTC").tz_localize(None), "us")
-
-        idx = np.searchsorted(m1_cache.m1_ts_us, t_entry_us)
-        if idx >= m1_cache.total_bars or m1_cache.m1_ts_us[idx] != t_entry_us:
-            # Entry quote not available at exactly t_decision + 1m (e.g. weekend/holiday gap)
+        idx, t_avail, t_entry = resolve_first_eligible_m1_entry(
+            decision_ts=decision_ts,
+            m1_timestamps=m1_cache.m1_ts_us,
+            latency_ms=config.latency_ms,
+        )
+        if idx is None:
+            # Entry quote not available at first eligible boundary after signal availability (e.g. weekend/holiday gap)
             return None
 
         # Executable entry quote using independent Bid/Ask series
@@ -1141,8 +1149,7 @@ class InstitutionalBacktester:
                     break
 
             # Friday pre-close liquidation (16:55 NY time before 17:00 NY maintenance/weekend closure)
-            bar_ts = pd.Timestamp(m1_cache.m1_ts_us[c_idx], tz="UTC").tz_convert("America/New_York")
-            if bar_ts.weekday() == 4 and bar_ts.hour == 16 and bar_ts.minute >= 55:
+            if is_friday_ny_pre_close(m1_cache.m1_ts_us[c_idx]):
                 # Pre-defined session-close exit triggered at bar close before known weekend closure
                 exit_p = float(m1_cache.m1_close_bid[c_idx]) if side == "BUY" else float(m1_cache.m1_close_ask[c_idx])
                 exit_reason = "SESSION_GAP_EXPIRY"

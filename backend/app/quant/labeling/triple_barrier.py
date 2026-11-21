@@ -2,17 +2,19 @@
 Institutional Triple-Barrier Labeling Engine for XAU/USD Gold.
 
 Implements rigorous, mutually exclusive three-class labeling with:
-1. Strict execution timing: t_entry > t_decision (causal, anti-lookahead).
-2. True executable Bid/Ask pricing (Long enters at Ask, exits at Bid; Short enters at Bid, exits at Ask).
-3. Realistic execution cost friction (no double-counting of spread).
-4. Conservative intrabar collision resolution (stop-loss hit first).
-5. Full auditable record of both long and short paths for every eligible bar.
+1. Strict execution timing: t_entry >= t_avail > t_decision (causal, anti-lookahead, synchronized with backtester).
+2. True executable Bid/Ask pricing (Long enters at Open Ask, exits at Bid; Short enters at Open Bid, exits at Ask).
+3. Causal intrabar evaluation: movements evaluated after the bar open, eliminating retroactive lookahead.
+4. Genuine directional Bid/Ask OHLC (fails closed if directional quotes missing).
+5. Synchronized session-gap liquidation (>900s) and Friday 16:55 NY close liquidation.
+6. Conservative intrabar collision resolution (stop-loss hit first).
+7. Full auditable record of both long and short paths for every eligible bar.
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 import logging
 import numpy as np
 import pandas as pd
@@ -20,6 +22,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from backend.app.quant.models.cost_model import ExecutionCostModel, COST_SCENARIOS
+from backend.app.quant.timing import (
+    TimingContractError,
+    TimezoneValidationError,
+    UnalignedQuoteError,
+    is_friday_ny_pre_close,
+    resolve_first_eligible_m1_entry,
+    validate_decision_timestamp,
+)
 
 logger = logging.getLogger("quant.triple_barrier")
 
@@ -31,7 +41,7 @@ class TripleBarrierConfig:
     sl_multiplier: float = 1.2                # 1.2 * ATR_14
     vertical_horizon_bars: int = 16           # 16 M5 bars = 80 minutes
     vertical_horizon_minutes: int = 80        # 80 M1 bars
-    latency_ms: int = 100                     # Decision processing delay
+    latency_ms: int = 100                     # Causal decision processing latency in ms (t_avail = t_decision + latency_ms; fills at first eligible M1 bar at or after t_avail)
     cost_scenario: str = "conservative_spot_gold"
     net_profit_threshold_usd: float = 0.0     # Minimum net USD/oz profit hurdle
     dataset_version: str = "1.0.0"
@@ -42,6 +52,7 @@ class TripleBarrierConfig:
 class TripleBarrierLabeler:
     """
     Executes triple-barrier path simulation and mutually exclusive 3-class labeling.
+    Synchronized with InstitutionalBacktester causal execution contract.
     """
 
     def __init__(self, config: Optional[TripleBarrierConfig] = None):
@@ -61,16 +72,74 @@ class TripleBarrierLabeler:
         """
         logger.info(f"Starting Triple-Barrier Labeling on {len(df_features_m5)} M5 observations...")
 
-        # Build fast lookup structures for M1 dataset
-        m1_ts_list = df_m1["timestamp"].tolist()
-        m1_ts_to_idx = {ts: idx for idx, ts in enumerate(m1_ts_list)}
+        # 1. Validate and extract genuine directional Bid/Ask OHLC series
+        if "bid_open" in df_m1.columns:
+            m1_open_bid = df_m1["bid_open"].to_numpy(dtype=np.float64)
+            m1_high_bid = df_m1["bid_high"].to_numpy(dtype=np.float64)
+            m1_low_bid = df_m1["bid_low"].to_numpy(dtype=np.float64)
+            m1_close_bid = df_m1["bid_close"].to_numpy(dtype=np.float64)
+            m1_open_ask = df_m1["ask_open"].to_numpy(dtype=np.float64)
+            m1_high_ask = df_m1["ask_high"].to_numpy(dtype=np.float64)
+            m1_low_ask = df_m1["ask_low"].to_numpy(dtype=np.float64)
+            m1_close_ask = df_m1["ask_close"].to_numpy(dtype=np.float64)
+        elif "open_bid" in df_m1.columns:
+            m1_open_bid = df_m1["open_bid"].to_numpy(dtype=np.float64)
+            m1_high_bid = df_m1["high_bid"].to_numpy(dtype=np.float64)
+            m1_low_bid = df_m1["low_bid"].to_numpy(dtype=np.float64)
+            m1_close_bid = df_m1["close_bid"].to_numpy(dtype=np.float64)
+            m1_open_ask = df_m1["open_ask"].to_numpy(dtype=np.float64)
+            m1_high_ask = df_m1["high_ask"].to_numpy(dtype=np.float64)
+            m1_low_ask = df_m1["low_ask"].to_numpy(dtype=np.float64)
+            m1_close_ask = df_m1["close_ask"].to_numpy(dtype=np.float64)
+        else:
+            raise KeyError(
+                "CRITICAL: df_m1 is missing genuine directional Bid/Ask OHLC series. "
+                "Expected columns (bid_open/open_bid, bid_high/high_bid, etc.). "
+                "Reconstructing directional quotes from synthetic mid prices or spread is strictly prohibited."
+            )
 
-        m1_high = df_m1["high"].to_numpy(dtype=np.float64)
-        m1_low = df_m1["low"].to_numpy(dtype=np.float64)
-        m1_bid = df_m1["bid"].to_numpy(dtype=np.float64)
-        m1_ask = df_m1["ask"].to_numpy(dtype=np.float64)
-        m1_spread = df_m1["spread"].to_numpy(dtype=np.float64)
-        n_m1 = len(m1_high)
+        n_m1 = len(m1_open_bid)
+        if n_m1 == 0:
+            raise ValueError("df_m1 cannot be empty (0 rows).")
+
+        # Finite checks on directional quotes
+        for name, arr in [
+            ("open_bid", m1_open_bid), ("high_bid", m1_high_bid), ("low_bid", m1_low_bid), ("close_bid", m1_close_bid),
+            ("open_ask", m1_open_ask), ("high_ask", m1_high_ask), ("low_ask", m1_low_ask), ("close_ask", m1_close_ask),
+        ]:
+            if np.isnan(arr).any() or np.isinf(arr).any():
+                raise ValueError(f"CRITICAL: Array '{name}' contains non-finite values (NaN or Inf).")
+            if (arr <= 0.0).any():
+                raise ValueError(f"CRITICAL: Array '{name}' contains non-positive values.")
+
+        # 2. Extract and validate M1 quote timestamps
+        ts_col = "interval_start" if "interval_start" in df_m1.columns else "timestamp"
+        if ts_col not in df_m1.columns:
+            raise KeyError("df_m1 is missing timestamp column ('timestamp' or 'interval_start').")
+
+        m1_ts_raw = df_m1[ts_col]
+        if hasattr(m1_ts_raw, "dt"):
+            if m1_ts_raw.dt.tz is None:
+                raise TimezoneValidationError("df_m1 timestamps must be timezone-aware UTC.")
+            m1_ts_us = m1_ts_raw.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy(dtype="datetime64[us]")
+        else:
+            first_ts = m1_ts_raw.iloc[0] if hasattr(m1_ts_raw, "iloc") else m1_ts_raw[0]
+            if isinstance(first_ts, (pd.Timestamp, datetime)) and first_ts.tzinfo is None:
+                raise TimezoneValidationError("df_m1 timestamps must be timezone-aware UTC.")
+            dt_idx = pd.to_datetime(m1_ts_raw)
+            if dt_idx.tz is None:
+                raise TimezoneValidationError("df_m1 timestamps must be timezone-aware UTC.")
+            m1_ts_us = dt_idx.tz_convert("UTC").tz_localize(None).to_numpy(dtype="datetime64[us]")
+
+        # Validate strictly monotonic ordering and uniqueness
+        if n_m1 > 1:
+            diffs = m1_ts_us[1:] - m1_ts_us[:-1]
+            zero_val = np.timedelta64(0, "us")
+            if np.any(diffs <= zero_val):
+                if np.any(diffs == zero_val):
+                    raise UnalignedQuoteError("CRITICAL: Duplicate timestamps detected in df_m1.")
+                else:
+                    raise UnalignedQuoteError("CRITICAL: Out-of-order timestamps detected in df_m1.")
 
         # Output columns collection
         records: List[Dict[str, Any]] = []
@@ -80,21 +149,23 @@ class TripleBarrierLabeler:
         warmup_flags = df_features_m5["is_warmup"].to_numpy(dtype=np.int32) if "is_warmup" in df_features_m5.columns else np.zeros(len(df_features_m5), dtype=np.int32)
 
         for i, t_decision in enumerate(m5_timestamps):
+            t_decision_utc = validate_decision_timestamp(t_decision)
             atr_val = atr_series[i]
             is_warm = (warmup_flags[i] == 1) or np.isnan(atr_val) or (atr_val <= 0.0)
 
-            # Execution timing sequence
-            t_avail = t_decision + pd.Timedelta(milliseconds=self.config.latency_ms)
-            t_entry = t_decision + pd.Timedelta(minutes=1)
-
-            entry_m1_idx = m1_ts_to_idx.get(t_entry)
+            # Causal deterministic entry resolution via shared timing contract
+            entry_m1_idx, t_avail, t_entry = resolve_first_eligible_m1_entry(
+                decision_ts=t_decision_utc,
+                m1_timestamps=m1_ts_us,
+                latency_ms=self.config.latency_ms,
+            )
 
             # Edge case: Warmup period or missing entry quote (e.g., weekend break)
             if is_warm or entry_m1_idx is None:
                 records.append({
-                    "decision_timestamp": t_decision,
-                    "feature_available_at": t_avail,
-                    "entry_timestamp": t_entry,
+                    "decision_timestamp": str(t_decision_utc),
+                    "feature_available_at": str(t_avail),
+                    "entry_timestamp": str(t_entry),
                     "entry_price": np.nan,
                     "exit_timestamp": None,
                     "exit_price": np.nan,
@@ -132,9 +203,9 @@ class TripleBarrierLabeler:
                 })
                 continue
 
-            # 1. Entry Prices
-            long_entry = m1_ask[entry_m1_idx]
-            short_entry = m1_bid[entry_m1_idx]
+            # 1. Entry Prices: Executable OPEN quotes
+            long_entry = float(m1_open_ask[entry_m1_idx])
+            short_entry = float(m1_open_bid[entry_m1_idx])
 
             # 2. Barrier Definitions
             tp_long = long_entry + (self.config.tp_multiplier * atr_val)
@@ -147,22 +218,43 @@ class TripleBarrierLabeler:
 
             # Evaluate LONG Path
             long_hit = "VERTICAL_EXPIRY"
-            long_exit_p = m1_bid[entry_m1_idx + max_steps - 1]
+            long_exit_p = float(m1_close_bid[entry_m1_idx + max_steps - 1])
             long_exit_idx = entry_m1_idx + max_steps - 1
             long_holding_mins = max_steps
             long_collision = False
 
             for k in range(max_steps):
                 cur_idx = entry_m1_idx + k
-                # If there is an intraday session gap > 15 mins, exit at prior bar
-                if k > 0 and (m1_ts_list[cur_idx] - m1_ts_list[cur_idx - 1]).total_seconds() > 900:
-                    long_exit_p = m1_bid[cur_idx - 1]
-                    long_exit_idx = cur_idx - 1
-                    long_holding_mins = k
+
+                # A. Intraday / weekend session gap (> 900s) -> liquidate at open quote after gap
+                if k > 0:
+                    gap_sec = (m1_ts_us[cur_idx] - m1_ts_us[cur_idx - 1]).astype("timedelta64[s]").astype(int)
+                    if gap_sec > 900:
+                        long_exit_p = float(m1_open_bid[cur_idx])
+                        long_exit_idx = cur_idx
+                        long_holding_mins = k + 1
+                        long_hit = "SESSION_GAP_EXPIRY"
+                        break
+
+                # B. Friday pre-close liquidation (16:55+ NY time)
+                if is_friday_ny_pre_close(m1_ts_us[cur_idx]):
+                    long_exit_p = float(m1_close_bid[cur_idx])
+                    long_exit_idx = cur_idx
+                    long_holding_mins = k + 1
+                    long_hit = "SESSION_GAP_EXPIRY"
                     break
 
-                h_bid = m1_high[cur_idx] - (m1_spread[cur_idx] / 2.0)
-                l_bid = m1_low[cur_idx] - (m1_spread[cur_idx] / 2.0)
+                # C. Adverse gap-through-stop on open
+                if m1_open_bid[cur_idx] <= sl_long:
+                    long_exit_p = float(m1_open_bid[cur_idx])
+                    long_exit_idx = cur_idx
+                    long_holding_mins = k + 1
+                    long_hit = "LOWER_STOP_LOSS"
+                    break
+
+                # D. Intrabar Bid Extremes
+                h_bid = float(m1_high_bid[cur_idx])
+                l_bid = float(m1_low_bid[cur_idx])
 
                 hit_tp = (h_bid >= tp_long)
                 hit_sl = (l_bid <= sl_long)
@@ -190,28 +282,49 @@ class TripleBarrierLabeler:
 
             # Evaluate SHORT Path
             short_hit = "VERTICAL_EXPIRY"
-            short_exit_p = m1_ask[entry_m1_idx + max_steps - 1]
+            short_exit_p = float(m1_close_ask[entry_m1_idx + max_steps - 1])
             short_exit_idx = entry_m1_idx + max_steps - 1
             short_holding_mins = max_steps
             short_collision = False
 
             for k in range(max_steps):
                 cur_idx = entry_m1_idx + k
-                if k > 0 and (m1_ts_list[cur_idx] - m1_ts_list[cur_idx - 1]).total_seconds() > 900:
-                    short_exit_p = m1_ask[cur_idx - 1]
-                    short_exit_idx = cur_idx - 1
-                    short_holding_mins = k
+
+                # A. Intraday / weekend session gap (> 900s) -> liquidate at open quote after gap
+                if k > 0:
+                    gap_sec = (m1_ts_us[cur_idx] - m1_ts_us[cur_idx - 1]).astype("timedelta64[s]").astype(int)
+                    if gap_sec > 900:
+                        short_exit_p = float(m1_open_ask[cur_idx])
+                        short_exit_idx = cur_idx
+                        short_holding_mins = k + 1
+                        short_hit = "SESSION_GAP_EXPIRY"
+                        break
+
+                # B. Friday pre-close liquidation (16:55+ NY time)
+                if is_friday_ny_pre_close(m1_ts_us[cur_idx]):
+                    short_exit_p = float(m1_close_ask[cur_idx])
+                    short_exit_idx = cur_idx
+                    short_holding_mins = k + 1
+                    short_hit = "SESSION_GAP_EXPIRY"
                     break
 
-                h_ask = m1_high[cur_idx] + (m1_spread[cur_idx] / 2.0)
-                l_ask = m1_low[cur_idx] + (m1_spread[cur_idx] / 2.0)
+                # C. Adverse gap-through-stop on open
+                if m1_open_ask[cur_idx] >= sl_short:
+                    short_exit_p = float(m1_open_ask[cur_idx])
+                    short_exit_idx = cur_idx
+                    short_holding_mins = k + 1
+                    short_hit = "UPPER_STOP_LOSS"
+                    break
+
+                # D. Intrabar Ask Extremes
+                h_ask = float(m1_high_ask[cur_idx])
+                l_ask = float(m1_low_ask[cur_idx])
 
                 hit_tp = (l_ask <= tp_short)
                 hit_sl = (h_ask >= sl_short)
 
                 if hit_tp and hit_sl:
                     # Intrabar collision: Conservative Stop-Loss First
-                    # For SHORT, the adverse barrier (stop-loss) is physically UPPER (sl_short > short_entry)
                     short_hit = "UPPER_STOP_LOSS"
                     short_exit_p = sl_short
                     short_exit_idx = cur_idx
@@ -225,7 +338,6 @@ class TripleBarrierLabeler:
                     short_holding_mins = k + 1
                     break
                 elif hit_tp:
-                    # For SHORT, the favorable barrier (take-profit) is physically LOWER (tp_short < short_entry)
                     short_hit = "LOWER_TAKE_PROFIT"
                     short_exit_p = tp_short
                     short_exit_idx = cur_idx
@@ -265,7 +377,7 @@ class TripleBarrierLabeler:
                 primary_entry_p = long_entry
                 primary_exit_p = long_exit_p
                 primary_hit = long_hit
-                primary_exit_ts = m1_ts_list[long_exit_idx]
+                primary_exit_ts = str(pd.Timestamp(m1_ts_us[long_exit_idx], tz="UTC"))
                 primary_holding = long_holding_mins
             elif short_profitable and not long_profitable:
                 label = -1  # SELL
@@ -273,7 +385,7 @@ class TripleBarrierLabeler:
                 primary_entry_p = short_entry
                 primary_exit_p = short_exit_p
                 primary_hit = short_hit
-                primary_exit_ts = m1_ts_list[short_exit_idx]
+                primary_exit_ts = str(pd.Timestamp(m1_ts_us[short_exit_idx], tz="UTC"))
                 primary_holding = short_holding_mins
             else:
                 label = 0  # WAIT
@@ -286,14 +398,15 @@ class TripleBarrierLabeler:
                 primary_entry_p = long_entry
                 primary_exit_p = long_exit_p
                 primary_hit = "NO_EDGE"
-                primary_exit_ts = m1_ts_list[max(long_exit_idx, short_exit_idx)]
+                exit_idx = max(long_exit_idx, short_exit_idx)
+                primary_exit_ts = str(pd.Timestamp(m1_ts_us[exit_idx], tz="UTC"))
                 primary_holding = max(long_holding_mins, short_holding_mins)
 
             is_col = (long_collision or short_collision)
             records.append({
-                "decision_timestamp": t_decision,
-                "feature_available_at": t_avail,
-                "entry_timestamp": t_entry,
+                "decision_timestamp": str(t_decision_utc),
+                "feature_available_at": str(t_avail),
+                "entry_timestamp": str(t_entry),
                 "entry_price": round(primary_entry_p, 3),
                 "exit_timestamp": primary_exit_ts,
                 "exit_price": round(primary_exit_p, 3),
