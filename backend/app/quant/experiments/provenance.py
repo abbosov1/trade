@@ -4,6 +4,7 @@ Software Provenance, Configuration Hashing, and Safe JSON Sanitization.
 
 from dataclasses import dataclass, field
 from datetime import datetime, date
+import errno
 import hashlib
 import io
 import json
@@ -13,7 +14,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -192,9 +193,10 @@ def get_approved_research_data_root() -> Path:
     """
     Returns the fixed production approved research data root directory.
     Anchored to the Git repository root (find_repo_root()), immune to process current working directory.
+    Does NOT resolve symlinks on the approved root components to prevent root redefinition (D-09).
     """
-    repo_root = find_repo_root()
-    return (repo_root / DEFAULT_APPROVED_M5_ROOT_NAME).resolve()
+    repo_root = find_repo_root().resolve()
+    return repo_root / DEFAULT_APPROVED_M5_ROOT_NAME
 
 
 def validate_and_resolve_dataset_path(
@@ -231,7 +233,7 @@ def validate_and_resolve_dataset_path(
 
     # 2. Determine target approved root
     if approved_root is not None:
-        effective_root = Path(approved_root).resolve()
+        effective_root = Path(approved_root)
     else:
         effective_root = get_approved_research_data_root()
 
@@ -370,52 +372,132 @@ def load_verified_dataset_bytes(
     path_str = str(dataset_path)
 
     # 1. Enforce positive approved research data root policy
+    repo_root = find_repo_root().resolve()
     effective_root = get_approved_research_data_root()
     canonical_path, resolved_path_str = validate_and_resolve_dataset_path(
         dataset_path=dataset_path,
         approved_root=effective_root,
     )
 
-    # 2. Secure descriptor-by-descriptor traversal from approved root
-    rel_subpath = canonical_path.relative_to(effective_root)
-    parts = rel_subpath.parts
+    # D-11: Explicit descriptor ownership tracking for leak-free cleanup
+    open_fds: Set[int] = set()
+
+    def _safe_open(target: str, flags: int, dir_fd: Optional[int] = None) -> int:
+        if dir_fd is not None:
+            fd = os.open(target, flags, dir_fd=dir_fd)
+        else:
+            fd = os.open(target, flags)
+        open_fds.add(fd)
+        return fd
+
+    def _safe_close(fd: int) -> None:
+        if fd in open_fds:
+            open_fds.remove(fd)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     has_dir_fd = os.open in getattr(os, "supports_dir_fd", set()) and hasattr(os, "O_DIRECTORY")
     open_cloexec = getattr(os, "O_CLOEXEC", 0)
     open_nofollow = getattr(os, "O_NOFOLLOW", 0)
 
-    if has_dir_fd and parts:
-        curr_fd = os.open(str(effective_root), os.O_RDONLY | os.O_DIRECTORY | open_cloexec)
-        file_fd = -1
+    raw_bytes: bytes = b""
+
+    if has_dir_fd:
         try:
-            for part in parts[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
-                st = os.fstat(next_fd)
-                if not stat.S_ISDIR(st.st_mode):
-                    os.close(next_fd)
-                    raise DatasetSecurityError(f"Directory component '{part}' is not a regular directory.")
-                os.close(curr_fd)
+            # D-09 Step 1: Open repository root directory descriptor
+            try:
+                curr_fd = _safe_open(str(repo_root), os.O_RDONLY | os.O_DIRECTORY | open_cloexec)
+            except OSError as e:
+                raise DatasetSecurityError(f"Failed to open repository root directory '{repo_root}': {e}") from e
+
+            # D-09 Steps 2-6: Step-by-step traversal of approved root components ("data", "research_datasets")
+            try:
+                root_components = effective_root.relative_to(repo_root).parts
+            except ValueError:
+                raise DatasetSecurityError(
+                    f"SECURITY VIOLATION: Approved research root '{effective_root}' is outside repository root '{repo_root}'."
+                )
+
+            for comp in root_components:
+                try:
+                    next_fd = _safe_open(comp, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+                except OSError as e:
+                    if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
+                        raise DatasetSecurityError(
+                            f"SECURITY VIOLATION: Approved root component '{comp}' is a symbolic link or invalid directory."
+                        ) from e
+                    elif e.errno == errno.ENOENT:
+                        raise FileNotFoundError(f"Approved root component '{comp}' does not exist: {effective_root}") from e
+                    raise DatasetSecurityError(f"Failed to open approved root component '{comp}': {e}") from e
+
+                st_comp = os.fstat(next_fd)
+                if not stat.S_ISDIR(st_comp.st_mode):
+                    raise DatasetSecurityError(f"Approved root component '{comp}' is not a directory.")
+
+                _safe_close(curr_fd)
                 curr_fd = next_fd
 
-            file_fd = os.open(parts[-1], os.O_RDONLY | open_nofollow | open_cloexec, dir_fd=curr_fd)
-            os.close(curr_fd)
+            # Step 7: Continue traversal from verified approved root descriptor across subcomponents
+            rel_subpath = canonical_path.relative_to(effective_root)
+            parts = rel_subpath.parts
+
+            for part in parts[:-1]:
+                try:
+                    next_fd = _safe_open(part, os.O_RDONLY | os.O_DIRECTORY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+                except OSError as e:
+                    if e.errno in (errno.ELOOP, getattr(errno, "ENOTDIR", 20)):
+                        raise DatasetSecurityError(
+                            f"SECURITY VIOLATION: Intermediate component '{part}' is a symbolic link or invalid directory."
+                        ) from e
+                    elif e.errno == errno.ENOENT:
+                        raise FileNotFoundError(f"Directory component '{part}' does not exist.") from e
+                    raise DatasetSecurityError(f"Failed to open directory component '{part}': {e}") from e
+
+                st_part = os.fstat(next_fd)
+                if not stat.S_ISDIR(st_part.st_mode):
+                    raise DatasetSecurityError(f"Directory component '{part}' is not a regular directory.")
+
+                _safe_close(curr_fd)
+                curr_fd = next_fd
+
+            # Step 8: Open final file with O_NOFOLLOW
+            target_filename = parts[-1]
+            try:
+                file_fd = _safe_open(target_filename, os.O_RDONLY | open_nofollow | open_cloexec, dir_fd=curr_fd)
+            except OSError as e:
+                if e.errno == errno.ELOOP:
+                    raise DatasetSecurityError(
+                        f"SECURITY VIOLATION: Target file '{target_filename}' is a symbolic link when direct file expected."
+                    ) from e
+                elif e.errno == errno.ENOENT:
+                    raise FileNotFoundError(f"Dataset file '{target_filename}' does not exist.") from e
+                raise DatasetSecurityError(f"Failed to open dataset file '{target_filename}': {e}") from e
+
+            _safe_close(curr_fd)
             curr_fd = -1
 
             st_before = os.fstat(file_fd)
             if not stat.S_ISREG(st_before.st_mode):
-                os.close(file_fd)
-                file_fd = -1
                 raise DatasetSecurityError(f"Opened dataset file is not a regular file: {canonical_path}")
 
-            with os.fdopen(file_fd, "rb") as f:
-                file_fd = -1  # os.fdopen took ownership
-                raw_bytes = f.read()
-                st_after = os.fstat(f.fileno())
+            # Transfer file descriptor ownership to os.fdopen
+            f_stream = os.fdopen(file_fd, "rb")
+            open_fds.remove(file_fd)
 
-            # Compare file metadata before and after reading to detect concurrent modification
+            with f_stream:
+                raw_bytes = f_stream.read()
+                st_after = os.fstat(f_stream.fileno())
+
+            # D-10: Compare file metadata before and after reading, including st_ctime_ns
+            ctime_before = getattr(st_before, "st_ctime_ns", None)
+            ctime_after = getattr(st_after, "st_ctime_ns", None)
+
             if (
                 st_before.st_size != st_after.st_size
                 or st_before.st_mtime_ns != st_after.st_mtime_ns
+                or ctime_before != ctime_after
                 or st_before.st_ino != st_after.st_ino
                 or st_before.st_dev != st_after.st_dev
                 or len(raw_bytes) != st_before.st_size
@@ -423,20 +505,15 @@ def load_verified_dataset_bytes(
                 raise DatasetSecurityError(
                     f"Concurrent modification detected during reading of dataset: {canonical_path}"
                 )
-        except OSError as e:
-            if curr_fd >= 0:
+
+        finally:
+            # D-11: Reliable cleanup closing all unowned open descriptors on EVERY exit path
+            for fd in list(open_fds):
                 try:
-                    os.close(curr_fd)
+                    os.close(fd)
                 except OSError:
                     pass
-            if file_fd >= 0:
-                try:
-                    os.close(file_fd)
-                except OSError:
-                    pass
-            raise DatasetSecurityError(
-                f"Secure filesystem traversal failed for '{dataset_path}' -> '{canonical_path}': {e}"
-            ) from e
+            open_fds.clear()
     else:
         # Fallback for platforms without dir_fd support
         with open(canonical_path, "rb") as f:
@@ -445,9 +522,12 @@ def load_verified_dataset_bytes(
                 raise DatasetSecurityError(f"Dataset path is not a regular file: {canonical_path}")
             raw_bytes = f.read()
             st_after = os.fstat(f.fileno())
+            ctime_before = getattr(st_before, "st_ctime_ns", None)
+            ctime_after = getattr(st_after, "st_ctime_ns", None)
             if (
                 st_before.st_size != st_after.st_size
                 or st_before.st_mtime_ns != st_after.st_mtime_ns
+                or ctime_before != ctime_after
                 or st_before.st_ino != st_after.st_ino
                 or len(raw_bytes) != st_before.st_size
             ):
