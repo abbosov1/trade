@@ -34,6 +34,12 @@ from backend.app.quant.backtesting.engine import (
     InstitutionalBacktester,
     load_development_m1_quotes,
 )
+from backend.app.quant.experiments.provenance import get_software_provenance
+from backend.app.quant.experiments.registry import (
+    BASELINE_DECLARATION,
+    DEFAULT_EXPERIMENT_DB_PATH,
+    ExperimentRegistry,
+)
 from backend.app.quant.models.cost_model import COST_SCENARIOS
 
 logging.basicConfig(
@@ -120,6 +126,14 @@ def main() -> None:
     logger.info(f"Predictions Dir: {predictions_dir}")
     logger.info(f"Output Dir: {output_dir}")
 
+    # Initialize Experiment Registry (Fail-Closed)
+    try:
+        registry = ExperimentRegistry(DEFAULT_EXPERIMENT_DB_PATH)
+        logger.info(f"Experiment Registry active at {registry.db_path} (baseline: {BASELINE_DECLARATION})")
+    except Exception as e:
+        logger.error(f"CRITICAL: Failed to initialize experiment registry: {e}")
+        sys.exit(1)
+
     # Load development M1 quotes strictly < 2026-01-01 UTC
     m1_cache = load_development_m1_quotes(m1_path)
     backtester = InstitutionalBacktester(m1_cache=m1_cache)
@@ -173,6 +187,8 @@ def main() -> None:
                 dataset_path=dataset_path,
                 config=cfg,
                 m1_cache=m1_cache,
+                registry=registry,
+                trial_family_id="phase4_primary_evaluation",
             )
             suite_results["runs"][run_key] = res
 
@@ -231,6 +247,8 @@ def main() -> None:
             dataset_path=dataset_path,
             config=cfg,
             m1_cache=m1_cache,
+            registry=registry,
+            trial_family_id="scenario_aware_sensitivity",
         )
         suite_results["scenario_aware_sensitivity"][s_key] = res
         p = res["pooled_metrics"]
@@ -239,13 +257,26 @@ def main() -> None:
             f"PF: {_fmt_pf(p['profit_factor'])} | Friction: ${p['total_friction_usd']:,.2f}"
         )
 
-    # 4. Save Versioned JSON Artifact
+    # 4. Attach Experiment Governance Metadata
+    sp = get_software_provenance()
+    suite_results["experiment_governance"] = {
+        "baseline_declaration": BASELINE_DECLARATION,
+        "registry_db_path": str(registry.db_path),
+        "total_registered_trials": registry.get_trial_count(),
+        "latest_trial_index": registry.get_latest_trial_index(),
+        "software_provenance": sp.to_dict(),
+        "execution_status": (
+            "UNOFFICIAL_EXPLORATORY" if sp.git_is_dirty else "OFFICIAL_EXPERIMENT"
+        ),
+    }
+
+    # 5. Save Versioned JSON Artifact
     json_path = output_dir / f"phase4_strategy_evaluation{args.version_suffix}.json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(suite_results, f, indent=2, default=json_default)
     logger.info(f"Saved remediated strategy evaluation JSON to {json_path}")
 
-    # 5. Generate Versioned Markdown Report
+    # 6. Generate Versioned Markdown Report
     md_path = output_dir / f"XAUUSD_PHASE4_STRATEGY_REPORT{args.version_suffix}.md"
     generate_markdown_report_v2(suite_results, md_path)
     logger.info(f"Saved remediated strategy evaluation report to {md_path}")
@@ -425,6 +456,22 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         "4. **Continuous Fold Locking**: Positions are preserved continuously across walk-forward folds without artificial boundary resets.",
         "5. **Exploratory Status**: Thresholds ($EV \\ge \\$0.50$, $P \\ge 0.45$, spread/ATR $\\le 0.15$) are versioned exploratory heuristics and have not been confirmatory pre-registered. Dynamic volatility-adjusted gating will be implemented in Phase 5.",
         "6. **Sealed Holdout Isolation**: 2026 data was completely isolated and unexamined (zero rows loaded).",
+        "",
+        "---",
+        "",
+        "## 6. Experiment Governance & Trial Accounting (Phase 13.1)",
+        "",
+    ])
+
+    gov = suite.get("experiment_governance", {})
+    sp_info = gov.get("software_provenance", {})
+    lines.extend([
+        f"- **Baseline Declaration**: `{gov.get('baseline_declaration', BASELINE_DECLARATION)}`",
+        f"- **Execution Status**: `{gov.get('execution_status', 'UNKNOWN')}`",
+        f"- **Total Registered Trials**: {gov.get('total_registered_trials', 'N/A')}",
+        f"- **Latest Trial Index**: {gov.get('latest_trial_index', 'N/A')}",
+        f"- **Git Commit SHA**: `{sp_info.get('git_commit', 'N/A')}` (Branch: `{sp_info.get('git_branch', 'N/A')}`, Dirty: `{sp_info.get('git_is_dirty', 'N/A')}`)",
+        f"- **Registry DB Path**: `{gov.get('registry_db_path', str(DEFAULT_EXPERIMENT_DB_PATH))}`",
         "",
         "---",
         "",

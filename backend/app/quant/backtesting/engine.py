@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import secrets
+import traceback
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
@@ -1510,9 +1511,12 @@ class InstitutionalBacktester:
         dataset_path: Path,
         config: BacktestConfig,
         m1_cache: Optional[M1QuoteCache] = None,
+        registry: Optional[Any] = None,
+        trial_family_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Execute chronological walk-forward backtest across all 8 folds with continuous position locking.
+        Optionally records atomic experiment events in the provided append-only ExperimentRegistry.
         """
         logger.info(
             f"Starting walk-forward backtest v2 for {config.model_id} "
@@ -1539,90 +1543,172 @@ class InstitutionalBacktester:
         # Enforce positive provenance and cryptographic integrity validation (F-05)
         validate_quote_cache_integrity(self.m1_cache)
 
-        market_df = pd.read_parquet(dataset_path)
+        # Experiment Registry Start Registration (Fail-Closed)
+        exp_id: Optional[str] = None
+        trial_idx: Optional[int] = None
+        cfg_hash: Optional[str] = None
+        exec_status: Optional[str] = None
 
-        fold_results: List[BacktestResult] = []
-        all_trades: List[Dict[str, Any]] = []
-        all_pnls: List[float] = []
-        all_durations: List[int] = []
-        all_commissions: List[float] = []
-        all_slippages: List[float] = []
-        all_exit_reasons: List[str] = []
-        total_val_obs = 0
-        pooled_skipped: Dict[str, int] = {}
-
-        continuous_position_exit_ts: Optional[pd.Timestamp] = None
-        global_trade_counter = 0
-
-        for i in range(1, 9):
-            yr = "2024" if i <= 4 else "2025"
-            q = f"Q{((i - 1) % 4) + 1}"
-            fold_id = f"fold_{i}_{yr}_{q}"
-
-            preds_df = load_walk_forward_predictions(
-                predictions_dir=predictions_dir,
+        if registry is not None:
+            token = getattr(self.m1_cache, "token", None)
+            reg_config_payload = {
+                "model_id": config.model_id,
+                "probability_source": config.probability_source,
+                "backtest_config": config.to_dict(),
+                "timing_contract": {
+                    "decision_timeframe": "M5",
+                    "decision_rule": "candle_close",
+                    "execution_timeframe": "M1",
+                    "execution_rule": "candle_open",
+                    "decision_latency_seconds": 60,
+                },
+                "barrier_config": {
+                    "horizontal_bars": 72,
+                    "take_profit_atr": 2.0,
+                    "stop_loss_atr": 1.5,
+                },
+            }
+            reg_data_provenance = {
+                "dataset_path": str(dataset_path),
+                "m1_parquet_path": config.m1_parquet_path or (str(token.dataset_dir) if token else None),
+                "m1_manifest_hash": getattr(token, "manifest_hash", None) if token else None,
+                "m1_parquet_hash": getattr(token, "parquet_hash", None) if token else None,
+                "m1_cache_digest": getattr(token, "token_digest", None) if token else None,
+                "walk_forward_date_range_utc": ["2024-01-01 00:00:00+00:00", "2025-12-31 23:59:59+00:00"],
+            }
+            exp_id, trial_idx, cfg_hash, exec_status = registry.record_start(
+                trial_family_id=trial_family_id or "walk_forward_backtest",
                 model_id=config.model_id,
-                fold_id=fold_id,
-                probability_source=config.probability_source,
+                config_payload=reg_config_payload,
+                data_provenance=reg_data_provenance,
             )
 
-            res, continuous_position_exit_ts, global_trade_counter = self.run_backtest_fold(
-                predictions_df=preds_df,
-                market_df=market_df,
-                config=config,
-                fold_id=fold_id,
-                initial_position_exit_ts=continuous_position_exit_ts,
-                trade_counter_start=global_trade_counter,
-                return_state=True,
+        try:
+            market_df = pd.read_parquet(dataset_path)
+
+            fold_results: List[BacktestResult] = []
+            all_trades: List[Dict[str, Any]] = []
+            all_pnls: List[float] = []
+            all_durations: List[int] = []
+            all_commissions: List[float] = []
+            all_slippages: List[float] = []
+            all_exit_reasons: List[str] = []
+            total_val_obs = 0
+            pooled_skipped: Dict[str, int] = {}
+
+            continuous_position_exit_ts: Optional[pd.Timestamp] = None
+            global_trade_counter = 0
+
+            for i in range(1, 9):
+                yr = "2024" if i <= 4 else "2025"
+                q = f"Q{((i - 1) % 4) + 1}"
+                fold_id = f"fold_{i}_{yr}_{q}"
+
+                preds_df = load_walk_forward_predictions(
+                    predictions_dir=predictions_dir,
+                    model_id=config.model_id,
+                    fold_id=fold_id,
+                    probability_source=config.probability_source,
+                )
+
+                res, continuous_position_exit_ts, global_trade_counter = self.run_backtest_fold(
+                    predictions_df=preds_df,
+                    market_df=market_df,
+                    config=config,
+                    fold_id=fold_id,
+                    initial_position_exit_ts=continuous_position_exit_ts,
+                    trade_counter_start=global_trade_counter,
+                    return_state=True,
+                )
+
+                fold_results.append(res)
+                all_trades.extend(res.trades)
+                total_val_obs += res.total_observations
+
+                for t in res.trades:
+                    all_pnls.append(t["net_pnl_usd"])
+                    all_durations.append(t["holding_duration_bars"])
+                    all_commissions.append(t["commission_usd"])
+                    all_slippages.append(t["slippage_usd"])
+                    all_exit_reasons.append(t["exit_reason"])
+
+                for reason, cnt in res.skipped_signals_by_reason.items():
+                    pooled_skipped[reason] = pooled_skipped.get(reason, 0) + cnt
+
+            # Aggregate pooled walk-forward metrics
+            pooled_metrics = calculate_performance_metrics(
+                net_pnls=all_pnls,
+                durations_bars=all_durations,
+                total_bars=total_val_obs,
+                commissions=all_commissions,
+                slippages=all_slippages,
+                initial_capital=config.initial_capital_usd,
+                exit_reasons=all_exit_reasons,
+                low_sample_threshold=config.low_sample_threshold,
             )
 
-            fold_results.append(res)
-            all_trades.extend(res.trades)
-            total_val_obs += res.total_observations
+            pooled_equity = (
+                (config.initial_capital_usd + np.cumsum(all_pnls)).tolist()
+                if len(all_pnls) > 0
+                else [config.initial_capital_usd]
+            )
 
-            for t in res.trades:
-                all_pnls.append(t["net_pnl_usd"])
-                all_durations.append(t["holding_duration_bars"])
-                all_commissions.append(t["commission_usd"])
-                all_slippages.append(t["slippage_usd"])
-                all_exit_reasons.append(t["exit_reason"])
+            result_dict: Dict[str, Any] = {
+                "version": "2.0.0",
+                "model_id": config.model_id,
+                "probability_source": config.probability_source,
+                "cost_scenario": config.cost_scenario,
+                "simulation_mode": config.simulation_mode,
+                "config": config.to_dict(),
+                "total_observations": total_val_obs,
+                "total_trades": len(all_trades),
+                "pooled_metrics": pooled_metrics.to_dict(),
+                "pooled_skipped_signals": pooled_skipped,
+                "fold_results": [f.to_dict() for f in fold_results],
+                "pooled_equity_curve": pooled_equity,
+                "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            }
 
-            for reason, cnt in res.skipped_signals_by_reason.items():
-                pooled_skipped[reason] = pooled_skipped.get(reason, 0) + cnt
+            if registry is not None and exp_id is not None:
+                completion_payload = {
+                    "pooled_metrics": pooled_metrics.to_dict(),
+                    "total_trades": len(all_trades),
+                    "total_observations": total_val_obs,
+                    "pooled_skipped_signals": pooled_skipped,
+                    "fold_metric_summaries": [
+                        {
+                            "fold_id": f.fold_id,
+                            "total_trades": f.metrics.total_trades,
+                            "win_rate": f.metrics.win_rate,
+                            "net_profit_usd": f.metrics.net_profit_usd,
+                            "profit_factor": f.metrics.profit_factor,
+                            "profit_factor_status": f.metrics.profit_factor_status,
+                            "max_drawdown_pct": f.metrics.max_drawdown_pct,
+                            "annualized_sharpe_ratio": f.metrics.annualized_sharpe_ratio,
+                            "sharpe_status": f.metrics.sharpe_status,
+                        }
+                        for f in fold_results
+                    ],
+                }
+                registry.record_completion(
+                    experiment_id=exp_id,
+                    results_payload=completion_payload,
+                )
+                result_dict["experiment_id"] = exp_id
+                result_dict["trial_index"] = trial_idx
+                result_dict["config_hash"] = cfg_hash
+                result_dict["execution_status"] = exec_status
 
-        # Aggregate pooled walk-forward metrics
-        pooled_metrics = calculate_performance_metrics(
-            net_pnls=all_pnls,
-            durations_bars=all_durations,
-            total_bars=total_val_obs,
-            commissions=all_commissions,
-            slippages=all_slippages,
-            initial_capital=config.initial_capital_usd,
-            exit_reasons=all_exit_reasons,
-            low_sample_threshold=config.low_sample_threshold,
-        )
+            return result_dict
 
-        pooled_equity = (
-            (config.initial_capital_usd + np.cumsum(all_pnls)).tolist()
-            if len(all_pnls) > 0
-            else [config.initial_capital_usd]
-        )
-
-        return {
-            "version": "2.0.0",
-            "model_id": config.model_id,
-            "probability_source": config.probability_source,
-            "cost_scenario": config.cost_scenario,
-            "simulation_mode": config.simulation_mode,
-            "config": config.to_dict(),
-            "total_observations": total_val_obs,
-            "total_trades": len(all_trades),
-            "pooled_metrics": pooled_metrics.to_dict(),
-            "pooled_skipped_signals": pooled_skipped,
-            "fold_results": [f.to_dict() for f in fold_results],
-            "pooled_equity_curve": pooled_equity,
-            "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        }
+        except Exception as e:
+            if registry is not None and exp_id is not None:
+                registry.record_failure(
+                    experiment_id=exp_id,
+                    error_message=str(e),
+                    traceback_str=traceback.format_exc(),
+                )
+            raise
 
     def evaluate_fixed_trade_set_sensitivity(
         self,
