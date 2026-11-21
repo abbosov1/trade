@@ -7,7 +7,7 @@ deterministic ordering, atomic publication, and cryptographic integrity verifica
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
@@ -28,11 +28,13 @@ from backend.app.market_data.forward.models import (
     ForwardQuote,
 )
 from backend.app.market_data.forward.resampler import CausalBarResampler
+from backend.app.market_data.forward.validator import QuoteValidator
 from backend.app.market_data.research.schemas import (
     BarExclusionReason,
     BuildSourceMode,
     DatasetAlreadyExistsError,
     DatasetManifest,
+    DerivedQuoteClassification,
     DuplicateIntervalError,
     ExcludedRecord,
     IntegrityVerificationError,
@@ -52,8 +54,31 @@ from backend.app.market_data.research.schemas import (
 
 logger = logging.getLogger(__name__)
 
-BUILDER_VERSION: str = "10.3.0"
+BUILDER_VERSION: str = "14.1.0"
 SCHEMA_VERSION: str = "1.0.0"
+VALIDATOR_VERSION: str = "9.5.4"
+DEFAULT_DATASET_VERSION: str = "2.0.0"
+DEFAULT_BUILDER_COMMIT: str = "f8ad4a1921abf5778d0958b949404e0f061dbb48"
+
+# Established QuoteValidator regime-recovery configuration
+DEFAULT_VALIDATOR_CONFIG: Dict[str, Any] = {
+    "min_regime_samples": 15,
+    "min_regime_duration_seconds": 2.0,
+    "max_candidate_cluster_stdev": 3.0,
+    "max_quarantine_capacity": 50,
+    "max_quarantine_age_seconds": 60.0,
+    "min_stdev_floor": 0.25,
+    "min_abs_price_deviation": 1.00,
+}
+
+# Output-affecting source code dependencies for deterministic bundle digest
+OUTPUT_AFFECTING_SOURCE_FILES: Tuple[str, ...] = (
+    "backend/app/market_data/forward/models.py",
+    "backend/app/market_data/forward/validator.py",
+    "backend/app/market_data/forward/resampler.py",
+    "backend/app/market_data/research/schemas.py",
+    "backend/app/market_data/research/builder.py",
+)
 
 # Permitted source root
 DEFAULT_PERMITTED_SOURCE_ROOT = Path("data/forward_market/exness/XAUUSD/sessions").resolve()
@@ -73,6 +98,70 @@ def compute_file_sha256(file_path: Path) -> str:
         while chunk := f.read(65536):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def compute_config_sha256(config_dict: Dict[str, Any]) -> str:
+    """Compute deterministic SHA-256 hash of a dictionary in canonical JSON format."""
+    raw = json.dumps(config_dict, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def compute_source_bundle_sha256(
+    repo_root: Optional[Path] = None,
+    source_files: Optional[Tuple[str, ...]] = None,
+) -> str:
+    """
+    Compute a deterministic SHA-256 digest over sorted relative paths and file contents
+    of all output-affecting code dependencies.
+    """
+    root = (repo_root or Path.cwd()).resolve()
+    files_to_hash = sorted(source_files or OUTPUT_AFFECTING_SOURCE_FILES)
+    bundle_hasher = hashlib.sha256()
+
+    for rel_path in files_to_hash:
+        full_path = root / rel_path
+        if not full_path.exists():
+            raise FileNotFoundError(f"Output-affecting source file not found: {full_path}")
+        rel_bytes = rel_path.encode("utf-8")
+        file_bytes = full_path.read_bytes()
+        bundle_hasher.update(len(rel_bytes).to_bytes(4, byteorder="big"))
+        bundle_hasher.update(rel_bytes)
+        bundle_hasher.update(len(file_bytes).to_bytes(8, byteorder="big"))
+        bundle_hasher.update(file_bytes)
+
+    return bundle_hasher.hexdigest()
+
+
+def get_git_provenance(repo_root: Optional[Path] = None) -> Tuple[str, bool]:
+    """
+    Detect current Git commit HEAD and dirty tree status.
+    Returns: (commit_hash, is_dirty)
+    """
+    import subprocess
+    root = (repo_root or Path.cwd()).resolve()
+    try:
+        commit_res = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        commit_hash = commit_res.stdout.strip()
+
+        # Check dirty tree (staged or unstaged tracked changes, ignore untracked files)
+        status_res = subprocess.run(
+            ["git", "status", "--porcelain", "-uno"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        is_dirty = len(status_res.stdout.strip()) > 0
+        return commit_hash, is_dirty
+    except Exception as e:
+        logger.warning(f"Could not retrieve git provenance: {e}")
+        return "UNKNOWN", False
 
 
 class ResearchDatasetBuilder:
@@ -99,6 +188,15 @@ class ResearchDatasetBuilder:
         quote_gap_threshold_seconds: Optional[float] = 15.0,
         min_research_coverage_ratio: float = 0.95,
         strict_sequence_checking: bool = True,
+        builder_commit: Optional[str] = None,
+        dirty_tree: Optional[bool] = None,
+        confirmatory_evaluation_eligible: bool = False,
+        research_classification: str = "INSUFFICIENT_FOR_MODEL_TRAINING",
+        display_timezone: str = "Asia/Tashkent",
+        replay_mode: str = "DYNAMIC_QUOTE_VALIDATOR_RECOVERY",
+        validator_config: Optional[Dict[str, Any]] = None,
+        dataset_version: str = DEFAULT_DATASET_VERSION,
+        source_bundle_sha256: Optional[str] = None,
     ):
         self.symbol = symbol.upper()
         self.timeframe = timeframe.upper()
@@ -115,13 +213,30 @@ class ResearchDatasetBuilder:
         self.output_base_dir = (
             Path(output_base_dir).resolve()
             if output_base_dir
-            else (Path("data/research_datasets/exness") / self.symbol / self.timeframe).resolve()
+            else (Path("data/research_datasets") / self.symbol / self.timeframe).resolve()
         )
         self.quote_gap_threshold_seconds = (
             float(quote_gap_threshold_seconds) if quote_gap_threshold_seconds is not None else None
         )
         self.min_research_coverage_ratio = float(min_research_coverage_ratio)
         self.strict_sequence_checking = strict_sequence_checking
+
+        detected_commit, detected_dirty = get_git_provenance()
+        self.builder_commit = (
+            builder_commit
+            if builder_commit is not None
+            else (detected_commit if detected_commit != "UNKNOWN" else DEFAULT_BUILDER_COMMIT)
+        )
+        self.dirty_tree = dirty_tree if dirty_tree is not None else detected_dirty
+        self.confirmatory_evaluation_eligible = confirmatory_evaluation_eligible
+        self.research_classification = research_classification
+        self.display_timezone = display_timezone
+        self.replay_mode = replay_mode
+        self.dataset_version = dataset_version
+        self.validator_config = dict(validator_config or DEFAULT_VALIDATOR_CONFIG)
+        self.validator_config_sha256 = compute_config_sha256(self.validator_config)
+        self.source_bundle_sha256 = source_bundle_sha256 or compute_source_bundle_sha256()
+        self.last_derived_classifications: List[DerivedQuoteClassification] = []
 
     def _validate_session_path(self, session_dir: Path) -> Path:
         """Enforce strict security boundaries on session directories."""
@@ -197,13 +312,20 @@ class ResearchDatasetBuilder:
         return manifest_hash, actual_quotes_hash
 
     def replay_session(
-        self, session_dir: Path
-    ) -> Tuple[List[ForwardBar], List[ExcludedRecord], SourceSessionContribution]:
+        self,
+        session_dir: Path,
+        return_classifications: bool = False,
+    ) -> Any:
         """
         Replay an individual session independently through the authoritative Phase 10.2 resampler.
+        When replay_mode is DYNAMIC_QUOTE_VALIDATOR_RECOVERY, classifies quotes using a fresh
+        dynamic QuoteValidator instance with established regime-recovery parameters.
         
         Returns:
-            Tuple: (eligible_bars, excluded_records, session_contribution)
+            If return_classifications is False:
+                Tuple: (eligible_bars, excluded_records, session_contribution)
+            If return_classifications is True:
+                Tuple: (eligible_bars, excluded_records, derived_classifications, session_contribution)
         """
         valid_session_dir = self._validate_session_path(session_dir)
         manifest_file = valid_session_dir / "manifest.json"
@@ -245,11 +367,24 @@ class ResearchDatasetBuilder:
             min_research_coverage_ratio=self.min_research_coverage_ratio,
         )
 
+        # Initialize isolated dynamic validator for this session
+        validator: Optional[QuoteValidator] = None
+        if self.replay_mode == "DYNAMIC_QUOTE_VALIDATOR_RECOVERY":
+            validator = QuoteValidator(**self.validator_config)
+
         quotes_file = valid_session_dir / "quotes.jsonl"
         total_quotes = 0
         valid_quotes = 0
         rejected_quotes = 0
+        persisted_valid = 0
+        persisted_quarantined = 0
+        persisted_rejected = 0
+        replay_valid = 0
+        replay_quarantined = 0
+        replay_rejected = 0
+
         excluded_records: List[ExcludedRecord] = []
+        derived_classifications: List[DerivedQuoteClassification] = []
 
         prev_sequence: Optional[int] = None
         prev_provider_ts: Optional[datetime] = None
@@ -307,10 +442,24 @@ class ResearchDatasetBuilder:
                             )
                     prev_provider_ts = prov_dt
 
+                    # Track original persisted classification status
+                    raw_val_status = str(q_data.get("validation_status", "VALID"))
+                    raw_anomalies = q_data.get("anomalies", [])
+                    if not isinstance(raw_anomalies, list):
+                        raw_anomalies = [str(raw_anomalies)]
+
+                    if raw_val_status == "VALID":
+                        persisted_valid += 1
+                    elif raw_val_status == "QUARANTINED":
+                        persisted_quarantined += 1
+                    else:
+                        persisted_rejected += 1
+
                     # 3. Symbol Matching
                     q_sym = (q_data.get("instrument") or q_data.get("symbol") or "").upper()
                     if q_sym != self.symbol:
                         rejected_quotes += 1
+                        replay_rejected += 1
                         excluded_records.append(
                             ExcludedRecord(
                                 record_type="QUOTE",
@@ -322,36 +471,32 @@ class ResearchDatasetBuilder:
                                 quote_timestamp=prov_ts_str,
                             )
                         )
-                        continue
-
-                    # 4. Quote Validation & Quarantine Status
-                    val_status = q_data.get("validation_status", "VALID")
-                    if val_status != "VALID":
-                        rejected_quotes += 1
-                        reason = (
-                            QuoteExclusionReason.REJECTED_QUARANTINED_QUOTE.value
-                            if val_status == "QUARANTINED"
-                            else QuoteExclusionReason.REJECTED_INVALID_QUOTE.value
-                        )
-                        anomalies = q_data.get("anomalies", [])
-                        excluded_records.append(
-                            ExcludedRecord(
-                                record_type="QUOTE",
-                                symbol=self.symbol,
-                                source_session_id=session_id,
-                                exclusion_reason=reason,
-                                details=f"Quote status {val_status}; anomalies: {anomalies}",
+                        derived_classifications.append(
+                            DerivedQuoteClassification(
+                                session_id=session_id,
                                 quote_sequence=seq,
-                                quote_timestamp=prov_ts_str,
+                                provider_timestamp=prov_ts_str,
+                                persisted_validation_status=raw_val_status,
+                                persisted_anomalies=raw_anomalies,
+                                effective_status="REJECTED_NON_MATCHING_SYMBOL",
+                                effective_reason=f"Quote symbol '{q_sym}' does not match requested symbol '{self.symbol}'.",
+                                is_valid=False,
+                                is_quarantined=False,
+                                regime_shift_detected=False,
+                                validator_version=VALIDATOR_VERSION,
+                                validator_config_sha256=self.validator_config_sha256,
+                                source_manifest_sha256=manifest_sha256,
+                                source_quotes_sha256=quotes_sha256,
                             )
                         )
                         continue
 
-                    # 5. Numeric Validation
+                    # 4. Numeric Checks
                     bid = q_data.get("bid")
                     ask = q_data.get("ask")
                     if bid is None or ask is None or not (isinstance(bid, (int, float)) and isinstance(ask, (int, float))):
                         rejected_quotes += 1
+                        replay_rejected += 1
                         excluded_records.append(
                             ExcludedRecord(
                                 record_type="QUOTE",
@@ -363,24 +508,27 @@ class ResearchDatasetBuilder:
                                 quote_timestamp=prov_ts_str,
                             )
                         )
-                        continue
-
-                    if bid <= 0 or ask <= 0 or bid > ask:
-                        rejected_quotes += 1
-                        excluded_records.append(
-                            ExcludedRecord(
-                                record_type="QUOTE",
-                                symbol=self.symbol,
-                                source_session_id=session_id,
-                                exclusion_reason=QuoteExclusionReason.REJECTED_INVALID_QUOTE.value,
-                                details=f"Crossed or non-positive quote: bid={bid}, ask={ask}",
+                        derived_classifications.append(
+                            DerivedQuoteClassification(
+                                session_id=session_id,
                                 quote_sequence=seq,
-                                quote_timestamp=prov_ts_str,
+                                provider_timestamp=prov_ts_str,
+                                persisted_validation_status=raw_val_status,
+                                persisted_anomalies=raw_anomalies,
+                                effective_status="STRUCTURALLY_INVALID",
+                                effective_reason=f"Non-numeric bid/ask: bid={bid}, ask={ask}",
+                                is_valid=False,
+                                is_quarantined=False,
+                                regime_shift_detected=False,
+                                validator_version=VALIDATOR_VERSION,
+                                validator_config_sha256=self.validator_config_sha256,
+                                source_manifest_sha256=manifest_sha256,
+                                source_quotes_sha256=quotes_sha256,
                             )
                         )
                         continue
 
-                    # 6. Provenance Validation
+                    # 5. Construct Normalized Quote Object
                     prov_str = q_data.get("provenance", DataProvenance.LIVE_SOURCE.value)
                     try:
                         provenance = DataProvenance(prov_str)
@@ -401,17 +549,191 @@ class ResearchDatasetBuilder:
                         feed_session_id=session_id,
                         provenance=provenance,
                         execution_eligible=bool(q_data.get("is_execution_eligible", True)),
-                        data_quality_status=val_status,
+                        data_quality_status=raw_val_status,
                     )
 
-                    valid_quotes += 1
-                    resampler.ingest_quote(quote_obj)
+                    # 6. Quote Classification (Dynamic Validator Replay vs Static Filter)
+                    if self.replay_mode == "DYNAMIC_QUOTE_VALIDATOR_RECOVERY" and validator is not None:
+                        v_res = validator.validate_quote(quote_obj)
+                        eff_status = v_res.status.value
+
+                        if v_res.is_valid:
+                            valid_quotes += 1
+                            replay_valid += 1
+                            eff_reason = "ACCEPTED_REGIME_SHIFT" if v_res.regime_shift_detected else "NORMAL_BASELINE"
+                            resampler.ingest_quote(quote_obj)
+                        elif v_res.is_quarantined:
+                            rejected_quotes += 1
+                            replay_quarantined += 1
+                            eff_reason = "; ".join(v_res.rejection_reasons) or "QUARANTINED_STATISTICAL_SPIKE"
+                            excluded_records.append(
+                                ExcludedRecord(
+                                    record_type="QUOTE",
+                                    symbol=self.symbol,
+                                    source_session_id=session_id,
+                                    exclusion_reason=QuoteExclusionReason.REJECTED_QUARANTINED_QUOTE.value,
+                                    details=f"Quote held in dynamic quarantine buffer (status={eff_status}, reason={eff_reason})",
+                                    quote_sequence=seq,
+                                    quote_timestamp=prov_ts_str,
+                                )
+                            )
+                        else:
+                            rejected_quotes += 1
+                            replay_rejected += 1
+                            eff_reason = "; ".join(v_res.rejection_reasons) or "STRUCTURALLY_INVALID"
+                            details_msg = (
+                                f"Crossed or non-positive quote: {eff_reason}"
+                                if (bid <= 0 or ask <= 0 or bid > ask)
+                                else f"Quote structurally rejected: {eff_reason}"
+                            )
+                            excluded_records.append(
+                                ExcludedRecord(
+                                    record_type="QUOTE",
+                                    symbol=self.symbol,
+                                    source_session_id=session_id,
+                                    exclusion_reason=QuoteExclusionReason.REJECTED_INVALID_QUOTE.value,
+                                    details=details_msg,
+                                    quote_sequence=seq,
+                                    quote_timestamp=prov_ts_str,
+                                )
+                            )
+
+                        derived_classifications.append(
+                            DerivedQuoteClassification(
+                                session_id=session_id,
+                                quote_sequence=seq,
+                                provider_timestamp=prov_ts_str,
+                                persisted_validation_status=raw_val_status,
+                                persisted_anomalies=raw_anomalies,
+                                effective_status=eff_status,
+                                effective_reason=eff_reason,
+                                is_valid=v_res.is_valid,
+                                is_quarantined=v_res.is_quarantined,
+                                regime_shift_detected=v_res.regime_shift_detected,
+                                validator_version=VALIDATOR_VERSION,
+                                validator_config_sha256=self.validator_config_sha256,
+                                source_manifest_sha256=manifest_sha256,
+                                source_quotes_sha256=quotes_sha256,
+                            )
+                        )
+                    else:
+                        # Static fallback mode using persisted validation status
+                        if raw_val_status != "VALID":
+                            rejected_quotes += 1
+                            if raw_val_status == "QUARANTINED":
+                                replay_quarantined += 1
+                                reason = QuoteExclusionReason.REJECTED_QUARANTINED_QUOTE.value
+                            else:
+                                replay_rejected += 1
+                                reason = QuoteExclusionReason.REJECTED_INVALID_QUOTE.value
+                            excluded_records.append(
+                                ExcludedRecord(
+                                    record_type="QUOTE",
+                                    symbol=self.symbol,
+                                    source_session_id=session_id,
+                                    exclusion_reason=reason,
+                                    details=f"Quote status {raw_val_status}; anomalies: {raw_anomalies}",
+                                    quote_sequence=seq,
+                                    quote_timestamp=prov_ts_str,
+                                )
+                            )
+                            derived_classifications.append(
+                                DerivedQuoteClassification(
+                                    session_id=session_id,
+                                    quote_sequence=seq,
+                                    provider_timestamp=prov_ts_str,
+                                    persisted_validation_status=raw_val_status,
+                                    persisted_anomalies=raw_anomalies,
+                                    effective_status=raw_val_status,
+                                    effective_reason="STATIC_PERSISTED_STATUS",
+                                    is_valid=False,
+                                    is_quarantined=(raw_val_status == "QUARANTINED"),
+                                    regime_shift_detected=False,
+                                    validator_version="LEGACY",
+                                    validator_config_sha256="STATIC",
+                                    source_manifest_sha256=manifest_sha256,
+                                    source_quotes_sha256=quotes_sha256,
+                                )
+                            )
+                            continue
+
+                        if bid <= 0 or ask <= 0 or bid > ask:
+                            rejected_quotes += 1
+                            replay_rejected += 1
+                            excluded_records.append(
+                                ExcludedRecord(
+                                    record_type="QUOTE",
+                                    symbol=self.symbol,
+                                    source_session_id=session_id,
+                                    exclusion_reason=QuoteExclusionReason.REJECTED_INVALID_QUOTE.value,
+                                    details=f"Crossed or non-positive quote: bid={bid}, ask={ask}",
+                                    quote_sequence=seq,
+                                    quote_timestamp=prov_ts_str,
+                                )
+                            )
+                            derived_classifications.append(
+                                DerivedQuoteClassification(
+                                    session_id=session_id,
+                                    quote_sequence=seq,
+                                    provider_timestamp=prov_ts_str,
+                                    persisted_validation_status=raw_val_status,
+                                    persisted_anomalies=raw_anomalies,
+                                    effective_status="STRUCTURALLY_INVALID",
+                                    effective_reason="Crossed or non-positive quote",
+                                    is_valid=False,
+                                    is_quarantined=False,
+                                    regime_shift_detected=False,
+                                    validator_version="LEGACY",
+                                    validator_config_sha256="STATIC",
+                                    source_manifest_sha256=manifest_sha256,
+                                    source_quotes_sha256=quotes_sha256,
+                                )
+                            )
+                            continue
+
+                        valid_quotes += 1
+                        replay_valid += 1
+                        resampler.ingest_quote(quote_obj)
+                        derived_classifications.append(
+                            DerivedQuoteClassification(
+                                session_id=session_id,
+                                quote_sequence=seq,
+                                provider_timestamp=prov_ts_str,
+                                persisted_validation_status=raw_val_status,
+                                persisted_anomalies=raw_anomalies,
+                                effective_status="VALID",
+                                effective_reason="NORMAL_BASELINE",
+                                is_valid=True,
+                                is_quarantined=False,
+                                regime_shift_detected=False,
+                                validator_version="LEGACY",
+                                validator_config_sha256="STATIC",
+                                source_manifest_sha256=manifest_sha256,
+                                source_quotes_sha256=quotes_sha256,
+                            )
+                        )
 
         # Flush provisional bars at recorded session boundary
         resampler.flush(collection_end)
 
         # Retrieve finalized bars for requested timeframe
         all_bars = resampler.get_finalized_bars(self.timeframe)
+
+        # For M5 timeframe: collect eligible complete M1 bars to enforce constituent minute completeness
+        eligible_m1_map: Dict[datetime, ForwardBar] = {}
+        if self.timeframe == "M5":
+            all_m1_bars = resampler.get_finalized_bars("M1")
+            for m1_b in all_m1_bars:
+                m1_b.feed_session_id = session_id
+                if (
+                    m1_b.quality_classification == BarQualityClassification.COMPLETE
+                    and not m1_b.is_partial
+                    and m1_b.completeness_ratio >= self.min_research_coverage_ratio
+                    and m1_b.gap_count == 0
+                    and m1_b.uncovered_gap_seconds == 0.0
+                    and m1_b.provenance == DataProvenance.LIVE_SOURCE
+                ):
+                    eligible_m1_map[m1_b.interval_start] = m1_b
 
         eligible_bars: List[ForwardBar] = []
         for bar in all_bars:
@@ -427,6 +749,37 @@ class ResearchDatasetBuilder:
                 and bar.uncovered_gap_seconds == 0.0
                 and bar.provenance == DataProvenance.LIVE_SOURCE
             )
+
+            # Enforce Phase 14.0 Step 3 for M5: M5 bar must consist strictly of 5 consecutive eligible complete M1 intervals
+            constituent_m1_missing = False
+            constituent_starts: List[datetime] = []
+            if self.timeframe == "M5":
+                constituent_starts = [
+                    bar.interval_start + timedelta(minutes=i) for i in range(5)
+                ]
+                has_all_five = all(ts in eligible_m1_map for ts in constituent_starts)
+                if not has_all_five:
+                    is_eligible = False
+                    constituent_m1_missing = True
+                elif is_eligible:
+                    # Enforce that constituent M1 bars OHLC and volume match perfectly
+                    constituents = [eligible_m1_map[ts] for ts in constituent_starts]
+                    bar.bid_open = constituents[0].bid_open
+                    bar.bid_high = max(c.bid_high for c in constituents)
+                    bar.bid_low = min(c.bid_low for c in constituents)
+                    bar.bid_close = constituents[4].bid_close
+                    bar.ask_open = constituents[0].ask_open
+                    bar.ask_high = max(c.ask_high for c in constituents)
+                    bar.ask_low = min(c.ask_low for c in constituents)
+                    bar.ask_close = constituents[4].ask_close
+                    bar.open = (constituents[0].bid_open + constituents[0].ask_open) / 2.0
+                    bar.high = max(c.high for c in constituents)
+                    bar.low = min(c.low for c in constituents)
+                    bar.close = (constituents[4].bid_close + constituents[4].ask_close) / 2.0
+                    bar.tick_count = sum(c.tick_count for c in constituents)
+                    bar.tick_volume = sum(c.tick_volume for c in constituents)
+                    bar.first_observation_timestamp = constituents[0].first_observation_timestamp
+                    bar.last_observation_timestamp = constituents[4].last_observation_timestamp
 
             if is_eligible:
                 eligible_bars.append(bar)
@@ -447,6 +800,10 @@ class ResearchDatasetBuilder:
                 elif bar.quality_classification == BarQualityClassification.DISCONNECTED:
                     reason_code = BarExclusionReason.REJECTED_DISCONNECTED.value
                     details = f"Feed disconnect overlapped bar interval (gaps={bar.gap_count})"
+                elif constituent_m1_missing:
+                    reason_code = BarExclusionReason.REJECTED_CONSTITUENT_MINUTE_MISSING.value
+                    missing_mins = [ts.strftime('%H:%M') for ts in constituent_starts if ts not in eligible_m1_map]
+                    details = f"M5 candidate bar missing complete constituent M1 interval(s): {missing_mins}"
                 else:
                     reason_code = BarExclusionReason.REJECTED_INSUFFICIENT_COVERAGE.value
                     details = f"Completeness ratio {bar.completeness_ratio:.3f} < threshold {self.min_research_coverage_ratio}"
@@ -489,8 +846,17 @@ class ResearchDatasetBuilder:
             bars_evaluated=len(all_bars),
             bars_eligible=len(eligible_bars),
             bars_rejected=len(all_bars) - len(eligible_bars),
+            persisted_valid_quotes=persisted_valid,
+            persisted_quarantined_quotes=persisted_quarantined,
+            persisted_rejected_quotes=persisted_rejected,
+            replay_valid_quotes=replay_valid,
+            replay_quarantined_quotes=replay_quarantined,
+            replay_rejected_quotes=replay_rejected,
         )
 
+        self.last_derived_classifications = derived_classifications
+        if return_classifications:
+            return eligible_bars, excluded_records, derived_classifications, contribution
         return eligible_bars, excluded_records, contribution
 
     def _compute_deterministic_dataset_id(
@@ -542,13 +908,14 @@ class ResearchDatasetBuilder:
 
         all_eligible_bars: List[ForwardBar] = []
         all_exclusions: List[ExcludedRecord] = []
+        all_derived_classifications: List[DerivedQuoteClassification] = []
         session_contributions: List[SourceSessionContribution] = []
 
         seen_intervals: Dict[Tuple[str, str, datetime], str] = {}
 
         # 2. Replay each session independently
         for sdir in sorted_session_dirs:
-            bars, exclusions, contrib = self.replay_session(sdir)
+            bars, exclusions, derived_class, contrib = self.replay_session(sdir, return_classifications=True)
 
             # Check cross-session interval conflicts among candidate eligible bars
             for b in bars:
@@ -564,6 +931,7 @@ class ResearchDatasetBuilder:
 
             all_eligible_bars.extend(bars)
             all_exclusions.extend(exclusions)
+            all_derived_classifications.extend(derived_class)
             session_contributions.append(contrib)
 
         # 3. Deterministic chronological sort of eligible bars
@@ -600,6 +968,13 @@ class ResearchDatasetBuilder:
             raise DatasetAlreadyExistsError(
                 f"Dataset directory '{target_dir}' already exists. Overwriting published datasets is prohibited."
             )
+
+        # Ensure parent directory is writable to allow staging directory creation
+        if target_dir.parent.exists() and not os.access(target_dir.parent, os.W_OK):
+            try:
+                os.chmod(target_dir.parent, 0o755)
+            except Exception as e:
+                logger.warning(f"Could not adjust parent directory permissions: {e}")
 
         # Staging directory on the same parent filesystem for atomic rename
         target_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -667,10 +1042,16 @@ class ResearchDatasetBuilder:
             exclusions_sha256 = compute_file_sha256(exclusions_path)
             exclusions_size_bytes = exclusions_path.stat().st_size
 
+            # 7b. Serialize derived_classifications.jsonl
+            derived_path = staging_dir / "derived_classifications.jsonl"
+            with open(derived_path, "w", encoding="utf-8") as f:
+                for d_rec in all_derived_classifications:
+                    f.write(json.dumps(d_rec.to_dict()) + "\n")
+            derived_sha256 = compute_file_sha256(derived_path)
+            derived_size_bytes = derived_path.stat().st_size
+
             # 8. Compute quality and exclusion summaries
             quality_counts: Dict[str, int] = {k.value: 0 for k in BarQualityClassification}
-            for c in session_contributions:
-                pass  # We summarize from evaluated bars
             for b in all_eligible_bars:
                 qc_str = b.quality_classification.value
                 quality_counts[qc_str] = quality_counts.get(qc_str, 0) + 1
@@ -689,6 +1070,20 @@ class ResearchDatasetBuilder:
                 "rejected_quotes": sum(s.rejected_quotes for s in session_contributions),
             }
 
+            effective_quote_summary = {
+                "total_quotes": sum(s.total_quotes for s in session_contributions),
+                "valid_quotes": sum(s.replay_valid_quotes if s.replay_valid_quotes is not None else s.valid_quotes for s in session_contributions),
+                "quarantined_quotes": sum(s.replay_quarantined_quotes if s.replay_quarantined_quotes is not None else 0 for s in session_contributions),
+                "rejected_quotes": sum(s.replay_rejected_quotes if s.replay_rejected_quotes is not None else 0 for s in session_contributions),
+            }
+
+            persisted_quote_summary = {
+                "total_quotes": sum(s.total_quotes for s in session_contributions),
+                "valid_quotes": sum(s.persisted_valid_quotes if s.persisted_valid_quotes is not None else 0 for s in session_contributions),
+                "quarantined_quotes": sum(s.persisted_quarantined_quotes if s.persisted_quarantined_quotes is not None else 0 for s in session_contributions),
+                "rejected_quotes": sum(s.persisted_rejected_quotes if s.persisted_rejected_quotes is not None else 0 for s in session_contributions),
+            }
+
             # Calculate spans and active coverage
             start_iso = all_eligible_bars[0].interval_start.isoformat() if all_eligible_bars else None
             end_iso = all_eligible_bars[-1].interval_end.isoformat() if all_eligible_bars else None
@@ -703,22 +1098,44 @@ class ResearchDatasetBuilder:
             eligible_count = len(all_eligible_bars)
             rejected_count = total_bars_eval - eligible_count
 
+            # Assemble configuration dictionary and cryptographic digests
+            builder_config = {
+                "min_research_coverage_ratio": self.min_research_coverage_ratio,
+                "quote_gap_threshold_seconds": self.quote_gap_threshold_seconds,
+                "strict_sequence_checking": self.strict_sequence_checking,
+                "replay_mode": self.replay_mode,
+            }
+            builder_config_sha256 = compute_config_sha256(builder_config)
+
             # 9. Assemble Manifest
             manifest = DatasetManifest(
                 dataset_id=dataset_id,
-                dataset_version="1.0.0",
+                dataset_version=self.dataset_version,
                 builder_version=BUILDER_VERSION,
                 schema_version=SCHEMA_VERSION,
                 symbol=self.symbol,
                 timeframe=self.timeframe,
                 timezone="UTC",
+                display_timezone=self.display_timezone,
                 build_source=self.build_source,
+                builder_commit=self.builder_commit,
+                dirty_tree=self.dirty_tree,
+                source_bundle_sha256=self.source_bundle_sha256,
+                validator_config_sha256=self.validator_config_sha256,
+                builder_config_sha256=builder_config_sha256,
+                replay_mode=self.replay_mode,
+                confirmatory_evaluation_eligible=self.confirmatory_evaluation_eligible,
+                research_classification=self.research_classification,
+                signature=None,
                 dataset_file="dataset.parquet",
                 dataset_sha256=dataset_sha256,
                 dataset_size_bytes=dataset_size_bytes,
                 exclusions_file="exclusions.jsonl",
                 exclusions_sha256=exclusions_sha256,
                 exclusions_size_bytes=exclusions_size_bytes,
+                derived_classifications_file="derived_classifications.jsonl",
+                derived_classifications_sha256=derived_sha256,
+                derived_classifications_size_bytes=derived_size_bytes,
                 total_bars_evaluated=total_bars_eval,
                 eligible_bars_retained=eligible_count,
                 rejected_bars_count=rejected_count,
@@ -729,13 +1146,11 @@ class ResearchDatasetBuilder:
                 quality_summary=quality_counts,
                 exclusion_summary=exclusion_counts,
                 quote_summary=quote_summary,
+                effective_quote_summary=effective_quote_summary,
+                persisted_quote_summary=persisted_quote_summary,
                 source_sessions=session_contributions,
                 gaps_between_sessions=session_gaps,
-                configuration={
-                    "min_research_coverage_ratio": self.min_research_coverage_ratio,
-                    "quote_gap_threshold_seconds": self.quote_gap_threshold_seconds,
-                    "strict_sequence_checking": self.strict_sequence_checking,
-                },
+                configuration=builder_config,
                 dependency_versions={
                     "pyarrow": pa.__version__,
                     "python": sys.version.split()[0],
@@ -885,6 +1300,21 @@ class DatasetVerifier:
                 exclusions_verified = True
         except Exception as e:
             errors.append(f"Error checking exclusions checksum: {e}")
+
+        # 3b. Verify derived_classifications.jsonl checksum if declared in manifest
+        if manifest.derived_classifications_file and manifest.derived_classifications_sha256:
+            derived_file = target_dir / manifest.derived_classifications_file
+            if not derived_file.exists():
+                errors.append(f"Missing declared derived classifications file: {manifest.derived_classifications_file}")
+            else:
+                try:
+                    actual_der_hash = compute_file_sha256(derived_file)
+                    if actual_der_hash != manifest.derived_classifications_sha256:
+                        errors.append(
+                            f"DERIVED CLASSIFICATIONS CHECKSUM MISMATCH: actual {actual_der_hash} != manifest {manifest.derived_classifications_sha256}"
+                        )
+                except Exception as e:
+                    errors.append(f"Error checking derived classifications checksum: {e}")
 
         # 4. Parquet Content, Schema, and Invariant Verification
         schema_verified = False

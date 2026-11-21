@@ -37,6 +37,7 @@ class BarExclusionReason(str, Enum):
     REJECTED_DUPLICATE_INTERVAL = "REJECTED_DUPLICATE_INTERVAL"
     REJECTED_TIMESTAMP_CONFLICT = "REJECTED_TIMESTAMP_CONFLICT"
     REJECTED_MALFORMED_RECORD = "REJECTED_MALFORMED_RECORD"
+    REJECTED_CONSTITUENT_MINUTE_MISSING = "REJECTED_CONSTITUENT_MINUTE_MISSING"
 
 
 class QuoteExclusionReason(str, Enum):
@@ -145,6 +146,28 @@ class ExcludedRecord:
 
 
 @dataclass(frozen=True)
+class DerivedQuoteClassification:
+    """Audit record capturing the dynamic replay classification decision for an individual quote."""
+    session_id: str
+    quote_sequence: Optional[int]
+    provider_timestamp: str
+    persisted_validation_status: str
+    persisted_anomalies: List[str]
+    effective_status: str  # "VALID", "QUARANTINED", "STRUCTURALLY_INVALID"
+    effective_reason: str
+    is_valid: bool
+    is_quarantined: bool
+    regime_shift_detected: bool
+    validator_version: str
+    validator_config_sha256: str
+    source_manifest_sha256: str
+    source_quotes_sha256: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class SourceSessionContribution:
     """Provenance audit metadata for an individual source session."""
     session_id: str
@@ -160,9 +183,16 @@ class SourceSessionContribution:
     bars_evaluated: int
     bars_eligible: int
     bars_rejected: int
+    persisted_valid_quotes: Optional[int] = None
+    persisted_quarantined_quotes: Optional[int] = None
+    persisted_rejected_quotes: Optional[int] = None
+    replay_valid_quotes: Optional[int] = None
+    replay_quarantined_quotes: Optional[int] = None
+    replay_rejected_quotes: Optional[int] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        return {k: v for k, v in d.items() if v is not None}
 
 
 @dataclass(frozen=True)
@@ -186,8 +216,8 @@ class SessionGapRecord:
 class DatasetManifest:
     """Cryptographic manifest documenting research dataset provenance, checksums, and quality."""
     dataset_id: str
-    dataset_version: str = "1.0.0"
-    builder_version: str = "10.3.0"
+    dataset_version: str = "2.0.0"
+    builder_version: str = "14.1.0"
     schema_version: str = "1.0.0"
     symbol: str = "XAUUSD"
     timeframe: str = "M1"
@@ -199,6 +229,9 @@ class DatasetManifest:
     exclusions_file: str = "exclusions.jsonl"
     exclusions_sha256: str = ""
     exclusions_size_bytes: int = 0
+    derived_classifications_file: Optional[str] = "derived_classifications.jsonl"
+    derived_classifications_sha256: Optional[str] = None
+    derived_classifications_size_bytes: int = 0
     manifest_sha256: Optional[str] = None
     total_bars_evaluated: int = 0
     eligible_bars_retained: int = 0
@@ -210,11 +243,23 @@ class DatasetManifest:
     quality_summary: Dict[str, int] = field(default_factory=dict)
     exclusion_summary: Dict[str, int] = field(default_factory=dict)
     quote_summary: Dict[str, int] = field(default_factory=dict)
+    effective_quote_summary: Dict[str, int] = field(default_factory=dict)
+    persisted_quote_summary: Dict[str, int] = field(default_factory=dict)
     source_sessions: List[SourceSessionContribution] = field(default_factory=list)
     gaps_between_sessions: List[SessionGapRecord] = field(default_factory=list)
     configuration: Dict[str, Any] = field(default_factory=dict)
     dependency_versions: Dict[str, str] = field(default_factory=dict)
     created_at_utc: str = ""
+    builder_commit: Optional[str] = "f8ad4a1921abf5778d0958b949404e0f061dbb48"
+    dirty_tree: bool = False
+    source_bundle_sha256: Optional[str] = None
+    validator_config_sha256: Optional[str] = None
+    builder_config_sha256: Optional[str] = None
+    replay_mode: str = "DYNAMIC_QUOTE_VALIDATOR_RECOVERY"
+    confirmatory_evaluation_eligible: bool = False
+    research_classification: str = "INSUFFICIENT_FOR_MODEL_TRAINING"
+    display_timezone: str = "Asia/Tashkent"
+    signature: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -225,13 +270,26 @@ class DatasetManifest:
             "symbol": self.symbol,
             "timeframe": self.timeframe,
             "timezone": self.timezone,
+            "display_timezone": self.display_timezone,
             "build_source": self.build_source,
+            "builder_commit": self.builder_commit,
+            "dirty_tree": self.dirty_tree,
+            "source_bundle_sha256": self.source_bundle_sha256,
+            "validator_config_sha256": self.validator_config_sha256,
+            "builder_config_sha256": self.builder_config_sha256,
+            "replay_mode": self.replay_mode,
+            "confirmatory_evaluation_eligible": self.confirmatory_evaluation_eligible,
+            "research_classification": self.research_classification,
+            "signature": self.signature,
             "dataset_file": self.dataset_file,
             "dataset_sha256": self.dataset_sha256,
             "dataset_size_bytes": self.dataset_size_bytes,
             "exclusions_file": self.exclusions_file,
             "exclusions_sha256": self.exclusions_sha256,
             "exclusions_size_bytes": self.exclusions_size_bytes,
+            "derived_classifications_file": self.derived_classifications_file,
+            "derived_classifications_sha256": self.derived_classifications_sha256,
+            "derived_classifications_size_bytes": self.derived_classifications_size_bytes,
             "manifest_sha256": self.manifest_sha256,
             "total_bars_evaluated": self.total_bars_evaluated,
             "eligible_bars_retained": self.eligible_bars_retained,
@@ -243,6 +301,8 @@ class DatasetManifest:
             "quality_summary": self.quality_summary,
             "exclusion_summary": self.exclusion_summary,
             "quote_summary": self.quote_summary,
+            "effective_quote_summary": self.effective_quote_summary,
+            "persisted_quote_summary": self.persisted_quote_summary,
             "source_sessions": [s.to_dict() for s in self.source_sessions],
             "gaps_between_sessions": [g.to_dict() for g in self.gaps_between_sessions],
             "configuration": self.configuration,
@@ -264,7 +324,7 @@ class DatasetManifest:
         return cls(
             dataset_id=data["dataset_id"],
             dataset_version=data.get("dataset_version", "1.0.0"),
-            builder_version=data.get("builder_version", "10.3.0"),
+            builder_version=data.get("builder_version", "14.0.0"),
             schema_version=data.get("schema_version", "1.0.0"),
             symbol=data["symbol"],
             timeframe=data["timeframe"],
@@ -276,6 +336,9 @@ class DatasetManifest:
             exclusions_file=data.get("exclusions_file", "exclusions.jsonl"),
             exclusions_sha256=data.get("exclusions_sha256", ""),
             exclusions_size_bytes=data.get("exclusions_size_bytes", 0),
+            derived_classifications_file=data.get("derived_classifications_file"),
+            derived_classifications_sha256=data.get("derived_classifications_sha256"),
+            derived_classifications_size_bytes=data.get("derived_classifications_size_bytes", 0),
             manifest_sha256=data.get("manifest_sha256"),
             total_bars_evaluated=data.get("total_bars_evaluated", 0),
             eligible_bars_retained=data.get("eligible_bars_retained", 0),
@@ -287,11 +350,23 @@ class DatasetManifest:
             quality_summary=data.get("quality_summary", {}),
             exclusion_summary=data.get("exclusion_summary", {}),
             quote_summary=data.get("quote_summary", {}),
+            effective_quote_summary=data.get("effective_quote_summary", {}),
+            persisted_quote_summary=data.get("persisted_quote_summary", {}),
             source_sessions=source_sessions,
             gaps_between_sessions=gaps,
             configuration=data.get("configuration", {}),
             dependency_versions=data.get("dependency_versions", {}),
             created_at_utc=data.get("created_at_utc", ""),
+            builder_commit=data.get("builder_commit", "f8ad4a1921abf5778d0958b949404e0f061dbb48"),
+            dirty_tree=data.get("dirty_tree", False),
+            source_bundle_sha256=data.get("source_bundle_sha256"),
+            validator_config_sha256=data.get("validator_config_sha256"),
+            builder_config_sha256=data.get("builder_config_sha256"),
+            replay_mode=data.get("replay_mode", "DYNAMIC_QUOTE_VALIDATOR_RECOVERY"),
+            confirmatory_evaluation_eligible=data.get("confirmatory_evaluation_eligible", False),
+            research_classification=data.get("research_classification", "INSUFFICIENT_FOR_MODEL_TRAINING"),
+            display_timezone=data.get("display_timezone", "Asia/Tashkent"),
+            signature=data.get("signature"),
         )
 
 

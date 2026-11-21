@@ -29,6 +29,7 @@ backend/data/models_cache/*
 *.sqlite3
 *.db
 data/experiments/
+data/research_datasets/
 data/raw/dukascopy/XAUUSD/M1/BID/*.csv
 data/raw/dukascopy/XAUUSD/M1/ASK/*.csv
 data/raw/dukascopy/XAUUSD/TICKS/*.csv
