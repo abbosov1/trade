@@ -7,6 +7,27 @@ Computes comprehensive hedge-fund grade performance statistics:
 - Annualized Sharpe Ratio, Sortino Ratio, Calmar Ratio
 - Gross and Net Returns with exact friction accounting
 - Statistical reliability diagnostics (Wilson score CIs, Student's t test, sample-size warnings)
+
+Methodological & Semantic Disclosures:
+1. Sharpe Metrics:
+   - 'trade_sharpe_ratio': Unannualized per-trade net dollar PnL signal-to-noise ratio (mean / std)
+     for a standardized 1.0 troy ounce position. It is a dimensionless trade-level efficiency metric.
+   - 'annualized_sharpe_ratio': Trade-frequency-scaled annualized proxy:
+     S_ann = S_trade * sqrt(trades_per_year).
+     This is NOT a conventional calendar-period (daily/monthly) portfolio-return Sharpe ratio.
+     Trade holding periods vary across observations (e.g. 5m to 80m); annualizing by trade velocity
+     compounds trade-arrival rate variance, autocorrelation, and regime shifts.
+   - 'trade_sharpe_stderr': Lo (2002) asymptotic standard error for trade returns under i.i.d. normality.
+     Reported only when N >= 10 trades.
+2. Profit Factor:
+   - Ordinary finite profit factor is gross_profit / gross_loss.
+   - Unbounded profit factor (gross_profit > 0 and gross_loss == 0) is represented in Python as None
+     (and 'profit_factor_status': 'UNBOUNDED_NO_LOSSES'), serializing strictly to 'null' in RFC 8259 JSON.
+     Literal Infinity and NaN are strictly avoided across all API serialization paths.
+3. Degenerate Zero-Variance Inference:
+   - When sample variance is zero (std <= 1e-8 for N >= 2, e.g. all trades identical), Student's t inference
+     is mathematically undefined. Inferential confidence intervals and p-values are set to None, accompanied
+     by an explicit 'DEGENERATE_ZERO_VARIANCE' diagnostic warning.
 """
 
 from dataclasses import asdict, dataclass, field
@@ -26,7 +47,7 @@ class PerformanceMetrics:
     gross_profit_usd: float
     gross_loss_usd: float
     net_profit_usd: float
-    profit_factor: float
+    profit_factor: Optional[float]
     expected_payoff_usd: float
     average_win_usd: float
     average_loss_usd: float
@@ -112,6 +133,8 @@ def compute_expected_payoff_uncertainty(
     """
     Computes Student's t distribution diagnostics for trade-level net PnL.
     Handles N=0 and N=1 explicitly without division by zero or fabricated inferences.
+    For degenerate zero-variance samples (std <= 1e-8 on N >= 2), confidence intervals, t-statistic,
+    and p-value are set to None, as Student's t inference is statistically undefined.
     """
     n = len(pnls)
     if n == 0:
@@ -124,6 +147,7 @@ def compute_expected_payoff_uncertainty(
             "df": None,
             "t_stat": None,
             "p_value": None,
+            "is_degenerate": False,
         }
     if n == 1:
         mean_val = float(pnls[0])
@@ -136,6 +160,7 @@ def compute_expected_payoff_uncertainty(
             "df": None,
             "t_stat": None,
             "p_value": None,
+            "is_degenerate": False,
         }
 
     mean_val = float(np.mean(pnls))
@@ -149,12 +174,15 @@ def compute_expected_payoff_uncertainty(
         ci_upper = mean_val + (t_crit * stderr)
         t_stat = mean_val / stderr
         p_val = float(2.0 * stats.t.sf(abs(t_stat), df=df))
+        is_degenerate = False
     else:
-        # Degenerate zero-variance sample (all trades identical)
-        ci_lower = mean_val
-        ci_upper = mean_val
-        t_stat = 0.0 if abs(mean_val) < 1e-8 else None
-        p_val = 1.0 if abs(mean_val) < 1e-8 else None
+        # Degenerate zero-variance sample (all trades identical):
+        # Student's t inference is statistically undefined; do not report [mean, mean] as population CI.
+        ci_lower = None
+        ci_upper = None
+        t_stat = None
+        p_val = None
+        is_degenerate = True
 
     return {
         "mean": round(mean_val, 4),
@@ -165,6 +193,7 @@ def compute_expected_payoff_uncertainty(
         "df": df,
         "t_stat": round(t_stat, 4) if t_stat is not None else None,
         "p_value": round(p_val, 4) if p_val is not None else None,
+        "is_degenerate": is_degenerate,
     }
 
 
@@ -172,8 +201,8 @@ def compute_trade_sharpe_diagnostics(
     pnls: np.ndarray,
 ) -> Tuple[float, Optional[float]]:
     """
-    Computes unannualized per-trade Sharpe ratio and Lo (2002) asymptotic standard error.
-    Standard error requires N >= 10 trades to prevent spurious small-sample certainty.
+    Computes unannualized per-trade Sharpe ratio (mean / std) and Lo (2002) asymptotic standard error.
+    Standard error requires N >= 10 trades under i.i.d. normality assumptions.
     """
     n = len(pnls)
     if n < 2:
@@ -197,16 +226,18 @@ def resolve_profit_factor_status(
     gross_profit: float,
     gross_loss: float,
     total_trades: int,
-) -> Tuple[float, str]:
+) -> Tuple[Optional[float], str]:
     """
     Resolves profit factor and status, explicitly handling unbounded and zero-loss edge cases.
+    Unbounded profit factor (zero gross loss with positive profit) returns None to ensure
+    strict RFC 8259 JSON compatibility (null) across all API serializers.
     """
     if total_trades == 0:
         return 0.0, "NO_TRADES"
     if gross_loss > 0.0:
         return round(gross_profit / gross_loss, 4), "DEFINED"
     if gross_profit > 0.0:
-        return float("inf"), "UNBOUNDED_NO_LOSSES"
+        return None, "UNBOUNDED_NO_LOSSES"
     return 0.0, "ZERO_GROSS_PROFIT_AND_LOSS"
 
 
@@ -301,7 +332,7 @@ def calculate_performance_metrics(
     gross_loss = float(abs(np.sum(losses))) if n_losses > 0 else 0.0
     net_profit = float(np.sum(pnls))
 
-    # Profit factor & status resolution
+    # Profit factor & status resolution (unbounded returns None for JSON compliance)
     profit_factor, profit_factor_status = resolve_profit_factor_status(gross_profit, gross_loss, N)
 
     avg_win = float(np.mean(wins)) if n_wins > 0 else 0.0
@@ -399,7 +430,7 @@ def calculate_performance_metrics(
         )
     if profit_factor_status == "UNBOUNDED_NO_LOSSES":
         warnings.append(
-            "PROFIT_FACTOR_UNBOUNDED: Zero gross losses observed. Profit factor is mathematically unbounded (inf)."
+            "PROFIT_FACTOR_UNBOUNDED: Zero gross losses observed. Profit factor is mathematically unbounded (null in JSON)."
         )
     if wr_ci_lower is not None and wr_ci_upper is not None:
         wr_span = round(wr_ci_upper - wr_ci_lower, 4)
@@ -408,7 +439,12 @@ def calculate_performance_metrics(
                 f"WIDE_WIN_RATE_CI: 95% Wilson confidence interval span is {wr_span:.2f} "
                 f"([{wr_ci_lower:.2f}, {wr_ci_upper:.2f}]). Point estimate {win_rate:.2f} has substantial uncertainty."
             )
-    if N == 1:
+    if payoff_diag.get("is_degenerate", False):
+        warnings.append(
+            "DEGENERATE_ZERO_VARIANCE: Sample variance is zero (all trades identical). "
+            "Student's t inference and confidence intervals are undefined."
+        )
+    elif N == 1:
         warnings.append(
             "EXPECTED_PAYOFF_INSUFFICIENT_SAMPLE: Single trade (N=1) cannot provide sample standard deviation, "
             "standard error, or Student-t significance."
@@ -424,7 +460,8 @@ def calculate_performance_metrics(
         )
     warnings.append(
         "STATISTICAL_ASSUMPTIONS_CAVEAT: Statistical tests assume independent, identically distributed trade returns. "
-        "Serial correlation, regime shifts, and strategy selection may invalidate naive inference."
+        "Serial correlation, regime shifts, variable holding durations, and strategy selection may invalidate naive inference. "
+        "Annualized Sharpe is a trade-rate scaled proxy, not a calendar-period portfolio return Sharpe."
     )
 
     return PerformanceMetrics(

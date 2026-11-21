@@ -21,7 +21,7 @@ import logging
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -57,6 +57,11 @@ def json_default(obj: Any) -> Any:
     if hasattr(obj, "isoformat"):
         return obj.isoformat()
     return str(obj)
+
+
+def _fmt_pf(val: Optional[float]) -> str:
+    """Safely format profit factor, handling None (unbounded / no losses) cleanly."""
+    return f"{val:.2f}" if val is not None else "N/A (unbounded)"
 
 
 def main() -> None:
@@ -174,7 +179,7 @@ def main() -> None:
             p = res["pooled_metrics"]
             logger.info(
                 f"[{run_key}] Trades: {p['total_trades']:,} | Win Rate: {p['win_rate']:.2%} | "
-                f"Net Profit: ${p['net_profit_usd']:,.2f} | Profit Factor: {p['profit_factor']:.2f} | "
+                f"Net Profit: ${p['net_profit_usd']:,.2f} | Profit Factor: {_fmt_pf(p['profit_factor'])} | "
                 f"Max DD: {p['max_drawdown_pct']:.2f}% | Sharpe: {p['annualized_sharpe_ratio']:.2f}"
             )
 
@@ -199,7 +204,7 @@ def main() -> None:
             pm = sc_data["metrics"]
             logger.info(
                 f"[{model_id} Fixed-Trade-Set {sc}] Trades: {sc_data['total_trades']} | "
-                f"Net: ${pm['net_profit_usd']:,.2f} | PF: {pm['profit_factor']:.2f} | Friction: ${pm['total_friction_usd']:,.2f}"
+                f"Net: ${pm['net_profit_usd']:,.2f} | PF: {_fmt_pf(pm['profit_factor'])} | Friction: ${pm['total_friction_usd']:,.2f}"
             )
 
     # 3. Scenario-Aware Gating Sensitivity (Analysis 2)
@@ -231,7 +236,7 @@ def main() -> None:
         p = res["pooled_metrics"]
         logger.info(
             f"[Scenario-Aware {scenario}] Trades: {p['total_trades']} | Net: ${p['net_profit_usd']:,.2f} | "
-            f"PF: {p['profit_factor']:.2f} | Friction: ${p['total_friction_usd']:,.2f}"
+            f"PF: {_fmt_pf(p['profit_factor'])} | Friction: ${p['total_friction_usd']:,.2f}"
         )
 
     # 4. Save Versioned JSON Artifact
@@ -313,7 +318,7 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         lines.append(
             f"| **`{m_id}`** | `{src}` | {p['total_trades']:,} | {longs} / {shorts} | {p['win_rate']:.2%} | "
             f"${p['gross_profit_usd']:,.2f} | ${p['gross_loss_usd']:,.2f} | **${p['net_profit_usd']:,.2f}** | "
-            f"**{p['profit_factor']:.2f}** | ${p['max_drawdown_usd']:,.2f} | {p['max_drawdown_pct']:.2f}% | "
+            f"**{_fmt_pf(p['profit_factor'])}** | ${p['max_drawdown_usd']:,.2f} | {p['max_drawdown_pct']:.2f}% | "
             f"**{p['annualized_sharpe_ratio']:.2f}** | {p['annualized_sortino_ratio']:.2f} |"
         )
 
@@ -359,7 +364,7 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         lines.append(
             f"| **`{f_id}`** | {f_id.replace('fold_', '').replace('_', ' ')} | {f['total_observations']:,} | "
             f"{m['total_trades']} ({longs}/{shorts}) | {m['win_rate']:.2%} | ${m['net_profit_usd']:,.2f} | "
-            f"{m['profit_factor']:.2f} | ${m['max_drawdown_usd']:,.2f} | {m['max_drawdown_pct']:.2f}% | "
+            f"{_fmt_pf(m['profit_factor'])} | ${m['max_drawdown_usd']:,.2f} | {m['max_drawdown_pct']:.2f}% | "
             f"{m['annualized_sharpe_ratio']:.2f} | {skipped_locked:,} |"
         )
 
@@ -385,7 +390,7 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         fric = f"${cm.total_friction_per_ounce_usd:.3f}" if cm else "N/A"
         lines.append(
             f"| **`{sc}`** | {comm} | {slip} | {fric} | {sc_info['total_trades']:,} | "
-            f"${pm['net_profit_usd']:,.2f} | **{pm['profit_factor']:.2f}** | ${pm['max_drawdown_usd']:,.2f} | "
+            f"${pm['net_profit_usd']:,.2f} | **{_fmt_pf(pm['profit_factor'])}** | ${pm['max_drawdown_usd']:,.2f} | "
             f"${pm['total_friction_usd']:,.2f} |"
         )
 
@@ -405,7 +410,7 @@ def generate_markdown_report_v2(suite: Dict[str, Any], output_path: Path) -> Non
         fric = f"${cm.total_friction_per_ounce_usd:.3f}" if cm else "N/A"
         lines.append(
             f"| **`{scenario}`** | {fric} | {p['total_trades']:,} | {p['win_rate']:.2%} | "
-            f"${p['net_profit_usd']:,.2f} | **{p['profit_factor']:.2f}** | {p['max_drawdown_pct']:.2f}% |"
+            f"${p['net_profit_usd']:,.2f} | **{_fmt_pf(p['profit_factor'])}** | {p['max_drawdown_pct']:.2f}% |"
         )
 
     lines.extend([
