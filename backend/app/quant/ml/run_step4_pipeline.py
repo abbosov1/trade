@@ -133,10 +133,28 @@ def run_full_step4_pipeline(
                 dataset_manifest_hash=dataset_manifest_hash,
                 calibration_config={"calibrator": "ChronologicalWalkForwardCalibrator", "methods": ["sigmoid", "isotonic"]},
             )
+            # Record INPUTS_BOUND event binding exact dataset bytes and schema
+            registry.record_inputs_bound(
+                experiment_id=exp_id,
+                data_provenance={
+                    "dataset_path": str(dataset_path),
+                    "dataset_content_sha256": compute_file_sha256(dataset_path),
+                    "dataset_manifest_hash": dataset_manifest_hash,
+                    "feature_schema_hash": compute_schema_hash(),
+                    "row_count": len(df),
+                },
+            )
 
         try:
             # A. Walk-Forward Model Training
-            pooled_preds_df, fold_training_results = trainer.train_all_folds(df, splits, config)
+            pooled_preds_df, fold_training_results = trainer.train_all_folds(
+                df=df,
+                folds=splits,
+                config=config,
+                registry=registry,
+                experiment_id=exp_id,
+                allow_unregistered_test_execution=allow_unregistered_test_execution,
+            )
 
             # B. Walk-Forward Evaluation (Per-Fold & Pooled OOF)
             eval_report = evaluator.evaluate_model_walk_forward(

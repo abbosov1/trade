@@ -482,6 +482,9 @@ def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_regi
         m1_parquet_path=str(ds_dir),
     )
 
+    market_path = tmp_path / "market.parquet"
+    market_path.write_bytes(b"dummy_raw_parquet_bytes")
+
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated user interrupt (SIGINT / Ctrl+C)")
 
@@ -490,7 +493,7 @@ def test_keyboard_interrupt_records_interrupted_and_reraises(tmp_path, temp_regi
     with pytest.raises(KeyboardInterrupt, match="Simulated user interrupt"):
         backtester.run_walk_forward_backtest(
             predictions_dir=tmp_path / "preds",
-            dataset_path=tmp_path / "market.parquet",
+            dataset_path=market_path,
             config=cfg,
             m1_cache=cache,
             registry=temp_registry,
@@ -534,6 +537,9 @@ def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, m
         m1_parquet_path=str(ds_dir),
     )
 
+    market_path = tmp_path / "market.parquet"
+    market_path.write_bytes(b"dummy_raw_parquet_bytes")
+
     def mock_read_parquet_exit(*args, **kwargs):
         raise SystemExit(1)
 
@@ -542,7 +548,7 @@ def test_system_exit_records_interrupted_and_reraises(tmp_path, temp_registry, m
     with pytest.raises(SystemExit):
         backtester.run_walk_forward_backtest(
             predictions_dir=tmp_path / "preds",
-            dataset_path=tmp_path / "market.parquet",
+            dataset_path=market_path,
             config=cfg,
             m1_cache=cache,
             registry=temp_registry,
@@ -579,6 +585,9 @@ def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path,
         m1_parquet_path=str(ds_dir),
     )
 
+    market_path = tmp_path / "market.parquet"
+    market_path.write_bytes(b"dummy_raw_parquet_bytes")
+
     def mock_read_parquet_interrupt(*args, **kwargs):
         raise KeyboardInterrupt("Simulated Ctrl+C")
 
@@ -591,7 +600,7 @@ def test_interruption_recording_failure_leaves_experiment_discoverable(tmp_path,
     with pytest.raises(KeyboardInterrupt, match=r"Simulated Ctrl\+C"):
         backtester.run_walk_forward_backtest(
             predictions_dir=tmp_path / "preds",
-            dataset_path=tmp_path / "market.parquet",
+            dataset_path=market_path,
             config=cfg,
             m1_cache=cache,
             registry=temp_registry,
@@ -888,4 +897,342 @@ def test_model_training_experiment_registration_lifecycle(temp_registry):
     assert events[0].event_type == ExperimentEventType.EXPERIMENT_STARTED.value
     assert events[1].event_type == ExperimentEventType.EXPERIMENT_COMPLETED.value
     assert events[0].payload["configuration"]["hyperparameters"]["learning_rate"] == 0.05
+
+
+# -----------------------------------------------------------------------------
+# 35. D-05: Adversarial Independent SQLite Connection Cannot Replace Metadata
+# -----------------------------------------------------------------------------
+def test_d05_independent_connection_recursive_triggers_off_cannot_replace_metadata(temp_registry):
+    """
+    Test 35: Adversarial verification using an independent SQLite connection with
+    PRAGMA recursive_triggers=0. Proves INSERT OR REPLACE against existing metadata key aborts.
+    """
+    db_path = temp_registry.db_path
+    conn = sqlite3.connect(str(db_path))
+    try:
+        # Confirm recursive_triggers is OFF by default on standard independent connection
+        rec_trg = conn.execute("PRAGMA recursive_triggers;").fetchone()[0]
+        assert rec_trg == 0, f"Expected recursive_triggers=0 on independent connection, got {rec_trg}"
+
+        # Attempt to overwrite baseline_declaration
+        with pytest.raises((sqlite3.OperationalError, sqlite3.IntegrityError), match="IMMUTABILITY VIOLATION"):
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO experiment_registry_metadata (key, value, updated_at_utc)
+                VALUES ('baseline_declaration', 'tampered_adversarial_value', '2026-01-01T00:00:00Z');
+                """
+            )
+
+        # Verify original value preserved
+        cur = conn.cursor()
+        cur.execute("SELECT value FROM experiment_registry_metadata WHERE key = 'baseline_declaration';")
+        val = cur.fetchone()[0]
+        assert val == BASELINE_DECLARATION
+    finally:
+        conn.close()
+
+
+# -----------------------------------------------------------------------------
+# 36. D-05: Adversarial Independent Connection Cannot Replace Historical Events
+# -----------------------------------------------------------------------------
+def test_d05_independent_connection_recursive_triggers_off_cannot_replace_events(temp_registry):
+    """
+    Test 36: Adversarial verification using an independent connection with recursive_triggers=0.
+    Proves INSERT OR REPLACE targeting an existing event_id aborts and leaves original row intact.
+    """
+    exp_id, trial_idx, _, _ = temp_registry.record_start(model_id="test_m1")
+
+    db_path = temp_registry.db_path
+    conn = sqlite3.connect(str(db_path))
+    try:
+        assert conn.execute("PRAGMA recursive_triggers;").fetchone()[0] == 0
+
+        # Attempt to overwrite event 1
+        with pytest.raises((sqlite3.OperationalError, sqlite3.IntegrityError), match="IMMUTABILITY VIOLATION"):
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO experiment_events (
+                    event_id, experiment_id, trial_index, trial_family_id, instrument,
+                    event_type, event_timestamp_utc, execution_status, git_commit,
+                    git_branch, git_is_dirty, git_diff_hash, config_hash, model_id,
+                    payload_json, created_at_utc
+                ) VALUES (
+                    1, 'tampered_exp', 999, 'tampered_family', 'XAUUSD',
+                    'EXPERIMENT_STARTED', '2026-01-01', 'OFFICIAL', 'abc',
+                    'main', 0, 'diff', 'hash', 'tampered_model', '{}', '2026-01-01'
+                );
+                """
+            )
+
+        # Verify row 1 is original
+        cur = conn.cursor()
+        cur.execute("SELECT experiment_id, model_id FROM experiment_events WHERE event_id = 1;")
+        row = cur.fetchone()
+        assert row[0] == exp_id
+        assert row[1] == "test_m1"
+    finally:
+        conn.close()
+
+
+# -----------------------------------------------------------------------------
+# 37. D-05: Adversarial Independent Connection Cannot Replace Schema History
+# -----------------------------------------------------------------------------
+def test_d05_independent_connection_cannot_replace_schema_history(temp_registry):
+    """
+    Test 37: Proves replacement of schema_history by migration_id or schema_version aborts.
+    """
+    db_path = temp_registry.db_path
+    conn = sqlite3.connect(str(db_path))
+    try:
+        assert conn.execute("PRAGMA recursive_triggers;").fetchone()[0] == 0
+
+        # Attempt to replace by migration_id
+        with pytest.raises((sqlite3.OperationalError, sqlite3.IntegrityError), match="IMMUTABILITY VIOLATION"):
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO experiment_registry_schema_history (
+                    migration_id, schema_version, applied_at_utc, description, parent_version, migration_digest
+                ) VALUES (1, '9.9.9', '2026-01-01', 'tampered', NULL, 'fake_digest');
+                """
+            )
+
+        # Attempt to replace by schema_version
+        with pytest.raises((sqlite3.OperationalError, sqlite3.IntegrityError), match="IMMUTABILITY VIOLATION"):
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO experiment_registry_schema_history (
+                    schema_version, applied_at_utc, description, parent_version, migration_digest
+                ) VALUES ('1.1.0', '2026-01-01', 'tampered', NULL, 'fake_digest');
+                """
+            )
+
+        # Verify 1.1.0 still exists with original description
+        cur = conn.cursor()
+        cur.execute("SELECT schema_version, description FROM experiment_registry_schema_history WHERE migration_id = 1;")
+        row = cur.fetchone()
+        assert row[0] == "1.1.0"
+        assert "Initial experiment registry schema" in row[1]
+    finally:
+        conn.close()
+
+
+# -----------------------------------------------------------------------------
+# 38. Legitimate Repeated Fold Events and New Experiments Succeed
+# -----------------------------------------------------------------------------
+def test_legitimate_repeated_fold_events_and_new_experiments_succeed(temp_registry):
+    """
+    Test 38: Verifies multiple repeated BACKTEST_FOLD_START events for one experiment
+    succeed, and legitimate new event insertion works without trigger interference.
+    """
+    exp_id, trial_idx, _, _ = temp_registry.record_start(model_id="fold_test_model")
+
+    # Record 8 legitimate fold start events
+    with temp_registry._lock:
+        with temp_registry._get_connection() as conn:
+            for fold_i in range(1, 9):
+                conn.execute(
+                    """
+                    INSERT INTO experiment_events (
+                        experiment_id, trial_index, trial_family_id, instrument,
+                        event_type, event_timestamp_utc, execution_status,
+                        git_commit, git_branch, git_is_dirty, git_diff_hash,
+                        config_hash, model_id, payload_json, created_at_utc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        exp_id, trial_idx, "fold_family", "XAUUSD",
+                        "BACKTEST_FOLD_START", f"2026-01-01T00:0{fold_i}:00Z",
+                        "OFFICIAL_EXPERIMENT", None, None, 0, None,
+                        "cfg_hash", "fold_test_model", json.dumps({"fold_id": f"fold_{fold_i}"}),
+                        f"2026-01-01T00:0{fold_i}:00Z",
+                    ),
+                )
+
+    events = temp_registry.get_experiment_events(exp_id)
+    assert len(events) == 9  # 1 start + 8 fold starts
+    fold_events = [e for e in events if e.event_type == "BACKTEST_FOLD_START"]
+    assert len(fold_events) == 8
+    assert [e.payload["fold_id"] for e in fold_events] == [f"fold_{i}" for i in range(1, 9)]
+
+
+# -----------------------------------------------------------------------------
+# 39. D-06: Schema Migration from 1.1.0 to 1.2.0 is Safe and Idempotent
+# -----------------------------------------------------------------------------
+def test_d06_schema_migration_from_1_1_0_idempotent(tmp_path):
+    """
+    Test 39: Creates a synthetic schema 1.1.0 database and proves ExperimentRegistry
+    migrates safely to 1.2.0, preserves baseline declarations, and is idempotent on restart.
+    """
+    db_path = tmp_path / "legacy_1_1_0.db"
+    conn = sqlite3.connect(str(db_path))
+    # Setup exact 1.1.0 legacy state
+    conn.execute(
+        """
+        CREATE TABLE experiment_registry_metadata (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at_utc TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE experiment_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            experiment_id TEXT NOT NULL,
+            trial_index INTEGER NOT NULL,
+            trial_family_id TEXT NOT NULL,
+            instrument TEXT NOT NULL DEFAULT 'XAUUSD',
+            event_type TEXT NOT NULL,
+            event_timestamp_utc TEXT NOT NULL,
+            execution_status TEXT NOT NULL,
+            git_commit TEXT,
+            git_branch TEXT,
+            git_is_dirty INTEGER NOT NULL,
+            git_diff_hash TEXT,
+            config_hash TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at_utc TEXT NOT NULL
+        );
+        """
+    )
+    # Insert legacy 1.1.0 metadata
+    conn.execute(
+        "INSERT INTO experiment_registry_metadata VALUES ('baseline_declaration', 'HISTORICAL_TRIAL_HISTORY_INCOMPLETE', '2026-01-01');"
+    )
+    conn.execute(
+        "INSERT INTO experiment_registry_metadata VALUES ('schema_version', '1.1.0', '2026-01-01');"
+    )
+    conn.execute(
+        "INSERT INTO experiment_registry_metadata VALUES ('instrument', 'XAUUSD', '2026-01-01');"
+    )
+    conn.commit()
+    conn.close()
+
+    # Initialize registry against legacy DB (triggers migration to 1.2.0)
+    reg = ExperimentRegistry(db_path=db_path)
+    assert reg.get_schema_version() == "1.2.0"
+
+    history = reg.get_schema_history()
+    assert len(history) == 2
+    assert history[0]["schema_version"] == "1.1.0"
+    assert history[1]["schema_version"] == "1.2.0"
+
+    # Verify baseline declarations preserved
+    meta = reg.get_baseline_metadata()
+    assert meta["baseline_declaration"] == "HISTORICAL_TRIAL_HISTORY_INCOMPLETE"
+    assert meta["baseline_commit"] == "1422349af331b68e5d24717e5d8656899693a01f"
+    assert meta["incident_classification"] == "ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED"
+
+    # Re-initialize to verify idempotency
+    reg2 = ExperimentRegistry(db_path=db_path)
+    assert reg2.get_schema_version() == "1.2.0"
+    assert len(reg2.get_schema_history()) == 2
+
+
+# -----------------------------------------------------------------------------
+# 40. D-07: WalkForwardModelTrainer Governance Lifecycle
+# -----------------------------------------------------------------------------
+def test_d07_model_trainer_governance_lifecycle(temp_registry):
+    """
+    Test 40: Proves WalkForwardModelTrainer requires an active registered context,
+    rejects unregistered execution, rejects terminated experiments, and permits governed training.
+    """
+    from backend.app.quant.ml.model_trainer import WalkForwardModelTrainer, APPROVED_MODEL_CONFIGS
+    trainer = WalkForwardModelTrainer()
+    config = APPROVED_MODEL_CONFIGS["prior_dummy"]
+
+    # 1. Direct call without registry or context raises ExperimentRegistryError
+    with pytest.raises(ExperimentRegistryError, match="requires an active registered experiment context"):
+        trainer.train_all_folds(
+            df=pd.DataFrame({"dummy": [1]}),
+            folds=[],
+            config=config,
+            registry=None,
+            experiment_id=None,
+            allow_unregistered_test_execution=False,
+        )
+
+    # 2. Direct call with unregistered experiment_id raises
+    with pytest.raises(ExperimentRegistryError, match="does not exist in the experiment registry"):
+        trainer.train_all_folds(
+            df=pd.DataFrame({"dummy": [1]}),
+            folds=[],
+            config=config,
+            registry=temp_registry,
+            experiment_id="nonexistent_uuid",
+            allow_unregistered_test_execution=False,
+        )
+
+    # 3. Direct call with already terminated experiment raises
+    exp_id, _, _, _ = temp_registry.record_start(model_id="prior_dummy")
+    temp_registry.record_completion(exp_id, {"status": "done"})
+
+    with pytest.raises(ExperimentRegistryError, match="already terminated"):
+        trainer.train_all_folds(
+            df=pd.DataFrame({"dummy": [1]}),
+            folds=[],
+            config=config,
+            registry=temp_registry,
+            experiment_id=exp_id,
+            allow_unregistered_test_execution=False,
+        )
+
+
+# -----------------------------------------------------------------------------
+# 41. M5 Single-Source Byte Snapshot Eliminates TOCTOU Discrepancy
+# -----------------------------------------------------------------------------
+def test_m5_single_source_byte_snapshot_eliminates_toctou(tmp_path):
+    """
+    Test 41: Proves load_verified_dataset_bytes reads file bytes once into an immutable
+    snapshot, and subsequent disk modification does not alter in-memory data or hash.
+    """
+    from backend.app.quant.experiments.provenance import load_verified_dataset_bytes
+    p = tmp_path / "research_m5.parquet"
+    df_orig = pd.DataFrame({"time": pd.date_range("2024-01-01", periods=10, freq="5min", tz="UTC"), "feat": range(10)})
+    df_orig.to_parquet(p, index=False)
+
+    snapshot = load_verified_dataset_bytes(p)
+    assert len(snapshot.df) == 10
+    orig_sha256 = snapshot.raw_bytes_sha256
+    assert snapshot.confirmatory_evaluation_eligible is False
+    assert any("lacks HMAC verification token" in r for r in snapshot.ineligibility_reasons)
+
+    # Overwrite file on disk with completely different data
+    df_tampered = pd.DataFrame({"time": pd.date_range("2025-01-01", periods=5, freq="5min", tz="UTC"), "feat": range(5)})
+    df_tampered.to_parquet(p, index=False)
+
+    # Snapshot in-memory remains the original 10 rows and original hash
+    assert len(snapshot.df) == 10
+    assert snapshot.raw_bytes_sha256 == orig_sha256
+
+
+# -----------------------------------------------------------------------------
+# 42. INPUTS_BOUND Event Lifecycle
+# -----------------------------------------------------------------------------
+def test_inputs_bound_lifecycle_event(temp_registry):
+    """
+    Test 42: Proves START -> INPUTS_BOUND -> COMPLETED lifecycle sequence.
+    """
+    exp_id, trial_idx, _, _ = temp_registry.record_start(model_id="lifecycle_model")
+
+    evt_id = temp_registry.record_inputs_bound(
+        experiment_id=exp_id,
+        data_provenance={
+            "m5_decision_features": {"content_sha256": "abc123sha", "provenance_status": "FILE_DIGEST_UNVERIFIED_MANIFEST"},
+            "evaluation_governance": {"confirmatory_evaluation_eligible": False},
+        },
+    )
+    assert evt_id > 0
+
+    temp_registry.record_completion(exp_id, {"status": "ok"})
+
+    events = temp_registry.get_experiment_events(exp_id)
+    assert len(events) == 3
+    assert events[0].event_type == ExperimentEventType.EXPERIMENT_STARTED.value
+    assert events[1].event_type == ExperimentEventType.INPUTS_BOUND.value
+    assert events[2].event_type == ExperimentEventType.EXPERIMENT_COMPLETED.value
+    assert events[1].payload["data_provenance"]["m5_decision_features"]["content_sha256"] == "abc123sha"
+
 

@@ -67,7 +67,7 @@ class ExperimentRegistry:
         self._init_database()
 
     def _get_connection(self) -> sqlite3.Connection:
-        """Creates a connection with busy timeout, WAL mode, foreign keys, and FULL synchronous durability."""
+        """Creates a connection with busy timeout, WAL mode, foreign keys, recursive triggers, and FULL synchronous durability."""
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=30.0,
@@ -77,10 +77,11 @@ class ExperimentRegistry:
         conn.execute("PRAGMA synchronous=FULL;")
         conn.execute("PRAGMA busy_timeout = 30000;")
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA recursive_triggers = ON;")
         return conn
 
     def _init_database(self) -> None:
-        """Initializes tables, indices, triggers, and baseline metadata."""
+        """Initializes tables, indices, triggers, baseline metadata, and schema migration history."""
         with self._lock:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
@@ -97,7 +98,21 @@ class ExperimentRegistry:
                         """
                     )
 
-                    # 2. Immutable append-only events table
+                    # 2. Schema migration history table (append-only schema evolution)
+                    cursor.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS experiment_registry_schema_history (
+                            migration_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            schema_version TEXT NOT NULL UNIQUE,
+                            applied_at_utc TEXT NOT NULL,
+                            description TEXT NOT NULL,
+                            parent_version TEXT,
+                            migration_digest TEXT NOT NULL
+                        );
+                        """
+                    )
+
+                    # 3. Immutable append-only events table
                     cursor.execute(
                         """
                         CREATE TABLE IF NOT EXISTS experiment_events (
@@ -121,7 +136,7 @@ class ExperimentRegistry:
                         """
                     )
 
-                    # 3. Indices for efficient querying
+                    # 4. Indices for efficient querying
                     cursor.execute(
                         "CREATE INDEX IF NOT EXISTS idx_exp_events_exp_id ON experiment_events(experiment_id);"
                     )
@@ -135,7 +150,7 @@ class ExperimentRegistry:
                         "CREATE INDEX IF NOT EXISTS idx_exp_events_type ON experiment_events(event_type);"
                     )
 
-                    # 4. Engine-level immutability triggers (strictly reject UPDATE and DELETE)
+                    # 5. Engine-level immutability triggers on experiment_events (UPDATE, DELETE, and REPLACE)
                     cursor.execute(
                         """
                         CREATE TRIGGER IF NOT EXISTS trg_prevent_experiment_event_update
@@ -154,28 +169,51 @@ class ExperimentRegistry:
                         END;
                         """
                     )
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_experiment_event_insert_replace
+                        BEFORE INSERT ON experiment_events
+                        FOR EACH ROW
+                        WHEN NEW.event_id IS NOT NULL AND EXISTS (SELECT 1 FROM experiment_events WHERE event_id = NEW.event_id)
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: experiment_events event_id already exists and cannot be replaced or overwritten.');
+                        END;
+                        """
+                    )
 
-                    # 5. Populate initial baseline declarations if not present
-                    now_utc = datetime.now(timezone.utc).isoformat()
-                    initial_metadata = {
-                        "baseline_declaration": BASELINE_DECLARATION,
-                        "instrument": "XAUUSD",
-                        "registry_activated_at_utc": now_utc,
-                        "historical_trial_count_status": "UNKNOWN_UNTRACKED_PRE_REGISTRY_EXPLORATIONS",
-                        "legacy_candidates": "prior_dummy, multinomial_logistic_regression, lightgbm_multiclass (Phase 4 exploratory)",
-                        "prospective_trial_start_boundary": "1",
-                        "schema_version": "1.1.0",
-                    }
-                    for k, v in initial_metadata.items():
-                        cursor.execute(
-                            """
-                            INSERT OR IGNORE INTO experiment_registry_metadata (key, value, updated_at_utc)
-                            VALUES (?, ?, ?);
-                            """,
-                            (k, v, now_utc),
-                        )
+                    # 6. Schema history immutability triggers (UPDATE, DELETE, and REPLACE on migration_id or schema_version)
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_schema_history_update
+                        BEFORE UPDATE ON experiment_registry_schema_history
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: Schema migration history is strictly append-only and cannot be updated.');
+                        END;
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_schema_history_delete
+                        BEFORE DELETE ON experiment_registry_schema_history
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: Schema migration history cannot be deleted.');
+                        END;
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_schema_history_insert_replace
+                        BEFORE INSERT ON experiment_registry_schema_history
+                        FOR EACH ROW
+                        WHEN (NEW.migration_id IS NOT NULL AND EXISTS (SELECT 1 FROM experiment_registry_schema_history WHERE migration_id = NEW.migration_id))
+                          OR EXISTS (SELECT 1 FROM experiment_registry_schema_history WHERE schema_version = NEW.schema_version)
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: migration_id or schema_version already exists in schema history and cannot be replaced.');
+                        END;
+                        """
+                    )
 
-                    # 6. Baseline metadata immutability triggers (strictly reject UPDATE and DELETE)
+                    # 7. Baseline metadata immutability triggers (UPDATE, DELETE, and REPLACE on key)
                     cursor.execute(
                         """
                         CREATE TRIGGER IF NOT EXISTS trg_prevent_metadata_update
@@ -194,6 +232,78 @@ class ExperimentRegistry:
                         END;
                         """
                     )
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER IF NOT EXISTS trg_prevent_metadata_insert_replace
+                        BEFORE INSERT ON experiment_registry_metadata
+                        FOR EACH ROW
+                        WHEN EXISTS (SELECT 1 FROM experiment_registry_metadata WHERE key = NEW.key)
+                        BEGIN
+                            SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: experiment_registry_metadata key already exists and cannot be replaced or overwritten.');
+                        END;
+                        """
+                    )
+
+                    # 8. Populate initial baseline declarations if not present (explicit existence checks, no INSERT OR IGNORE)
+                    now_utc = datetime.now(timezone.utc).isoformat()
+                    cursor.execute("SELECT key FROM experiment_registry_metadata;")
+                    existing_keys = {row[0] for row in cursor.fetchall()}
+
+                    initial_metadata = {
+                        "baseline_declaration": BASELINE_DECLARATION,
+                        "instrument": "XAUUSD",
+                        "registry_activated_at_utc": now_utc,
+                        "historical_trial_count_status": "UNKNOWN_UNTRACKED_PRE_REGISTRY_EXPLORATIONS",
+                        "legacy_candidates": "prior_dummy, multinomial_logistic_regression, lightgbm_multiclass (Phase 4 exploratory)",
+                        "prospective_trial_start_boundary": "1",
+                        "schema_version": "1.1.0",
+                        "baseline_commit": "1422349af331b68e5d24717e5d8656899693a01f",
+                        "incident_classification": "ACCESS BOUNDARY BREACHED, DOWNSTREAM USE NOT ESTABLISHED",
+                    }
+                    for k, v in initial_metadata.items():
+                        if k not in existing_keys:
+                            cursor.execute(
+                                """
+                                INSERT INTO experiment_registry_metadata (key, value, updated_at_utc)
+                                VALUES (?, ?, ?);
+                                """,
+                                (k, v, now_utc),
+                            )
+
+                    # 9. Populate append-only schema migration history idempotently
+                    cursor.execute("SELECT schema_version FROM experiment_registry_schema_history;")
+                    existing_versions = {row[0] for row in cursor.fetchall()}
+
+                    migrations = [
+                        {
+                            "schema_version": "1.1.0",
+                            "description": "Initial experiment registry schema with immutable events and baseline metadata",
+                            "parent_version": None,
+                            "migration_digest": "3c023d8c1c4f52622e11894d07ef786968db7502bf5805ec6fe29b7dca6079c0",
+                        },
+                        {
+                            "schema_version": "1.2.0",
+                            "description": "Phase 13.1.4: Add schema history, BEFORE INSERT replacement guards, INPUTS_BOUND lifecycle, and prospective baseline fields",
+                            "parent_version": "1.1.0",
+                            "migration_digest": "7a3598d1b28537bb26437cb337dbeaf5f74fafe31dcfdc60d70f90e9dcf5c490",
+                        },
+                    ]
+                    for mig in migrations:
+                        if mig["schema_version"] not in existing_versions:
+                            cursor.execute(
+                                """
+                                INSERT INTO experiment_registry_schema_history (
+                                    schema_version, applied_at_utc, description, parent_version, migration_digest
+                                ) VALUES (?, ?, ?, ?, ?);
+                                """,
+                                (
+                                    mig["schema_version"],
+                                    now_utc,
+                                    mig["description"],
+                                    mig["parent_version"],
+                                    mig["migration_digest"],
+                                ),
+                            )
 
                     cursor.execute("COMMIT;")
                 except Exception as e:
@@ -282,6 +392,93 @@ class ExperimentRegistry:
                 except Exception as e:
                     cursor.execute("ROLLBACK;")
                     raise ExperimentRegistryError(f"Failed to record EXPERIMENT_STARTED for {exp_id}: {e}") from e
+
+    def record_inputs_bound(
+        self,
+        experiment_id: str,
+        data_provenance: Dict[str, Any],
+        event_timestamp_utc: Optional[str] = None,
+    ) -> int:
+        """
+        Appends an immutable INPUTS_BOUND event after dataset snapshot is loaded and verified.
+        Binds exact byte digests, row count, timestamp boundaries, and trust claims.
+        """
+        now_utc = event_timestamp_utc or datetime.now(timezone.utc).isoformat()
+
+        with self._lock:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("BEGIN IMMEDIATE;")
+                try:
+                    cursor.execute(
+                        """
+                        SELECT trial_index, trial_family_id, execution_status,
+                               git_commit, git_branch, git_is_dirty, git_diff_hash,
+                               config_hash, model_id
+                        FROM experiment_events
+                        WHERE experiment_id = ? AND event_type = ?
+                        ORDER BY event_id ASC LIMIT 1;
+                        """,
+                        (experiment_id, ExperimentEventType.EXPERIMENT_STARTED.value),
+                    )
+                    row = cursor.fetchone()
+                    if not row:
+                        raise ExperimentRegistryError(
+                            f"Cannot bind inputs for experiment {experiment_id}: no EXPERIMENT_STARTED event found."
+                        )
+
+                    (
+                        trial_index,
+                        trial_family_id,
+                        execution_status,
+                        git_commit,
+                        git_branch,
+                        git_is_dirty,
+                        git_diff_hash,
+                        config_hash,
+                        model_id,
+                    ) = row
+
+                    payload = {
+                        "data_provenance": sanitize_json_payload(data_provenance),
+                        "status": "INPUTS_BOUND",
+                    }
+                    payload_json = json.dumps(payload, allow_nan=False)
+
+                    cursor.execute(
+                        """
+                        INSERT INTO experiment_events (
+                            experiment_id, trial_index, trial_family_id, instrument,
+                            event_type, event_timestamp_utc, execution_status,
+                            git_commit, git_branch, git_is_dirty, git_diff_hash,
+                            config_hash, model_id, payload_json, created_at_utc
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            experiment_id,
+                            trial_index,
+                            trial_family_id,
+                            "XAUUSD",
+                            ExperimentEventType.INPUTS_BOUND.value,
+                            now_utc,
+                            execution_status,
+                            git_commit,
+                            git_branch,
+                            git_is_dirty,
+                            git_diff_hash,
+                            config_hash,
+                            model_id,
+                            payload_json,
+                            datetime.now(timezone.utc).isoformat(),
+                        ),
+                    )
+                    event_id = cursor.lastrowid
+                    cursor.execute("COMMIT;")
+                    logger.info(f"Registered INPUTS_BOUND: id={experiment_id}, trial_index={trial_index}")
+                    return event_id
+                except Exception as e:
+                    cursor.execute("ROLLBACK;")
+                    raise ExperimentRegistryError(f"Failed to record INPUTS_BOUND for {experiment_id}: {e}") from e
 
     def record_completion(
         self,
@@ -634,6 +831,96 @@ class ExperimentRegistry:
             cursor = conn.cursor()
             cursor.execute("SELECT key, value FROM experiment_registry_metadata;")
             return {row[0]: row[1] for row in cursor.fetchall()}
+
+    def get_schema_version(self) -> str:
+        """Returns the latest active schema version from schema history."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT schema_version FROM experiment_registry_schema_history ORDER BY migration_id DESC LIMIT 1;"
+            )
+            row = cursor.fetchone()
+            if row:
+                return str(row[0])
+            # Fallback to metadata if schema history is empty
+            cursor.execute("SELECT value FROM experiment_registry_metadata WHERE key = 'schema_version';")
+            m_row = cursor.fetchone()
+            return str(m_row[0]) if m_row else "1.1.0"
+
+    def get_schema_history(self) -> List[Dict[str, Any]]:
+        """Returns the full chronological append-only schema migration history."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT migration_id, schema_version, applied_at_utc, description, parent_version, migration_digest
+                FROM experiment_registry_schema_history
+                ORDER BY migration_id ASC;
+                """
+            )
+            return [
+                {
+                    "migration_id": r[0],
+                    "schema_version": r[1],
+                    "applied_at_utc": r[2],
+                    "description": r[3],
+                    "parent_version": r[4],
+                    "migration_digest": r[5],
+                }
+                for r in cursor.fetchall()
+            ]
+
+    def validate_registered_context(self, experiment_id: str) -> ExperimentRecord:
+        """
+        Validates that experiment_id represents an active, non-terminated research trial:
+        1. Must exist and have exactly one committed EXPERIMENT_STARTED event.
+        2. Instrument must be 'XAUUSD'.
+        3. Trial index must be >= 1.
+        4. Must NOT have any terminal event (EXPERIMENT_COMPLETED, EXPERIMENT_FAILED, EXPERIMENT_INTERRUPTED).
+
+        Raises ExperimentRegistryError if invalid or already terminated.
+        Returns the start ExperimentRecord.
+        """
+        events = self.get_experiment_events(experiment_id)
+        if not events:
+            raise ExperimentRegistryError(
+                f"CRITICAL: experiment_id '{experiment_id}' does not exist in the experiment registry."
+            )
+
+        start_events = [e for e in events if e.event_type == ExperimentEventType.EXPERIMENT_STARTED.value]
+        if len(start_events) != 1:
+            raise ExperimentRegistryError(
+                f"CRITICAL: experiment_id '{experiment_id}' must have exactly one EXPERIMENT_STARTED event, "
+                f"found {len(start_events)}."
+            )
+
+        start_rec = start_events[0]
+        if start_rec.instrument != "XAUUSD":
+            raise ExperimentRegistryError(
+                f"CRITICAL: experiment_id '{experiment_id}' has instrument '{start_rec.instrument}', expected 'XAUUSD'."
+            )
+
+        if start_rec.trial_index < 1:
+            raise ExperimentRegistryError(
+                f"CRITICAL: experiment_id '{experiment_id}' has invalid trial_index {start_rec.trial_index}."
+            )
+
+        terminal_events = [
+            e for e in events
+            if e.event_type in (
+                ExperimentEventType.EXPERIMENT_COMPLETED.value,
+                ExperimentEventType.EXPERIMENT_FAILED.value,
+                ExperimentEventType.EXPERIMENT_INTERRUPTED.value,
+            )
+        ]
+        if terminal_events:
+            terminal_types = [t.event_type for t in terminal_events]
+            raise ExperimentRegistryError(
+                f"CRITICAL: experiment_id '{experiment_id}' is already terminated with event(s): {terminal_types}. "
+                "Further execution under a terminated experiment context is strictly prohibited."
+            )
+
+        return start_rec
 
     def execute_raw_immutable_test(self, query: str, params: Tuple[Any, ...] = ()) -> None:
         """
