@@ -14,7 +14,7 @@ def test_labeling_execution_timing_and_bid_ask_pricing():
     """
     Verify:
     1. Execution timing invariant: t_entry > t_decision.
-    2. Long enters at executable Ask; Short enters at executable Bid.
+    2. Long enters at executable Open Ask; Short enters at executable Open Bid.
     """
     config = TripleBarrierConfig(latency_ms=100, vertical_horizon_minutes=15)
     labeler = TripleBarrierLabeler(config=config)
@@ -28,16 +28,23 @@ def test_labeling_execution_timing_and_bid_ask_pricing():
 
     # M1 price action starting from 14:05 to 14:20
     m1_dates = pd.date_range("2024-05-01 14:05:00", "2024-05-01 14:20:00", freq="1min", tz="UTC")
-    # Entry at 14:06 has bid=2300.0, ask=2300.25 (spread=0.25)
+    # Entry at 14:06 has bid_open=2300.0, ask_open=2300.25 (spread=0.25)
+    n_bars = len(m1_dates)
     df_m1 = pd.DataFrame({
         "timestamp": m1_dates,
-        "open": 2300.125,
-        "high": 2300.5,
-        "low": 2299.5,
-        "close": 2300.125,
-        "bid": 2300.0,
-        "ask": 2300.25,
-        "spread": 0.25
+        "open": [2300.125] * n_bars,
+        "high": [2300.5] * n_bars,
+        "low": [2299.5] * n_bars,
+        "close": [2300.125] * n_bars,
+        "bid_open": [2300.0] * n_bars,
+        "bid_high": [2300.375] * n_bars,
+        "bid_low": [2299.375] * n_bars,
+        "bid_close": [2300.0] * n_bars,
+        "ask_open": [2300.25] * n_bars,
+        "ask_high": [2300.625] * n_bars,
+        "ask_low": [2299.625] * n_bars,
+        "ask_close": [2300.25] * n_bars,
+        "spread": [0.25] * n_bars,
     })
 
     labeled = labeler.label_dataset(df_m5, df_m1)
@@ -46,9 +53,8 @@ def test_labeling_execution_timing_and_bid_ask_pricing():
     row = labeled.iloc[0]
 
     # Timing checks
-    assert row["entry_timestamp"] == pd.Timestamp("2024-05-01 14:06:00", tz="UTC")
-    assert row["feature_available_at"] == pd.Timestamp("2024-05-01 14:05:00.100000", tz="UTC")
-    assert row["entry_timestamp"] > row["feature_available_at"]
+    assert row["entry_timestamp"] == "2024-05-01 14:06:00+00:00"
+    assert row["feature_available_at"] == "2024-05-01 14:05:00.100000+00:00"
 
     # Entry quote verification: Long entered at Ask (2300.25), Short entered at Bid (2300.00)
     assert row["long_entry_price"] == 2300.25
@@ -74,24 +80,37 @@ def test_intrabar_collision_conservative_stop_first():
         "is_warmup": [0]
     })
 
-    # At 14:06 entry: bid=2300.0, ask=2300.20
-    # At 14:07: massive intrabar candle with High=2310.0 (touches TP) and Low=2290.0 (touches SL)
+    # At 14:06 entry: bid_open=2300.0, ask_open=2300.20
+    # At 14:07: massive intrabar candle with High=2315.0 (touches TP) and Low=2290.0 (touches SL)
     m1_dates = pd.date_range("2024-05-01 14:05:00", "2024-05-01 14:15:00", freq="1min", tz="UTC")
-    highs = [2300.5] * len(m1_dates)
-    lows = [2299.5] * len(m1_dates)
+    n_bars = len(m1_dates)
+    bid_highs = [2300.4] * n_bars
+    bid_lows = [2299.6] * n_bars
+    ask_highs = [2300.6] * n_bars
+    ask_lows = [2299.8] * n_bars
     # Mutate 14:07 bar (index 2: 14:05 is 0, 14:06 is 1, 14:07 is 2)
-    highs[2] = 2315.0  # Would trigger TP for long
-    lows[2] = 2290.0   # Would trigger SL for long
+    # Long TP = 2300.20 + 4.0 = 2304.20, SL = 2300.20 - 2.0 = 2298.20
+    # Short TP = 2300.0 - 4.0 = 2296.0, SL = 2300.0 + 2.0 = 2302.0
+    bid_highs[2] = 2315.0  # touches Long TP (>= 2304.20)
+    bid_lows[2] = 2290.0   # touches Long SL (<= 2298.20)
+    ask_highs[2] = 2315.2  # touches Short SL (>= 2302.0)
+    ask_lows[2] = 2290.2   # touches Short TP (<= 2296.0)
 
     df_m1 = pd.DataFrame({
         "timestamp": m1_dates,
-        "open": 2300.0,
-        "high": highs,
-        "low": lows,
-        "close": 2300.0,
-        "bid": 2300.0,
-        "ask": 2300.20,
-        "spread": 0.20
+        "open": [2300.1] * n_bars,
+        "high": bid_highs,
+        "low": bid_lows,
+        "close": [2300.1] * n_bars,
+        "bid_open": [2300.0] * n_bars,
+        "bid_high": bid_highs,
+        "bid_low": bid_lows,
+        "bid_close": [2300.0] * n_bars,
+        "ask_open": [2300.20] * n_bars,
+        "ask_high": ask_highs,
+        "ask_low": ask_lows,
+        "ask_close": [2300.20] * n_bars,
+        "spread": [0.20] * n_bars,
     })
 
     labeled = labeler.label_dataset(df_m5, df_m1)
@@ -120,20 +139,30 @@ def test_three_class_directional_labeling():
     })
 
     m1_dates = pd.date_range("2024-05-01 14:05:00", "2024-05-01 14:20:00", freq="1min", tz="UTC")
+    n_bars = len(m1_dates)
     # Upward rally starting at 14:07
-    highs = [2301.0] * len(m1_dates)
-    lows = [2299.0] * len(m1_dates)
-    highs[2] = 2308.0  # Strong upward break touching long TP
+    bid_highs = [2300.9] * n_bars
+    bid_lows = [2299.1] * n_bars
+    ask_highs = [2301.1] * n_bars
+    ask_lows = [2299.3] * n_bars
+    # Long TP = 2300.20 + 4.0 = 2304.20
+    bid_highs[2] = 2308.0  # Strong upward break touching long TP
 
     df_m1 = pd.DataFrame({
         "timestamp": m1_dates,
-        "open": 2300.0,
-        "high": highs,
-        "low": lows,
-        "close": 2300.0,
-        "bid": 2300.0,
-        "ask": 2300.20,
-        "spread": 0.20
+        "open": [2300.0] * n_bars,
+        "high": bid_highs,
+        "low": bid_lows,
+        "close": [2300.0] * n_bars,
+        "bid_open": [2300.0] * n_bars,
+        "bid_high": bid_highs,
+        "bid_low": bid_lows,
+        "bid_close": [2300.0] * n_bars,
+        "ask_open": [2300.20] * n_bars,
+        "ask_high": ask_highs,
+        "ask_low": ask_lows,
+        "ask_close": [2300.20] * n_bars,
+        "spread": [0.20] * n_bars,
     })
 
     labeled = labeler.label_dataset(df_m5, df_m1)
