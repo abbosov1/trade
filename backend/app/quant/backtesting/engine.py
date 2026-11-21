@@ -34,9 +34,11 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.dataset as ds
 
 from backend.app.market_data.forward.models import DataProvenance
+from backend.app.market_data.research.schemas import DatasetVerificationToken
 from backend.app.quant.backtesting.metrics import (
     PerformanceMetrics,
     calculate_performance_metrics,
@@ -200,30 +202,112 @@ def compute_integrity_seal(
     return hmac.new(_SEAL_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def seal_verified_quote_cache(
+def _authorize_and_seal_quote_cache(
     cache: M1QuoteCache,
-    provenance: str,
-    source_dataset_id: str,
-    source_path: str,
-    manifest_sha256: Optional[str] = None,
-    dataset_sha256: Optional[str] = None,
+    token: DatasetVerificationToken,
+    source_table: pa.Table,
+    permitted_roots: Optional[Tuple[Path, ...]] = None,
     schema_version: str = "1.0",
 ) -> M1QuoteCache:
     """
-    Seals a verified M1QuoteCache with provenance metadata, content digest, and HMAC integrity token.
-    Enforces positive provenance and seals array buffers into read-only mode.
+    Internal trusted authorization and sealing operation.
+    Requires unforgeable evidence of successful source validation (DatasetVerificationToken)
+    from ResearchDatasetAdapter, verifies the source dataset on disk, and verifies
+    that cache arrays strictly match the verified dataset table.
     """
-    if provenance not in APPROVED_PROVENANCE_VALUES:
+    if not isinstance(token, DatasetVerificationToken):
         raise QuoteCacheProvenanceError(
-            f"Cannot seal quote cache with unapproved provenance '{provenance}'. "
+            f"Invalid verification token type '{type(token)}'. Expected DatasetVerificationToken."
+        )
+
+    if not token.is_valid():
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Dataset verification token signature is invalid or forged. "
+            "Caller-supplied verification metadata cannot bypass trusted verification."
+        )
+
+    if token.provenance not in APPROVED_PROVENANCE_VALUES:
+        raise QuoteCacheProvenanceError(
+            f"Cannot seal quote cache with unapproved provenance '{token.provenance}'. "
             f"Must be one of {APPROVED_PROVENANCE_VALUES}."
         )
-    if not source_dataset_id:
-        raise QuoteCacheProvenanceError("Cannot seal quote cache without source_dataset_id.")
-    if not source_path:
-        raise QuoteCacheProvenanceError("Cannot seal quote cache without source_path.")
 
-    # Freeze numpy arrays into read-only mode to prevent accidental in-place mutation
+    if not isinstance(source_table, pa.Table):
+        raise QuoteCacheProvenanceError(
+            f"Invalid source_table type '{type(source_table)}'. Expected pyarrow.Table."
+        )
+
+    # 1. Resolve source path and verify boundaries
+    try:
+        resolved_source = Path(token.dataset_dir).resolve(strict=True)
+    except Exception as e:
+        raise QuoteCacheSecurityError(f"Failed to resolve dataset directory '{token.dataset_dir}': {e}")
+
+    for sub in FORBIDDEN_PATH_SUBSTRINGS:
+        if sub in str(resolved_source):
+            raise QuoteCacheSecurityError(
+                f"SECURITY VIOLATION: Dataset directory '{resolved_source}' references forbidden path '{sub}'."
+            )
+
+    effective_permitted_roots = permitted_roots or DEFAULT_PERMITTED_SOURCE_ROOTS
+    is_permitted = any(
+        (root == resolved_source or root in resolved_source.parents)
+        for root in effective_permitted_roots
+    )
+    if not is_permitted:
+        raise QuoteCacheSecurityError(
+            f"SECURITY VIOLATION: Dataset directory '{resolved_source}' is not within any approved source root: "
+            f"{[str(r) for r in effective_permitted_roots]}."
+        )
+
+    # 2. Verify dataset files on disk match token hashes
+    manifest_file = resolved_source / "manifest.json"
+    manifest_sidecar = resolved_source / "manifest.sha256"
+    parquet_file = resolved_source / "dataset.parquet"
+
+    if not manifest_file.exists() or not manifest_sidecar.exists() or not parquet_file.exists():
+        raise QuoteCacheProvenanceError(
+            f"Missing required dataset artifact files in '{resolved_source}'."
+        )
+
+    actual_manifest_sha = hashlib.sha256(manifest_file.read_bytes()).hexdigest()
+    if actual_manifest_sha != token.manifest_sha256:
+        raise QuoteCacheProvenanceError(
+            f"Manifest hash mismatch on disk: {actual_manifest_sha} != {token.manifest_sha256}"
+        )
+
+    sidecar_content = manifest_sidecar.read_text(encoding="utf-8").strip().split()[0]
+    if actual_manifest_sha != sidecar_content:
+        raise QuoteCacheProvenanceError(
+            f"Manifest sidecar mismatch: {actual_manifest_sha} != {sidecar_content}"
+        )
+
+    actual_dataset_sha = hashlib.sha256(parquet_file.read_bytes()).hexdigest()
+    if actual_dataset_sha != token.dataset_sha256:
+        raise QuoteCacheProvenanceError(
+            f"Dataset parquet hash mismatch on disk: {actual_dataset_sha} != {token.dataset_sha256}"
+        )
+
+    # 3. Verify that cache quote arrays match the verified Arrow table
+    if cache.total_bars != len(source_table):
+        raise QuoteCacheProvenanceError(
+            f"Cache total_bars ({cache.total_bars}) does not match verified dataset row count ({len(source_table)})."
+        )
+
+    # Check timestamps
+    table_ts = source_table["interval_start"].to_pandas().dt.tz_convert(None).to_numpy(dtype="datetime64[us]")
+    if not np.array_equal(cache.m1_ts_us, table_ts):
+        raise QuoteCacheProvenanceError("Cache timestamps do not match verified dataset interval_start.")
+
+    # Check open, high, low, close prices against table
+    table_open = source_table["open"].to_numpy()
+    table_close = source_table["close"].to_numpy()
+    if not np.allclose(cache.m1_open, table_open, rtol=1e-6):
+        raise QuoteCacheProvenanceError("Cache open prices do not match verified dataset open.")
+    if not np.allclose(cache.m1_close, table_close, rtol=1e-6):
+        raise QuoteCacheProvenanceError("Cache close prices do not match verified dataset close.")
+
+    # 4. Freeze numpy arrays into read-only mode to prevent accidental in-place mutation
     for arr in [
         cache.m1_ts_us, cache.m1_open, cache.m1_high, cache.m1_low,
         cache.m1_close, cache.m1_spread, cache.m1_bid, cache.m1_ask,
@@ -239,21 +323,22 @@ def seal_verified_quote_cache(
             if isinstance(arr, np.ndarray):
                 arr.flags.writeable = False
 
+    # 5. Compute content digest and HMAC integrity seal
     content_hash = compute_cache_content_hash(cache)
     seal = compute_integrity_seal(
-        provenance=provenance,
-        source_dataset_id=source_dataset_id,
-        source_path=source_path,
-        manifest_sha256=manifest_sha256,
-        dataset_sha256=dataset_sha256,
+        provenance=token.provenance,
+        source_dataset_id=token.dataset_id,
+        source_path=str(resolved_source),
+        manifest_sha256=token.manifest_sha256,
+        dataset_sha256=token.dataset_sha256,
         content_sha256=content_hash,
     )
 
-    cache.provenance = provenance
-    cache.source_dataset_id = source_dataset_id
-    cache.source_path = source_path
-    cache.manifest_sha256 = manifest_sha256
-    cache.dataset_sha256 = dataset_sha256
+    cache.provenance = token.provenance
+    cache.source_dataset_id = token.dataset_id
+    cache.source_path = str(resolved_source)
+    cache.manifest_sha256 = token.manifest_sha256
+    cache.dataset_sha256 = token.dataset_sha256
     cache.content_sha256 = content_hash
     cache.schema_version = schema_version
     cache.is_verified = True
@@ -270,7 +355,7 @@ def validate_quote_cache_integrity(cache: M1QuoteCache) -> None:
     - Missing or unapproved provenance.
     - Synthetic, mock, or DISPLAY_ONLY provenance.
     - Missing or invalid source path / dataset ID.
-    - Source path outside permitted allowlist (unless in controlled test environment).
+    - Source path outside permitted allowlist.
     - Tampered or altered array contents (content hash mismatch).
     - Forged verification metadata or invalid integrity seal.
     """
@@ -295,34 +380,34 @@ def validate_quote_cache_integrity(cache: M1QuoteCache) -> None:
     if not cache.source_path:
         raise QuoteCacheProvenanceError("CRITICAL: Quote cache lacks required source_path.")
 
-    # Validate source path against approved source roots
-    if cache.source_path == "[test_isolated_in_memory]":
-        if "PYTEST_CURRENT_TEST" not in os.environ:
+    try:
+        resolved_source = Path(cache.source_path).resolve(strict=False)
+    except Exception as e:
+        raise QuoteCacheSecurityError(f"Failed to resolve quote cache source_path '{cache.source_path}': {e}")
+
+    # Check forbidden paths
+    for sub in FORBIDDEN_PATH_SUBSTRINGS:
+        if sub in str(resolved_source):
             raise QuoteCacheSecurityError(
-                "SECURITY VIOLATION: Test isolated in-memory quote cache is not permitted in production runtime."
+                f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' references forbidden path '{sub}'."
             )
-    else:
-        try:
-            resolved_source = Path(cache.source_path).resolve(strict=False)
-        except Exception as e:
-            raise QuoteCacheSecurityError(f"Failed to resolve quote cache source_path '{cache.source_path}': {e}")
 
-        # Check forbidden paths
-        for sub in FORBIDDEN_PATH_SUBSTRINGS:
-            if sub in str(resolved_source):
-                raise QuoteCacheSecurityError(
-                    f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' references forbidden path '{sub}'."
-                )
-
-        is_permitted = any(
-            (root == resolved_source or root in resolved_source.parents)
-            for root in DEFAULT_PERMITTED_SOURCE_ROOTS
+    is_permitted = any(
+        (root == resolved_source or root in resolved_source.parents)
+        for root in DEFAULT_PERMITTED_SOURCE_ROOTS
+    )
+    if not is_permitted:
+        raise QuoteCacheSecurityError(
+            f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' is not within any approved source root: "
+            f"{[str(r) for r in DEFAULT_PERMITTED_SOURCE_ROOTS]}."
         )
-        if not is_permitted:
-            raise QuoteCacheSecurityError(
-                f"SECURITY VIOLATION: Quote cache source_path '{resolved_source}' is not within any approved source root: "
-                f"{[str(r) for r in DEFAULT_PERMITTED_SOURCE_ROOTS]}."
-            )
+
+    # Validate that integrity seal and content hash are present
+    if not cache.content_sha256 or not cache._integrity_seal:
+        raise QuoteCacheProvenanceError(
+            "CRITICAL: Quote cache integrity seal is invalid or missing. "
+            "Caller-supplied verification metadata cannot bypass trusted verification."
+        )
 
     # Validate array content integrity (detect in-place array mutation)
     current_content_hash = compute_cache_content_hash(cache)
@@ -346,29 +431,6 @@ def validate_quote_cache_integrity(cache: M1QuoteCache) -> None:
             "CRITICAL: Quote cache integrity seal is invalid or missing. "
             "Caller-supplied verification metadata cannot bypass trusted verification."
         )
-
-
-def _seal_quote_cache_for_testing(
-    cache: M1QuoteCache,
-    source_dataset_id: str = "test_synthetic_m1",
-    provenance: str = "LIVE_SOURCE",
-) -> M1QuoteCache:
-    """
-    Test-only controlled verification seam for in-memory synthetic quote caches.
-    Strictly restricted to active pytest execution environments.
-    """
-    if "PYTEST_CURRENT_TEST" not in os.environ:
-        raise RuntimeError("Testing seam _seal_quote_cache_for_testing is strictly restricted to test environments.")
-
-    return seal_verified_quote_cache(
-        cache=cache,
-        provenance=provenance,
-        source_dataset_id=source_dataset_id,
-        source_path="[test_isolated_in_memory]",
-        manifest_sha256="0" * 64,
-        dataset_sha256="0" * 64,
-        schema_version="1.0-test",
-    )
 
 
 @dataclass

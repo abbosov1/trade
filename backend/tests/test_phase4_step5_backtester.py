@@ -15,13 +15,20 @@ Verifies:
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from backend.app.market_data.research.adapter import ResearchDatasetAdapter
+from backend.app.market_data.research.builder import compute_file_sha256
+from backend.app.market_data.research.schemas import (
+    DatasetManifest,
+    RESEARCH_DATASET_ARROW_SCHEMA,
+)
 from backend.app.quant.backtesting.engine import (
     BacktestConfig,
     InstitutionalBacktester,
     M1QuoteCache,
-    _seal_quote_cache_for_testing,
 )
 from backend.app.quant.backtesting.metrics import (
     calculate_performance_metrics,
@@ -78,50 +85,96 @@ def synthetic_backtest_predictions_df() -> pd.DataFrame:
     return pd.DataFrame(data)
 
 
-@pytest.fixture
-def synthetic_m1_quote_cache() -> M1QuoteCache:
-    """Creates a deterministic synthetic M1 quote cache covering the full 100-bar test horizon."""
-    n_bars = 720  # 12 hours of M1 bars covering 2024-01-01 00:00 to 12:00 UTC
-    timestamps = pd.date_range("2024-01-01 00:00:00", periods=n_bars, freq="1min", tz="UTC")
-    ts_us = timestamps.tz_convert(None).to_numpy(dtype="datetime64[us]")
+def create_verified_research_dataset_fixture(
+    dataset_dir: Path,
+    n_bars: int = 720,
+    start_time: str = "2024-01-01 00:00:00",
+    open_bid_val: float = 2000.0,
+    open_ask_val: float = 2000.25,
+    high_bid_val: float = 2006.0,
+    high_ask_val: float = 2006.25,
+    low_bid_val: float = 1999.0,
+    low_ask_val: float = 1999.25,
+    close_bid_val: float = 2005.0,
+    close_ask_val: float = 2005.25,
+) -> Path:
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    timestamps = pd.date_range(start_time, periods=n_bars, freq="1min", tz="UTC")
+    t_end = timestamps + pd.Timedelta(minutes=1)
 
-    open_bid = np.full(n_bars, 2000.0, dtype=np.float64)
-    open_ask = np.full(n_bars, 2000.25, dtype=np.float64)
-    high_bid = np.full(n_bars, 2001.0, dtype=np.float64)
-    high_ask = np.full(n_bars, 2001.25, dtype=np.float64)
-    low_bid = np.full(n_bars, 1999.0, dtype=np.float64)
-    low_ask = np.full(n_bars, 1999.25, dtype=np.float64)
-    close_bid = np.full(n_bars, 2005.0, dtype=np.float64)
-    close_ask = np.full(n_bars, 2005.25, dtype=np.float64)
+    spread_val = round(open_ask_val - open_bid_val, 5)
+    open_val = (open_bid_val + open_ask_val) / 2.0
+    high_val = (high_bid_val + high_ask_val) / 2.0
+    low_val = (low_bid_val + low_ask_val) / 2.0
+    close_val = (close_bid_val + close_ask_val) / 2.0
 
-    mid_open = (open_bid + open_ask) / 2.0
-    mid_high = (high_bid + high_ask) / 2.0
-    mid_low = (low_bid + low_ask) / 2.0
-    mid_close = (close_bid + close_ask) / 2.0
-    spread = open_ask - open_bid
+    cols = {
+        "symbol": ["XAUUSD"] * n_bars,
+        "timeframe": ["M1"] * n_bars,
+        "interval_start": timestamps.to_pydatetime().tolist(),
+        "interval_end": t_end.to_pydatetime().tolist(),
+        "first_observation_timestamp": timestamps.to_pydatetime().tolist(),
+        "last_observation_timestamp": t_end.to_pydatetime().tolist(),
+        "bid_open": np.full(n_bars, open_bid_val, dtype=np.float64),
+        "bid_high": np.full(n_bars, high_bid_val, dtype=np.float64),
+        "bid_low": np.full(n_bars, low_bid_val, dtype=np.float64),
+        "bid_close": np.full(n_bars, close_bid_val, dtype=np.float64),
+        "ask_open": np.full(n_bars, open_ask_val, dtype=np.float64),
+        "ask_high": np.full(n_bars, high_ask_val, dtype=np.float64),
+        "ask_low": np.full(n_bars, low_ask_val, dtype=np.float64),
+        "ask_close": np.full(n_bars, close_ask_val, dtype=np.float64),
+        "open": np.full(n_bars, open_val, dtype=np.float64),
+        "high": np.full(n_bars, high_val, dtype=np.float64),
+        "low": np.full(n_bars, low_val, dtype=np.float64),
+        "close": np.full(n_bars, close_val, dtype=np.float64),
+        "tick_count": np.full(n_bars, 20, dtype=np.int64),
+        "tick_volume": np.full(n_bars, 20.0, dtype=np.float64),
+        "provenance": ["LIVE_SOURCE"] * n_bars,
+        "source_session_id": ["test_sess_001"] * n_bars,
+        "quality_classification": ["COMPLETE"] * n_bars,
+        "is_partial": [False] * n_bars,
+        "expected_duration_seconds": np.full(n_bars, 60.0, dtype=np.float64),
+        "observed_duration_seconds": np.full(n_bars, 60.0, dtype=np.float64),
+        "completeness_ratio": np.full(n_bars, 1.0, dtype=np.float64),
+        "is_research_eligible": [True] * n_bars,
+        "gap_count": np.full(n_bars, 0, dtype=np.int64),
+        "uncovered_gap_seconds": np.full(n_bars, 0.0, dtype=np.float64),
+    }
+    table = pa.Table.from_pydict(cols, schema=RESEARCH_DATASET_ARROW_SCHEMA)
+    pq_path = dataset_dir / "dataset.parquet"
+    pq.write_table(table, pq_path)
 
-    raw_cache = M1QuoteCache(
-        m1_ts_us=ts_us,
-        m1_open=mid_open,
-        m1_high=mid_high,
-        m1_low=mid_low,
-        m1_close=mid_close,
-        m1_spread=spread,
-        m1_bid=close_bid,
-        m1_ask=close_ask,
-        total_bars=n_bars,
-        min_timestamp=str(timestamps[0]),
-        max_timestamp=str(timestamps[-1]),
-        _m1_open_bid=open_bid,
-        _m1_high_bid=high_bid,
-        _m1_low_bid=low_bid,
-        _m1_close_bid=close_bid,
-        _m1_open_ask=open_ask,
-        _m1_high_ask=high_ask,
-        _m1_low_ask=low_ask,
-        _m1_close_ask=close_ask,
+    exc_path = dataset_dir / "exclusions.jsonl"
+    exc_path.write_text("", encoding="utf-8")
+
+    manifest = DatasetManifest(
+        dataset_id=dataset_dir.name,
+        symbol="XAUUSD",
+        timeframe="M1",
+        dataset_sha256=compute_file_sha256(pq_path),
+        exclusions_sha256=compute_file_sha256(exc_path),
+        eligible_bars_retained=n_bars,
     )
-    return _seal_quote_cache_for_testing(raw_cache)
+    man_path = dataset_dir / "manifest.json"
+    man_path.write_text(manifest.to_json(), encoding="utf-8")
+
+    sidecar_path = dataset_dir / "manifest.sha256"
+    sidecar_path.write_text(f"{compute_file_sha256(man_path)}  manifest.json\n", encoding="utf-8")
+
+    return dataset_dir
+
+
+@pytest.fixture
+def synthetic_m1_quote_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> M1QuoteCache:
+    """Creates a deterministic genuine verified research dataset M1 quote cache covering the full test horizon."""
+    dataset_root = tmp_path / "research_datasets"
+    ds_dir = create_verified_research_dataset_fixture(dataset_root / "ds_test_m1", n_bars=720)
+    monkeypatch.setattr(
+        "backend.app.quant.backtesting.engine.DEFAULT_PERMITTED_SOURCE_ROOTS",
+        (dataset_root.resolve(),),
+    )
+    adapter = ResearchDatasetAdapter(dataset_root=dataset_root)
+    return adapter.to_m1_quote_cache(ds_dir)
 
 
 # =========================================================================

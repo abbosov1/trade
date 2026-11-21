@@ -9,8 +9,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+import hashlib
+import hmac
 import json
 from pathlib import Path
+import secrets
 from typing import Any, Dict, List, Optional
 
 import pyarrow as pa
@@ -310,6 +313,50 @@ class VerificationResult:
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+# Secret per-process handoff token for authorizing quote cache from verified research datasets
+_HANDOFF_SECRET: bytes = secrets.token_bytes(32)
+
+
+@dataclass(frozen=True)
+class DatasetVerificationToken:
+    """
+    Cryptographically signed verification token issued exclusively by
+    ResearchDatasetAdapter upon successful dataset verification.
+    Cannot be fabricated by caller supplying arbitrary metadata or booleans.
+    """
+    dataset_id: str
+    dataset_dir: str
+    manifest_sha256: str
+    dataset_sha256: str
+    provenance: str
+    signature: str
+
+    @classmethod
+    def issue(
+        cls,
+        dataset_id: str,
+        dataset_dir: str,
+        manifest_sha256: str,
+        dataset_sha256: str,
+        provenance: str,
+    ) -> "DatasetVerificationToken":
+        payload = f"{dataset_id}:{dataset_dir}:{manifest_sha256}:{dataset_sha256}:{provenance}"
+        sig = hmac.new(_HANDOFF_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        return cls(
+            dataset_id=dataset_id,
+            dataset_dir=dataset_dir,
+            manifest_sha256=manifest_sha256,
+            dataset_sha256=dataset_sha256,
+            provenance=provenance,
+            signature=sig,
+        )
+
+    def is_valid(self) -> bool:
+        payload = f"{self.dataset_id}:{self.dataset_dir}:{self.manifest_sha256}:{self.dataset_sha256}:{self.provenance}"
+        expected = hmac.new(_HANDOFF_SECRET, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(self.signature, expected)
 
 
 # ---------------------------------------------------------------------------

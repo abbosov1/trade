@@ -26,7 +26,7 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -37,13 +37,16 @@ from backend.app.market_data.forward.models import DataProvenance
 from backend.app.market_data.research.builder import DatasetVerifier
 from backend.app.market_data.research.schemas import (
     BuildSourceMode,
+    DatasetVerificationToken,
     IntegrityVerificationError,
     RESEARCH_DATASET_ARROW_SCHEMA,
     ResearchDatasetError,
     SecurityBoundaryError,
     VerificationResult,
 )
-from backend.app.quant.backtesting.engine import M1QuoteCache, seal_verified_quote_cache
+
+if TYPE_CHECKING:
+    from backend.app.quant.backtesting.engine import M1QuoteCache
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +86,7 @@ class ResearchDatasetAdapter:
             dataset_root: Allowed dataset directory root. Defaults to data/research_datasets.
         """
         self.dataset_root = Path(dataset_root or DEFAULT_DATASET_ROOT)
+        self._last_verification_token: Optional[DatasetVerificationToken] = None
 
     def _validate_and_resolve_path(self, dataset_dir: Union[str, Path]) -> Path:
         """
@@ -175,13 +179,24 @@ class ResearchDatasetAdapter:
         # 3. Parse Parquet table directly from verified in-memory buffer
         table = pq.read_table(pa.BufferReader(parquet_bytes))
 
+        # Issue cryptographically signed DatasetVerificationToken for trusted cache authorization
+        token = DatasetVerificationToken.issue(
+            dataset_id=str(manifest_data.get("dataset_id", target_dir.name)),
+            dataset_dir=str(target_dir),
+            manifest_sha256=actual_manifest_hash,
+            dataset_sha256=expected_hash or actual_bytes_hash,
+            provenance=DataProvenance.LIVE_SOURCE.value,
+        )
+        self._last_verification_token = token
+
         # Attach cryptographic and provenance lineage to Arrow table metadata
         meta = {
-            b"dataset_id": str(manifest_data.get("dataset_id", target_dir.name)).encode("utf-8"),
-            b"source_path": str(target_dir).encode("utf-8"),
-            b"manifest_sha256": actual_manifest_hash.encode("utf-8"),
-            b"dataset_sha256": expected_hash.encode("utf-8") if expected_hash else b"",
-            b"provenance": b"LIVE_SOURCE",
+            b"dataset_id": token.dataset_id.encode("utf-8"),
+            b"source_path": token.dataset_dir.encode("utf-8"),
+            b"manifest_sha256": token.manifest_sha256.encode("utf-8"),
+            b"dataset_sha256": token.dataset_sha256.encode("utf-8"),
+            b"provenance": token.provenance.encode("utf-8"),
+            b"token_signature": token.signature.encode("utf-8"),
         }
         existing_meta = table.schema.metadata or {}
         table = table.replace_schema_metadata({**existing_meta, **meta})
@@ -276,6 +291,11 @@ class ResearchDatasetAdapter:
         Returns:
             M1QuoteCache instance populated with verified genuine market quotes.
         """
+        from backend.app.quant.backtesting.engine import (
+            M1QuoteCache,
+            _authorize_and_seal_quote_cache,
+        )
+
         if isinstance(dataset, (str, Path)):
             table = self.load_verified_dataset(
                 dataset_dir=dataset,
@@ -418,21 +438,34 @@ class ResearchDatasetAdapter:
         )
 
         meta = table.schema.metadata or {}
-        raw_ds_id = meta.get(b"dataset_id", b"verified_research_dataset")
-        ds_id = raw_ds_id.decode("utf-8") if isinstance(raw_ds_id, bytes) else str(raw_ds_id)
-        raw_src_path = meta.get(b"source_path", str(self.dataset_root))
-        src_path = raw_src_path.decode("utf-8") if isinstance(raw_src_path, bytes) else str(raw_src_path)
-        raw_man_sha = meta.get(b"manifest_sha256", b"")
-        man_sha = (raw_man_sha.decode("utf-8") if isinstance(raw_man_sha, bytes) else str(raw_man_sha)) or None
-        raw_ds_sha = meta.get(b"dataset_sha256", b"")
-        ds_sha = (raw_ds_sha.decode("utf-8") if isinstance(raw_ds_sha, bytes) else str(raw_ds_sha)) or None
+        raw_sig = meta.get(b"token_signature", b"")
+        sig = raw_sig.decode("utf-8") if isinstance(raw_sig, bytes) else str(raw_sig)
 
-        return seal_verified_quote_cache(
+        token = getattr(self, "_last_verification_token", None)
+        if token is None or token.signature != sig:
+            raw_ds_id = meta.get(b"dataset_id", b"")
+            ds_id = raw_ds_id.decode("utf-8") if isinstance(raw_ds_id, bytes) else str(raw_ds_id)
+            raw_src = meta.get(b"source_path", b"")
+            src = raw_src.decode("utf-8") if isinstance(raw_src, bytes) else str(raw_src)
+            raw_man = meta.get(b"manifest_sha256", b"")
+            man = raw_man.decode("utf-8") if isinstance(raw_man, bytes) else str(raw_man)
+            raw_ds = meta.get(b"dataset_sha256", b"")
+            ds = raw_ds.decode("utf-8") if isinstance(raw_ds, bytes) else str(raw_ds)
+            raw_prov = meta.get(b"provenance", b"")
+            prov = raw_prov.decode("utf-8") if isinstance(raw_prov, bytes) else str(raw_prov)
+            token = DatasetVerificationToken(
+                dataset_id=ds_id,
+                dataset_dir=src,
+                manifest_sha256=man,
+                dataset_sha256=ds,
+                provenance=prov,
+                signature=sig,
+            )
+
+        return _authorize_and_seal_quote_cache(
             cache=cache,
-            provenance=DataProvenance.LIVE_SOURCE.value,
-            source_dataset_id=ds_id,
-            source_path=src_path,
-            manifest_sha256=man_sha,
-            dataset_sha256=ds_sha,
+            token=token,
+            source_table=table,
+            permitted_roots=(self.dataset_root.resolve(),),
             schema_version="1.0",
         )
