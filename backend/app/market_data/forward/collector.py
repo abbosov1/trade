@@ -8,6 +8,11 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import errno
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix fallback
+    fcntl = None
 import hashlib
 import json
 import logging
@@ -58,7 +63,23 @@ def compute_file_sha256(file_path: Path) -> str:
 
 
 DEFAULT_QUOTE_GAP_THRESHOLD_SECONDS: float = 15.0
+DEFAULT_MAX_QUOTE_SILENCE_SECONDS: float = 300.0
+DEFAULT_FSYNC_INTERVAL_TICKS: int = 25
+DEFAULT_FSYNC_INTERVAL_SECONDS: float = 5.0
 _SENTINEL = object()
+
+
+class ConcurrentCollectionError(RuntimeError):
+    """Raised when a duplicate active collection session or lock contention is detected."""
+    pass
+
+
+def _kernel_sync_fd(fd: int) -> None:
+    """Flush OS kernel dirty pages for fd using fdatasync when available, else fsync."""
+    if hasattr(os, "fdatasync"):
+        os.fdatasync(fd)
+    else:
+        os.fsync(fd)
 
 
 class ForwardDataCollector:
@@ -84,6 +105,10 @@ class ForwardDataCollector:
         account_environment: str = "demo",
         provider: str = "exness",
         quote_gap_threshold_seconds: Any = _SENTINEL,
+        max_quote_silence_seconds: Optional[float] = DEFAULT_MAX_QUOTE_SILENCE_SECONDS,
+        fsync_interval_ticks: int = DEFAULT_FSYNC_INTERVAL_TICKS,
+        fsync_interval_seconds: float = DEFAULT_FSYNC_INTERVAL_SECONDS,
+        enable_process_lock: bool = True,
     ):
         """
         Initialize ForwardDataCollector.
@@ -120,6 +145,25 @@ class ForwardDataCollector:
         self.max_ticks = max_ticks
         self.account_environment = account_environment
         self.provider = provider
+        self.max_quote_silence_seconds: Optional[float] = (
+            float(max_quote_silence_seconds)
+            if (max_quote_silence_seconds is not None and float(max_quote_silence_seconds) > 0.0)
+            else None
+        )
+        self.fsync_interval_ticks = max(1, int(fsync_interval_ticks))
+        self.fsync_interval_seconds = max(0.1, float(fsync_interval_seconds))
+        self.enable_process_lock = bool(enable_process_lock)
+        self._lock_path: Path = self.storage_root / f".collector_{self.symbol.lower()}.lock"
+        self._lock_fh = None
+        self._stale_lock_recovered: bool = False
+        self._kernel_sync_count: int = 0
+        self._last_kernel_sync_epoch: float = time.monotonic()
+        self._silence_intervals: List[Dict[str, Any]] = []
+        self._active_silence_start_utc: Optional[datetime] = None
+        self._active_silence_trigger: Optional[str] = None
+        self._last_quote_utc: Optional[datetime] = None
+        self._silence_clock_start_mono: float = time.monotonic()
+        self._transport_disconnected: bool = False
 
         # Validator & Resampler
         self.validator = validator or QuoteValidator()
@@ -213,6 +257,92 @@ class ForwardDataCollector:
                 f"Storage path '{clean_str}' is outside permitted forward market storage directory '{PERMITTED_STORAGE_PREFIX}'."
             )
 
+    def acquire_process_lock(self) -> None:
+        """
+        Acquire non-blocking exclusive OS kernel flock on (storage_root/.collector_<symbol>.lock).
+        Rejects concurrent collectors immediately with ConcurrentCollectionError without
+        deleting active locks; recovers transparently if previous process crashed (kernel releases flock).
+        """
+        if not self.enable_process_lock or self._lock_fh is not None:
+            return
+
+        self.storage_root.mkdir(parents=True, exist_ok=True)
+        fh = open(self._lock_path, "a+", encoding="utf-8")
+        try:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError as exc:
+                    if exc.errno in (errno.EACCES, errno.EAGAIN):
+                        fh.seek(0)
+                        existing = fh.read().strip()
+                        fh.close()
+                        raise ConcurrentCollectionError(
+                            f"CONCURRENT_COLLECTION_BLOCKED: Another active collector holds lock '{self._lock_path}' ({existing or 'locked'})."
+                        ) from exc
+                    raise
+
+            # Detect stale lock left by ungraceful process termination (kernel released flock on crash)
+            fh.seek(0)
+            prior_raw = fh.read().strip()
+            if prior_raw:
+                try:
+                    prior_meta = json.loads(prior_raw)
+                    if prior_meta.get("status") == "LOCKED":
+                        self._stale_lock_recovered = True
+                        logger.warning(
+                            f"Recovered stale collector lock '{self._lock_path}' left by dead PID={prior_meta.get('pid')} "
+                            f"(session={prior_meta.get('session_id')})."
+                        )
+                except Exception:
+                    self._stale_lock_recovered = True
+
+            lock_payload = {
+                "status": "LOCKED",
+                "pid": os.getpid(),
+                "session_id": self.session_id,
+                "symbol": self.symbol,
+                "acquired_at_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            fh.seek(0)
+            fh.truncate(0)
+            fh.write(json.dumps(lock_payload) + "\n")
+            fh.flush()
+            _kernel_sync_fd(fh.fileno())
+            self._lock_fh = fh
+        except Exception:
+            if not fh.closed and self._lock_fh is not fh:
+                try:
+                    fh.close()
+                except Exception:
+                    pass
+            raise
+
+    def release_process_lock(self) -> None:
+        """Safely mark lock released and unlock kernel flock without unlink races."""
+        fh = self._lock_fh
+        if fh is None:
+            return
+        self._lock_fh = None
+        try:
+            if not fh.closed:
+                release_payload = {
+                    "status": "RELEASED",
+                    "pid": os.getpid(),
+                    "session_id": self.session_id,
+                    "symbol": self.symbol,
+                    "released_at_utc": datetime.now(timezone.utc).isoformat(),
+                }
+                fh.seek(0)
+                fh.truncate(0)
+                fh.write(json.dumps(release_payload) + "\n")
+                fh.flush()
+                if fcntl is not None:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                fh.close()
+        except Exception as e:
+            logger.warning(f"Error releasing process lock '{self._lock_path}': {e}")
+
     def _init_storage(self) -> None:
         """Create session directory and initialize append-only data files."""
         self.session_dir.mkdir(parents=True, exist_ok=False)
@@ -247,12 +377,12 @@ class ForwardDataCollector:
             self._quarantine_counts_by_type[res_type] = self._quarantine_counts_by_type.get(res_type, 0) + 1
 
     def _flush_storage(self) -> None:
-        """Flush and sync all open file handles."""
+        """Flush userspace buffers and sync OS kernel page cache across all open file handles."""
         for fh in (self._quotes_file, self._bars_m1_file, self._bars_m5_file, self._quarantine_resolutions_file):
             if fh and not fh.closed:
                 try:
                     fh.flush()
-                    os.fsync(fh.fileno())
+                    _kernel_sync_fd(fh.fileno())
                 except Exception as e:
                     logger.warning(f"Error syncing file handle: {e}")
 
@@ -266,33 +396,161 @@ class ForwardDataCollector:
                 except Exception as e:
                     logger.warning(f"Error closing file handle: {e}")
 
-    def _on_connection_event(self, event_name: str, payload: Dict[str, Any]) -> None:
-        """Callback handler for transport connection events dispatched by the connector."""
-        if event_name == "DISCONNECTED":
-            self.record_disconnect(timestamp=payload.get("timestamp"), reason=payload.get("reason", "CONNECTOR_DISCONNECTED"))
-        elif event_name in ("CONNECTED", "RECONNECTED"):
-            self.record_reconnect(timestamp=payload.get("timestamp"))
+    @staticmethod
+    def _coerce_event_dt(ts_val: Any) -> datetime:
+        if isinstance(ts_val, datetime):
+            return ts_val if ts_val.tzinfo else ts_val.replace(tzinfo=timezone.utc)
+        if isinstance(ts_val, str) and ts_val:
+            dt = datetime.fromisoformat(ts_val.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc)
 
-    def record_disconnect(self, timestamp: Optional[datetime] = None, reason: str = "WEBSOCKET_DISCONNECT") -> None:
+    def _open_silence_interval(self, start_utc: datetime, trigger: str) -> None:
+        """Start tracking a continuous open-socket quote-silence interval."""
+        if self._active_silence_start_utc is None:
+            self._active_silence_start_utc = self._coerce_event_dt(start_utc)
+            self._active_silence_trigger = trigger
+
+    def _close_silence_interval(
+        self,
+        end_utc: datetime,
+        *,
+        ended_by: str,
+        register_resampler_gap: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """Close the active silence interval and record exact start/end timestamps."""
+        if self._active_silence_start_utc is None:
+            return None
+        start_dt = self._active_silence_start_utc
+        end_dt = max(start_dt, self._coerce_event_dt(end_utc))
+        dur = round(max(0.0, (end_dt - start_dt).total_seconds()), 3)
+        entry = {
+            "start_utc": start_dt.isoformat(),
+            "end_utc": end_dt.isoformat(),
+            "duration_seconds": dur,
+            "trigger": self._active_silence_trigger or "QUOTE_SILENCE",
+            "ended_by": ended_by,
+        }
+        self._silence_intervals.append(entry)
+        self._active_silence_start_utc = None
+        self._active_silence_trigger = None
+
+        gap_thr = self.quote_gap_threshold_seconds if self.quote_gap_threshold_seconds is not None else DEFAULT_QUOTE_GAP_THRESHOLD_SECONDS
+        if register_resampler_gap and dur >= gap_thr and hasattr(self.resampler, "register_gap"):
+            self.resampler.register_gap(
+                start_dt,
+                end_dt,
+                gap_type="INTERNAL_GAP",
+                description=f"Open-socket quote silence ({dur:.1f}s, ended_by={ended_by})",
+            )
+        return entry
+
+    def _on_connection_event(self, event_name: str, payload: Dict[str, Any]) -> None:
+        """Callback handler for explicit WebSocket lifecycle events dispatched by connector."""
+        ev_ts = self._coerce_event_dt(payload.get("timestamp"))
+        if event_name == "DISCONNECTED":
+            self._transport_disconnected = True
+            self._close_silence_interval(ev_ts, ended_by="TRANSPORT_DISCONNECTED", register_resampler_gap=False)
+            self.record_disconnect(
+                timestamp=ev_ts,
+                reason=payload.get("disconnect_reason") or payload.get("reason") or "CONNECTOR_DISCONNECTED",
+                attempt_number=payload.get("attempt_number"),
+                session_id=payload.get("session_id"),
+                endpoint=payload.get("endpoint"),
+            )
+        elif event_name == "RECONNECTED" or (event_name == "CONNECTED" and payload.get("is_reconnect")):
+            self._transport_disconnected = False
+            self._silence_clock_start_mono = time.monotonic()
+            self.record_reconnect(
+                timestamp=ev_ts,
+                event_label="RECONNECTED" if event_name == "RECONNECTED" else "CONNECTED",
+                attempt_number=payload.get("attempt_number"),
+                disconnect_reason=payload.get("disconnect_reason"),
+                reconnect_delay_seconds=payload.get("reconnect_delay_seconds"),
+                session_id=payload.get("session_id"),
+                endpoint=payload.get("endpoint"),
+            )
+        elif event_name in ("CONNECTING", "CONNECTED", "RECONNECTING", "TERMINATED", "APP_RECEIVE_TIMEOUT"):
+            if event_name == "APP_RECEIVE_TIMEOUT" and not self._transport_disconnected:
+                self._open_silence_interval(
+                    self._last_quote_utc or self._start_time or ev_ts,
+                    trigger="APP_RECEIVE_TIMEOUT",
+                )
+            elif event_name == "CONNECTED":
+                self._transport_disconnected = False
+            rec = {
+                "event": event_name,
+                "timestamp": ev_ts.isoformat(),
+                "attempt_number": payload.get("attempt_number"),
+                "disconnect_reason": payload.get("disconnect_reason"),
+                "reconnect_delay_seconds": payload.get("reconnect_delay_seconds"),
+                "reconnected_at_utc": payload.get("reconnected_at_utc"),
+                "session_id": payload.get("session_id"),
+                "endpoint": payload.get("endpoint"),
+                "is_reconnect": bool(payload.get("is_reconnect", False)),
+            }
+            if payload.get("note"):
+                rec["note"] = payload["note"]
+            self._connection_events.append(rec)
+
+    def record_disconnect(
+        self,
+        timestamp: Optional[datetime] = None,
+        reason: str = "WEBSOCKET_DISCONNECT",
+        *,
+        attempt_number: Optional[int] = None,
+        session_id: Optional[str] = None,
+        endpoint: Optional[str] = None,
+    ) -> None:
         """Record transport/WebSocket disconnect event and notify resampler."""
-        ts = timestamp or datetime.now(timezone.utc)
-        self._connection_events.append({
+        ts = self._coerce_event_dt(timestamp) if timestamp is not None else datetime.now(timezone.utc)
+        rec: Dict[str, Any] = {
             "event": "DISCONNECTED",
             "reason": reason,
+            "disconnect_reason": reason,
             "timestamp": ts.isoformat(),
-        })
+        }
+        if attempt_number is not None:
+            rec["attempt_number"] = attempt_number
+        if session_id is not None:
+            rec["session_id"] = session_id
+        if endpoint is not None:
+            rec["endpoint"] = endpoint
+        self._connection_events.append(rec)
         self._last_disconnect_time = ts
         if hasattr(self.resampler, "register_disconnect"):
             self.resampler.register_disconnect(ts, reason=reason)
 
-    def record_reconnect(self, timestamp: Optional[datetime] = None) -> None:
-        """Record transport/WebSocket reconnect event and notify resampler."""
-        ts = timestamp or datetime.now(timezone.utc)
-        self._connection_events.append({
-            "event": "CONNECTED",
+    def record_reconnect(
+        self,
+        timestamp: Optional[datetime] = None,
+        *,
+        event_label: str = "RECONNECTED",
+        attempt_number: Optional[int] = None,
+        disconnect_reason: Optional[str] = None,
+        reconnect_delay_seconds: Optional[float] = None,
+        session_id: Optional[str] = None,
+        endpoint: Optional[str] = None,
+    ) -> None:
+        """Record transport/WebSocket reconnect recovery event and notify resampler."""
+        ts = self._coerce_event_dt(timestamp) if timestamp is not None else datetime.now(timezone.utc)
+        rec: Dict[str, Any] = {
+            "event": event_label,
             "is_reconnect": True,
             "timestamp": ts.isoformat(),
-        })
+            "reconnected_at_utc": ts.isoformat(),
+        }
+        if attempt_number is not None:
+            rec["attempt_number"] = attempt_number
+        if disconnect_reason is not None:
+            rec["disconnect_reason"] = disconnect_reason
+        if reconnect_delay_seconds is not None:
+            rec["reconnect_delay_seconds"] = reconnect_delay_seconds
+        if session_id is not None:
+            rec["session_id"] = session_id
+        if endpoint is not None:
+            rec["endpoint"] = endpoint
+        self._connection_events.append(rec)
         if getattr(self, "_last_disconnect_time", None) is not None:
             dur = max(0.0, (ts - self._last_disconnect_time).total_seconds())
             self._connection_events.append({
@@ -329,6 +587,9 @@ class ForwardDataCollector:
             return
 
         recv_time = datetime.now(timezone.utc)
+        self._close_silence_interval(recv_time, ended_by="QUOTE_RESUMED", register_resampler_gap=False)
+        self._silence_clock_start_mono = time.monotonic()
+        self._last_quote_utc = recv_time
         self._ticks_collected += 1
 
         # Synchronize resampler feed start time on first received tick
@@ -387,11 +648,21 @@ class ForwardDataCollector:
             "is_execution_eligible": is_valid and quote.execution_eligible,
         }
 
-        # 4. Append to quotes file
+        # 4. Append to quotes file with immediate userspace flush + bounded periodic fdatasync/fsync
         if self._quotes_file and not self._quotes_file.closed:
             self._quotes_file.write(json.dumps(record) + "\n")
-            if self._ticks_collected % 10 == 0:
-                self._quotes_file.flush()
+            self._quotes_file.flush()
+            now_mono = time.monotonic()
+            if (
+                self._ticks_collected % self.fsync_interval_ticks == 0
+                or (now_mono - self._last_kernel_sync_epoch) >= self.fsync_interval_seconds
+            ):
+                try:
+                    _kernel_sync_fd(self._quotes_file.fileno())
+                    self._kernel_sync_count += 1
+                    self._last_kernel_sync_epoch = now_mono
+                except Exception as e:
+                    logger.warning(f"Error syncing quotes.jsonl to kernel storage: {e}")
 
         # 5. Append finalized bars
         for bar in finalized_bars:
@@ -424,7 +695,13 @@ class ForwardDataCollector:
 
     async def run_async(self) -> SessionQualityReport:
         """Run supervised collection loop until completion, duration timeout, or interruption."""
-        self._init_storage()
+        self.acquire_process_lock()
+        try:
+            self._init_storage()
+        except Exception:
+            self.release_process_lock()
+            raise
+
         self._running = True
         self._start_time = datetime.now(timezone.utc)
         self._stop_reason = "RUNNING"
@@ -467,13 +744,15 @@ class ForwardDataCollector:
                 pass
 
         try:
-            start_epoch = time.time()
+            start_mono = time.monotonic()
+            self._silence_clock_start_mono = start_mono
             while self._running:
                 await asyncio.sleep(0.5)
+                now_mono = time.monotonic()
 
-                # Check duration limit
+                # Monotonic duration check immune to NTP wall-clock jumps over 4-hour runs
                 if self.duration_seconds is not None:
-                    elapsed = time.time() - start_epoch
+                    elapsed = now_mono - start_mono
                     if elapsed >= self.duration_seconds:
                         logger.info(f"Collector reached duration limit ({self.duration_seconds}s); stopping.")
                         self._stop_reason = "DURATION_REACHED"
@@ -483,6 +762,27 @@ class ForwardDataCollector:
                 if self.max_ticks is not None and self._ticks_collected >= self.max_ticks:
                     self._stop_reason = "MAX_TICKS_REACHED"
                     break
+
+                # Quote-silence tracking & clean auto-abort on prolonged silent open feed
+                if not self._transport_disconnected:
+                    silence_elapsed = now_mono - self._silence_clock_start_mono
+                    gap_thr = (
+                        self.quote_gap_threshold_seconds
+                        if self.quote_gap_threshold_seconds is not None
+                        else DEFAULT_QUOTE_GAP_THRESHOLD_SECONDS
+                    )
+                    if silence_elapsed >= gap_thr and self._active_silence_start_utc is None:
+                        self._open_silence_interval(
+                            self._last_quote_utc or self._start_time or datetime.now(timezone.utc),
+                            trigger="QUOTE_SILENCE_THRESHOLD",
+                        )
+                    if self.max_quote_silence_seconds is not None and silence_elapsed >= self.max_quote_silence_seconds:
+                        logger.warning(
+                            f"Continuous quote silence reached {silence_elapsed:.1f}s >= "
+                            f"{self.max_quote_silence_seconds:.1f}s without disconnect; aborting cleanly."
+                        )
+                        self._stop_reason = "MAX_QUOTE_SILENCE_EXCEEDED"
+                        break
 
         except asyncio.CancelledError:
             logger.info("Collector task cancelled.")
@@ -498,6 +798,66 @@ class ForwardDataCollector:
                 except (NotImplementedError, RuntimeError, ValueError):
                     pass
             return await self.shutdown_async()
+
+    def _classify_session_completeness(
+        self,
+        *,
+        actual_duration_seconds: float,
+        total_disconnected_seconds: float,
+    ) -> Dict[str, Any]:
+        """Classify bounded completeness explicitly without masking early stops or unresolved anomalies."""
+        unresolved_q = int(self._quarantine_counts_by_type.get("UNRESOLVED_AT_SHUTDOWN", 0))
+        reasons: List[str] = []
+        duration_ratio: Optional[float] = None
+        if self.duration_seconds is not None and self.duration_seconds > 0:
+            duration_ratio = round(actual_duration_seconds / float(self.duration_seconds), 4)
+
+        if self._valid_ticks_count <= 0:
+            reasons.append("NO_VALID_QUOTES_RECORDED")
+        if unresolved_q > 0:
+            reasons.append(f"UNRESOLVED_QUARANTINES={unresolved_q}")
+        if self.duration_seconds is not None:
+            if self._stop_reason != "DURATION_REACHED":
+                reasons.append(f"EARLY_STOP_REASON={self._stop_reason}")
+            if actual_duration_seconds < (0.98 * float(self.duration_seconds)):
+                reasons.append(f"UNDER_TARGET_DURATION({actual_duration_seconds:.2f}s<{self.duration_seconds:.2f}s)")
+        elif self.max_ticks is not None:
+            if self._stop_reason != "MAX_TICKS_REACHED" or self._ticks_collected < self.max_ticks:
+                reasons.append(f"INCOMPLETE_TICK_TARGET({self._ticks_collected}<{self.max_ticks})")
+        elif self._stop_reason == "MAX_QUOTE_SILENCE_EXCEEDED":
+            reasons.append("EARLY_STOP_REASON=MAX_QUOTE_SILENCE_EXCEEDED")
+        if total_disconnected_seconds > 300.0:
+            reasons.append(f"EXCESSIVE_DISCONNECT_DURATION({total_disconnected_seconds:.1f}s>300s)")
+
+        if self._valid_ticks_count <= 0:
+            classification = "INCOMPLETE_NO_OBSERVATIONS"
+        elif unresolved_q > 0:
+            classification = "INCOMPLETE_UNRESOLVED_QUARANTINE"
+        elif self._stop_reason == "MAX_QUOTE_SILENCE_EXCEEDED":
+            classification = "INCOMPLETE_QUOTE_SILENCE_ABORT"
+        elif self.duration_seconds is not None and (
+            self._stop_reason != "DURATION_REACHED" or actual_duration_seconds < (0.98 * float(self.duration_seconds))
+        ):
+            classification = "INCOMPLETE_EARLY_TERMINATION"
+        elif total_disconnected_seconds > 300.0:
+            classification = "INCOMPLETE_TRANSPORT_DEGRADED"
+        elif self.max_ticks is not None and self.duration_seconds is None and (
+            self._stop_reason != "MAX_TICKS_REACHED" or self._ticks_collected < self.max_ticks
+        ):
+            classification = "INCOMPLETE_EARLY_TERMINATION"
+        else:
+            classification = "COMPLETE_BOUNDED_SESSION"
+
+        return {
+            "classification": classification,
+            "is_complete_bounded_session": classification == "COMPLETE_BOUNDED_SESSION",
+            "shutdown_reason": self._stop_reason,
+            "target_duration_seconds": self.duration_seconds,
+            "actual_duration_seconds": round(actual_duration_seconds, 3),
+            "duration_ratio": duration_ratio,
+            "unresolved_quarantines": unresolved_q,
+            "reasons": reasons,
+        }
 
     def stop(self) -> None:
         """Signal collector to stop gracefully."""
@@ -557,6 +917,14 @@ class ForwardDataCollector:
 
         # Close all files
         self._close_storage()
+
+        # Close any trailing open-socket silence interval without fabricating quotes
+        if self._active_silence_start_utc is not None:
+            self._close_silence_interval(
+                self._end_time,
+                ended_by=self._stop_reason,
+                register_resampler_gap=True,
+            )
 
         # Compute file metrics and checksums
         quotes_path = self.session_dir / "quotes.jsonl"
@@ -618,6 +986,16 @@ class ForwardDataCollector:
             "total_gap_duration_seconds": round(sum((g.end_time - g.start_time).total_seconds() for g in gap_list), 3),
         }
 
+        lifecycle_counts: Dict[str, int] = {}
+        for cev in self._connection_events:
+            ename = str(cev.get("event", "UNKNOWN"))
+            lifecycle_counts[ename] = lifecycle_counts.get(ename, 0) + 1
+
+        session_completeness = self._classify_session_completeness(
+            actual_duration_seconds=report.duration_seconds,
+            total_disconnected_seconds=report.reliability.total_disconnected_seconds,
+        )
+
         # Assemble Session Manifest
         manifest = {
             "session_id": self.session_id,
@@ -631,6 +1009,7 @@ class ForwardDataCollector:
             "target_duration_seconds": self.duration_seconds,
             "actual_duration_seconds": round(report.duration_seconds, 3),
             "shutdown_reason": self._stop_reason,
+            "session_completeness": session_completeness,
             "total_records": self._ticks_collected,
             "valid_records": self._valid_ticks_count,
             "rejected_records": self._rejected_ticks_count,
@@ -651,8 +1030,39 @@ class ForwardDataCollector:
                 "schema_version": self.SCHEMA_VERSION,
                 "counts_by_type": dict(self._quarantine_counts_by_type),
             },
+            "durability_policy": {
+                "quotes_flush_mode": "PER_QUOTE_FLUSH",
+                "bars_flush_mode": "PER_BAR_FLUSH",
+                "kernel_sync_method": "fdatasync" if hasattr(os, "fdatasync") else "fsync",
+                "fsync_interval_ticks": self.fsync_interval_ticks,
+                "fsync_interval_seconds": self.fsync_interval_seconds,
+                "kernel_sync_count": self._kernel_sync_count,
+                "buffering_note": "Userspace io.TextIOWrapper flushed on every quote; periodic OS kernel sync via fdatasync/fsync; final fsync runs before SHA-256.",
+            },
+            "silence_policy_summary": {
+                "max_quote_silence_seconds": self.max_quote_silence_seconds,
+                "quote_gap_threshold_seconds": self.quote_gap_threshold_seconds,
+                "silence_abort_triggered": self._stop_reason == "MAX_QUOTE_SILENCE_EXCEEDED",
+                "silence_interval_count": len(self._silence_intervals),
+                "total_silence_interval_seconds": round(
+                    sum(float(s.get("duration_seconds", 0.0)) for s in self._silence_intervals), 3
+                ),
+                "max_silence_interval_seconds": round(
+                    max((float(s.get("duration_seconds", 0.0)) for s in self._silence_intervals), default=0.0), 3
+                ),
+                "silence_intervals": list(self._silence_intervals),
+            },
+            "process_lock_info": {
+                "enabled": self.enable_process_lock,
+                "lock_file": str(self._lock_path) if self.enable_process_lock else None,
+                "stale_lock_recovered": self._stale_lock_recovered,
+            },
             "data_files": data_files_meta,
             "connection_stats": report.reliability.to_dict(),
+            "connection_lifecycle_summary": {
+                "counts_by_event": lifecycle_counts,
+                "events": list(self._connection_events),
+            },
             "validation_stats": {
                 "total_ticks": self._ticks_collected,
                 "valid_ticks": self._valid_ticks_count,
@@ -670,20 +1080,29 @@ class ForwardDataCollector:
             },
         }
 
-        # Save manifest.json
-        manifest_path = self.session_dir / "manifest.json"
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
+        try:
+            # Save manifest.json
+            manifest_path = self.session_dir / "manifest.json"
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(manifest, f, indent=2)
+                f.flush()
+                _kernel_sync_fd(f.fileno())
 
-        # Save quality_report.json
-        quality_json_path = self.session_dir / "quality_report.json"
-        with open(quality_json_path, "w", encoding="utf-8") as f:
-            json.dump(report.to_dict(), f, indent=2)
+            # Save quality_report.json
+            quality_json_path = self.session_dir / "quality_report.json"
+            with open(quality_json_path, "w", encoding="utf-8") as f:
+                json.dump(report.to_dict(), f, indent=2)
+                f.flush()
+                _kernel_sync_fd(f.fileno())
 
-        # Save quality_report.md
-        quality_md_path = self.session_dir / "quality_report.md"
-        with open(quality_md_path, "w", encoding="utf-8") as f:
-            f.write(report.to_markdown())
+            # Save quality_report.md
+            quality_md_path = self.session_dir / "quality_report.md"
+            with open(quality_md_path, "w", encoding="utf-8") as f:
+                f.write(report.to_markdown())
+                f.flush()
+                _kernel_sync_fd(f.fileno())
+        finally:
+            self.release_process_lock()
 
         logger.info(
             f"Forward collection session '{self.session_id}' completed cleanly: "

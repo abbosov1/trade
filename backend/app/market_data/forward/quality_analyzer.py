@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 
 def percentile(data: List[float], p: float) -> float:
@@ -35,6 +35,7 @@ class FeedReliabilityMetrics:
     longest_disconnect_seconds: float = 0.0
     total_disconnected_seconds: float = 0.0
     stale_duration_seconds: float = 0.0
+    app_receive_timeout_count: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -220,7 +221,12 @@ class DataQualityAnalyzer:
 
         # 1. Feed Reliability
         disconnect_count = sum(1 for e in connection_events if e.get("event") == "DISCONNECTED")
-        reconnect_count = sum(1 for e in connection_events if e.get("event") == "CONNECTED" and e.get("is_reconnect"))
+        reconnect_count = sum(
+            1 for e in connection_events
+            if e.get("event") == "RECONNECTED"
+            or (e.get("event") == "CONNECTED" and e.get("is_reconnect"))
+        )
+        app_receive_timeout_count = sum(1 for e in connection_events if e.get("event") == "APP_RECEIVE_TIMEOUT")
         
         # Calculate disconnect durations
         disconnected_durations = [
@@ -237,6 +243,7 @@ class DataQualityAnalyzer:
             longest_disconnect_seconds=round(longest_disconnect, 3),
             total_disconnected_seconds=round(total_disconnected, 3),
             stale_duration_seconds=round(stale_duration, 3),
+            app_receive_timeout_count=app_receive_timeout_count,
         )
 
         if not quotes:
@@ -425,3 +432,72 @@ class DataQualityAnalyzer:
             timestamp_quality=timestamp_quality,
             quote_quality=quote_quality,
         )
+
+
+def evaluate_batch_acceptance(
+    manifests: Sequence[Dict[str, Any]],
+    *,
+    expected_sessions: int = 8,
+    min_complete_sessions: int = 7,
+    min_eligible_m1: int = 1700,
+    min_eligible_m5: int = 330,
+) -> Dict[str, Any]:
+    """
+    Evaluate Batch A / campaign acceptance requiring BOTH session completion count
+    and aggregate independently research-eligible M1/M5 bar counts.
+
+    Counts only non-partial, non-gap research-eligible bars reported in each
+    independent session manifest (never bridging inter-session voids or adding warmup).
+    """
+    complete_sessions = 0
+    total_eligible_m1 = 0
+    total_eligible_m5 = 0
+    unresolved_quarantines = 0
+    crossed_quotes = 0
+    failed_gates: List[str] = []
+
+    for m in manifests:
+        comp = m.get("session_completeness", {})
+        is_complete = (
+            m.get("shutdown_reason") == "DURATION_REACHED"
+            and bool(comp.get("is_complete_bounded_session", False))
+        )
+        if is_complete:
+            complete_sessions += 1
+
+        qsum = m.get("quality_classification_summary", {})
+        total_eligible_m1 += int(qsum.get("research_eligible_m1_bars", 0) or 0)
+        total_eligible_m5 += int(qsum.get("research_eligible_m5_bars", 0) or 0)
+
+        qres = m.get("quarantine_resolution_summary", {}).get("counts_by_type", {})
+        unresolved_quarantines += int(qres.get("UNRESOLVED_AT_SHUTDOWN", 0) or 0)
+        vstats = m.get("validation_stats", {})
+        crossed_quotes += int(vstats.get("crossed_quotes", 0) or 0)
+
+    if len(manifests) < min_complete_sessions:
+        failed_gates.append(f"MANIFEST_COUNT({len(manifests)}<{min_complete_sessions})")
+    if complete_sessions < min_complete_sessions:
+        failed_gates.append(f"COMPLETE_SESSIONS({complete_sessions}<{min_complete_sessions})")
+    if total_eligible_m1 < min_eligible_m1:
+        failed_gates.append(f"ELIGIBLE_M1_BARS({total_eligible_m1}<{min_eligible_m1})")
+    if total_eligible_m5 < min_eligible_m5:
+        failed_gates.append(f"ELIGIBLE_M5_BARS({total_eligible_m5}<{min_eligible_m5})")
+    if unresolved_quarantines > 0:
+        failed_gates.append(f"UNRESOLVED_QUARANTINES({unresolved_quarantines}>0)")
+    if crossed_quotes > 0:
+        failed_gates.append(f"CROSSED_QUOTES({crossed_quotes}>0)")
+
+    return {
+        "accepted": len(failed_gates) == 0,
+        "expected_sessions": expected_sessions,
+        "evaluated_sessions": len(manifests),
+        "complete_sessions": complete_sessions,
+        "min_complete_sessions": min_complete_sessions,
+        "total_eligible_m1": total_eligible_m1,
+        "min_eligible_m1": min_eligible_m1,
+        "total_eligible_m5": total_eligible_m5,
+        "min_eligible_m5": min_eligible_m5,
+        "unresolved_quarantines": unresolved_quarantines,
+        "crossed_quotes": crossed_quotes,
+        "failed_gates": failed_gates,
+    }

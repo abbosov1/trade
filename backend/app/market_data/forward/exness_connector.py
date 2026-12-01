@@ -75,6 +75,18 @@ class ExnessWebSocketConnector(BaseMarketDataConnector):
         self._last_tick_time: Optional[datetime] = None
         self._ticks_received_count: int = 0
         self._active_ws = None
+        self.app_receive_timeout_seconds: float = 15.0
+        self._connection_attempt: int = 0
+        self._has_established_once: bool = False
+        self._connection_confirmed_for_attempt: bool = False
+        self._last_disconnect_reason: Optional[str] = None
+        self._last_disconnect_time: Optional[datetime] = None
+        self._last_reconnect_delay: float = 0.0
+        self._active_ws_host: Optional[str] = None
+        self._app_receive_timeouts: int = 0
+        self._last_app_receive_timeout_utc: Optional[datetime] = None
+        self._termination_reason: Optional[str] = None
+        self.connection_lifecycle_log: List[Dict[str, Any]] = []
 
         if self.api_key and self.private_key and self.account_id:
             try:
@@ -168,91 +180,172 @@ class ExnessWebSocketConnector(BaseMarketDataConnector):
         self._cached_access_point = ap
         return ap
 
+    def _emit_lifecycle_event(
+        self,
+        event_name: str,
+        *,
+        reason: Optional[str] = None,
+        reconnect_delay: Optional[float] = None,
+        endpoint: Optional[str] = None,
+        note: Optional[str] = None,
+    ) -> None:
+        """Emit an explicit, non-fabricated WebSocket lifecycle event to subscribers."""
+        now_utc = datetime.now(timezone.utc)
+        delay_val = reconnect_delay if reconnect_delay is not None else self._last_reconnect_delay
+        payload: Dict[str, Any] = {
+            "event": event_name,
+            "timestamp": now_utc.isoformat(),
+            "attempt_number": self._connection_attempt,
+            "disconnect_reason": reason if reason is not None else self._last_disconnect_reason,
+            "reconnect_delay_seconds": round(float(delay_val), 3) if delay_val is not None else 0.0,
+            "reconnected_at_utc": now_utc.isoformat() if event_name == "RECONNECTED" else None,
+            "session_id": self.feed_session_id,
+            "endpoint": endpoint or self._active_ws_host or self.discovery_base_url,
+            "is_reconnect": event_name == "RECONNECTED",
+        }
+        if note:
+            payload["note"] = note
+        self.connection_lifecycle_log.append(payload)
+        self._notify_connection_event(event_name, **payload)
+
+    def _confirm_attempt_connected(self) -> None:
+        """Emit CONNECTED (initial) or RECONNECTED (recovery) once per established attempt."""
+        if self._connection_confirmed_for_attempt:
+            return
+        self._connection_confirmed_for_attempt = True
+        self._connected = True
+        if not self._has_established_once:
+            self._has_established_once = True
+            self._emit_lifecycle_event("CONNECTED", reason=None, reconnect_delay=0.0)
+        else:
+            self._emit_lifecycle_event(
+                "RECONNECTED",
+                reason=self._last_disconnect_reason,
+                reconnect_delay=self._last_reconnect_delay,
+            )
+            self._last_disconnect_reason = None
+
     async def _run_ws_lifecycle(self) -> None:
         """Main WebSocket connection, authentication, subscription, and reconnection lifecycle."""
         reconnect_delay = 1.0
+        self._termination_reason = None
 
-        while self._running:
-            try:
-                # 1. Discover and validate Access Point
-                access_point = await self._resolve_access_point()
-                parsed = urlparse(access_point)
-                ws_host = parsed.netloc
-                ws_path = f"/v1/server-events/accounts/{self.account_id}/ws/ticks"
-                ws_url = f"wss://{ws_host}{ws_path}"
+        try:
+            while self._running:
+                self._connection_attempt += 1
+                self._connection_confirmed_for_attempt = False
+                try:
+                    # 1. Discover and validate Access Point
+                    access_point = await self._resolve_access_point()
+                    parsed = urlparse(access_point)
+                    ws_host = parsed.netloc
+                    self._active_ws_host = ws_host
+                    ws_path = f"/v1/server-events/accounts/{self.account_id}/ws/ticks"
+                    ws_url = f"wss://{ws_host}{ws_path}"
 
-                # 2. Generate signed GET handshake headers
-                headers = self._signer.sign_request(method="GET", path_with_query=ws_path)
+                    # 2. Generate signed GET handshake headers
+                    headers = self._signer.sign_request(method="GET", path_with_query=ws_path)
 
-                logger.info(f"Connecting to Exness WebSocket at {ws_host}...")
-                
-                async with websockets.connect(
-                    ws_url,
-                    additional_headers=headers,
-                    subprotocols=["exness-ws-protocol"],
-                    ping_interval=20,
-                    ping_timeout=10,
-                    close_timeout=5,
-                ) as ws:
-                    self._active_ws = ws
-                    logger.info("Exness WebSocket connection established and authenticated.")
+                    self._emit_lifecycle_event("CONNECTING", endpoint=ws_host)
+                    logger.info(f"Connecting to Exness WebSocket at {ws_host} (attempt #{self._connection_attempt})...")
 
-                    # 3. Send subscription message for XAUUSD
-                    sub_payload = {
-                        "id": f"ticks-{self.symbol.lower()}",
-                        "subscribe": {
-                            "event": "ticks",
-                            "instruments": [self.symbol.upper()],
-                        },
-                    }
-                    await ws.send(json.dumps(sub_payload))
-                    logger.info(f"Subscribed to Exness ticks for {self.symbol}.")
+                    async with websockets.connect(
+                        ws_url,
+                        additional_headers=headers,
+                        subprotocols=["exness-ws-protocol"],
+                        ping_interval=20,
+                        ping_timeout=10,
+                        close_timeout=5,
+                    ) as ws:
+                        self._active_ws = ws
+                        logger.info("Exness WebSocket connection established and authenticated.")
 
-                    # Update session identity
-                    self.reset_session()
-                    reconnect_delay = 1.0  # Reset backoff on successful connect
+                        # 3. Send subscription message for XAUUSD
+                        sub_payload = {
+                            "id": f"ticks-{self.symbol.lower()}",
+                            "subscribe": {
+                                "event": "ticks",
+                                "instruments": [self.symbol.upper()],
+                            },
+                        }
+                        await ws.send(json.dumps(sub_payload))
+                        logger.info(f"Subscribed to Exness ticks for {self.symbol}.")
 
-                    # 4. Message ingestion loop
-                    while self._running:
-                        try:
-                            msg = await asyncio.wait_for(ws.recv(), timeout=15.0)
-                            data = json.loads(msg)
-                            self._handle_incoming_message(data)
-                        except asyncio.TimeoutError:
-                            # Periodic heartbeat check
-                            logger.debug("Exness WebSocket keepalive interval elapsed; connection active.")
-                            continue
+                        # Update session identity cleanly before receiving stream frames
+                        self.reset_session()
+                        reconnect_delay = 1.0
 
-            except asyncio.CancelledError:
-                logger.info("Exness WebSocket task cancelled.")
-                break
-            except Exception as e:
-                self._connected = False
-                logger.warning(f"Exness WebSocket connection error: {type(e).__name__}: {e}")
+                        # 4. Message ingestion loop
+                        while self._running:
+                            try:
+                                msg = await asyncio.wait_for(ws.recv(), timeout=self.app_receive_timeout_seconds)
+                                data = json.loads(msg)
+                                self._handle_incoming_message(data)
+                            except asyncio.TimeoutError:
+                                # Application receive timeout indicates quiet market/quote silence,
+                                # NOT a disconnected WebSocket (transport Ping/Pong stays active in background).
+                                self._app_receive_timeouts += 1
+                                self._last_app_receive_timeout_utc = datetime.now(timezone.utc)
+                                self._emit_lifecycle_event(
+                                    "APP_RECEIVE_TIMEOUT",
+                                    endpoint=ws_host,
+                                    note=f"ws.recv({self.app_receive_timeout_seconds}s) timed out; socket open, zero heartbeat fabricated.",
+                                )
+                                logger.debug("Exness WebSocket app receive timeout elapsed; socket remains open.")
+                                continue
 
-                if not self._running or not self.auto_reconnect:
+                except asyncio.CancelledError:
+                    self._termination_reason = "CANCELLED"
+                    logger.info("Exness WebSocket task cancelled.")
                     break
+                except Exception as e:
+                    self._connected = False
+                    self._connection_confirmed_for_attempt = False
+                    self._last_disconnect_reason = f"{type(e).__name__}: {e}"
+                    self._last_disconnect_time = datetime.now(timezone.utc)
+                    self._emit_lifecycle_event(
+                        "DISCONNECTED",
+                        reason=self._last_disconnect_reason,
+                        endpoint=self._active_ws_host,
+                    )
+                    logger.warning(f"Exness WebSocket connection error: {self._last_disconnect_reason}")
 
-                # Exponential backoff with random jitter
-                jitter = random.uniform(0.1, 0.5)
-                sleep_time = min(reconnect_delay + jitter, self.max_reconnect_delay)
-                logger.info(f"Reconnecting to Exness in {sleep_time:.2f}s...")
-                await asyncio.sleep(sleep_time)
-                reconnect_delay = min(reconnect_delay * 2.0, self.max_reconnect_delay)
+                    if not self._running:
+                        self._termination_reason = "STOP_REQUESTED"
+                        break
+                    if not self.auto_reconnect:
+                        self._termination_reason = "AUTO_RECONNECT_DISABLED"
+                        break
 
-                # Force refresh access point after multiple connection failures
-                if reconnect_delay >= 4.0:
-                    self._cached_access_point = None
+                    # Exponential backoff with random jitter
+                    jitter = random.uniform(0.1, 0.5)
+                    sleep_time = min(reconnect_delay + jitter, self.max_reconnect_delay)
+                    self._last_reconnect_delay = round(float(sleep_time), 3)
+                    self._emit_lifecycle_event(
+                        "RECONNECTING",
+                        reason=self._last_disconnect_reason,
+                        reconnect_delay=self._last_reconnect_delay,
+                        endpoint=self._active_ws_host,
+                    )
+                    logger.info(f"Reconnecting to Exness in {sleep_time:.2f}s...")
+                    await asyncio.sleep(sleep_time)
+                    reconnect_delay = min(reconnect_delay * 2.0, self.max_reconnect_delay)
 
-        self._connected = False
-        self._active_ws = None
+                    # Force refresh access point after multiple connection failures
+                    if reconnect_delay >= 4.0:
+                        self._cached_access_point = None
+        finally:
+            self._connected = False
+            self._active_ws = None
+            term_reason = self._termination_reason or ("STOP_REQUESTED" if not self._running else "LIFECYCLE_EXITED")
+            self._emit_lifecycle_event("TERMINATED", reason=term_reason, endpoint=self._active_ws_host)
 
     def _handle_incoming_message(self, data: Dict[str, Any]) -> None:
         """Parse, normalize, and dispatch incoming WebSocket messages."""
         # 1. Check for subscription acknowledgement
         if data.get("id", "").startswith("ticks-") and data.get("code") == 200:
             logger.info(f"Exness subscription confirmed: {data}")
-            self._connected = True
+            self._confirm_attempt_connected()
             return
 
         # 2. Check for tick message
@@ -304,7 +397,7 @@ class ExnessWebSocketConnector(BaseMarketDataConnector):
                 },
             )
 
-            self._connected = True
+            self._confirm_attempt_connected()
             self._last_quote = quote
             self._last_tick_time = p_ts
             self._ticks_received_count += 1
