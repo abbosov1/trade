@@ -16,7 +16,11 @@ from typing import Optional
 # Ensure project root is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from backend.app.market_data.forward.collector import ForwardDataCollector
+from backend.app.market_data.forward.collector import (
+    ConcurrentCollectionError,
+    DEFAULT_MAX_QUOTE_SILENCE_SECONDS,
+    ForwardDataCollector,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -74,6 +78,12 @@ def parse_args():
         default="demo",
         help="Account environment (default: demo)",
     )
+    parser.add_argument(
+        "--max-silence-seconds",
+        type=float,
+        default=DEFAULT_MAX_QUOTE_SILENCE_SECONDS,
+        help=f"Max continuous open-socket quote silence seconds before clean abort (<=0 disables; default: {DEFAULT_MAX_QUOTE_SILENCE_SECONDS})",
+    )
     return parser.parse_args()
 
 
@@ -88,6 +98,7 @@ async def main():
         max_ticks=args.max_ticks,
         provider=args.provider,
         account_environment=args.account_env,
+        max_quote_silence_seconds=args.max_silence_seconds,
     )
 
     loop = asyncio.get_running_loop()
@@ -122,6 +133,12 @@ async def main():
         print(f"Manifest:       {collector.session_dir / 'manifest.json'}")
         print(f"Quality Report: {collector.session_dir / 'quality_report.md'}")
         print(f"Raw Quotes:     {collector.session_dir / 'quotes.jsonl'}")
+    except ConcurrentCollectionError as e:
+        logger.error(f"Concurrent collection blocked: {e}")
+        sys.exit(2)
+    except FileExistsError as e:
+        logger.error(f"Session collision blocked: {e}")
+        sys.exit(3)
     except Exception as e:
         logger.error(f"Collection failed: {e}", exc_info=True)
         sys.exit(1)
