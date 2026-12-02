@@ -178,6 +178,9 @@ export interface NewsStatusData {
   provider_name: string;
   provider_status: "HEALTHY" | "STALE" | "UNAVAILABLE" | "ERROR";
   calendar_freshness_seconds?: number | null;
+  is_synthetic?: boolean;
+  provenance?: string;
+  disclaimer?: string | null;
   blackout_state: string;
   is_trading_blocked: boolean;
   blackout_reason?: string | null;
@@ -186,6 +189,22 @@ export interface NewsStatusData {
   baseline_spread: number;
   expansion_ratio: number;
   upcoming_events: UpcomingEconomicEventItem[];
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_minutes: number;
+}
+
+export interface AuthUserData {
+  id: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  default_balance: number;
+  default_risk_pct: number;
+  created_at: string;
 }
 
 export type NewsBlackoutStatus = NewsStatusData;

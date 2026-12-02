@@ -12,6 +12,7 @@ import {
   NewsBlackoutStatus,
   CandleData,
   WorkspaceLayoutPreset,
+  AuthUserData,
 } from "@/lib/types";
 import {
   DEFAULT_WORKSPACE_PREFERENCES,
@@ -46,6 +47,9 @@ interface AppShellProps {
   lastWsEvent?: any;
   activeNav: NavItemKey;
   onSelectNav: (key: NavItemKey) => void;
+  authUser?: AuthUserData | null;
+  onOpenAuthModal?: () => void;
+  onSignOut?: () => void;
   children: React.ReactNode;
 }
 
@@ -70,6 +74,9 @@ export function AppShell({
   lastWsEvent,
   activeNav,
   onSelectNav,
+  authUser,
+  onOpenAuthModal,
+  onSignOut,
   children,
 }: AppShellProps) {
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
@@ -216,6 +223,9 @@ export function AppShell({
         wsStatus={wsStatus}
         feedHealth={feedHealth}
         provenance={provenance}
+        authUser={authUser}
+        onOpenAuthModal={onOpenAuthModal}
+        onSignOut={onSignOut}
         isLeftNavOpen={isLeftNavOpen}
         onToggleLeftNav={() => setIsLeftNavOpen((v) => !v)}
         isRightSidebarOpen={isRightSidebarOpen}

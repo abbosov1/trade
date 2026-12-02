@@ -6,6 +6,8 @@ import {
   AdminRiskPolicyData,
   AdminRiskPolicyUpdateRequest,
   AdminSystemHealthData,
+  AuthTokenResponse,
+  AuthUserData,
   CandleData,
   DrawingCollectionResponse,
   DrawingItem,
@@ -988,6 +990,49 @@ export async function createMLModelSpecification(
     body: JSON.stringify(payload),
   });
   return handleResponse<MLModelSpecificationData>(res);
+}
+
+// -------------------------------------------------------------
+// Phase 16.2.4.2: User-Facing Session Authentication Client
+// -------------------------------------------------------------
+
+export async function loginWithCredentials(
+  email: string,
+  password: string
+): Promise<AuthTokenResponse> {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  return handleResponse<AuthTokenResponse>(res);
+}
+
+export async function registerAccount(
+  email: string,
+  password: string
+): Promise<AuthUserData> {
+  const res = await fetch(`${API_BASE}/auth/register`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  return handleResponse<AuthUserData>(res);
+}
+
+export async function fetchCurrentUser(token?: string): Promise<AuthUserData> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const resolved = getOptionalStoredToken(token);
+  if (resolved) headers["Authorization"] = `Bearer ${resolved}`;
+
+  const res = await fetch(`${API_BASE}/auth/me`, { headers });
+  return handleResponse<AuthUserData>(res);
 }
 
 

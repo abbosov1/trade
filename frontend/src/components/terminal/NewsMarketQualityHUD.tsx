@@ -38,6 +38,9 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
   }
 
   const providerStatus = data?.provider_status || "HEALTHY";
+  const isSyntheticCalendar =
+    Boolean(data?.is_synthetic) ||
+    data?.provenance === "SYNTHETIC_DEMO_CALENDAR";
   const blackoutState = data?.blackout_state || "OUTSIDE_BLACKOUT";
   const isTradingBlocked = data?.is_trading_blocked ?? false;
   const isSpreadSurgeActive = data?.is_spread_surge_active ?? false;
@@ -59,18 +62,36 @@ export function NewsMarketQualityHUD({ data, isLoading }: NewsMarketQualityHUDPr
         </div>
 
         <div className="flex items-center gap-1.5">
+          {isSyntheticCalendar && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700/50 text-amber-300 text-[9px] font-mono font-semibold">
+              SYNTHETIC DEMO CALENDAR
+            </span>
+          )}
           <Radio
             className={`w-3 h-3 ${
-              providerStatus === "HEALTHY"
+              isSyntheticCalendar
+                ? "text-amber-400"
+                : providerStatus === "HEALTHY"
                 ? "text-emerald-400 animate-pulse"
                 : "text-red-400"
             }`}
           />
           <span className="text-[10px] font-mono text-slate-400">
-            {providerStatus === "HEALTHY" ? "CALENDAR HEALTHY" : "FEED STALE/UNAVAILABLE"}
+            {isSyntheticCalendar
+              ? "UNCONNECTED (DEMO SCHEDULE)"
+              : providerStatus === "HEALTHY"
+              ? "CALENDAR HEALTHY"
+              : "FEED STALE/UNAVAILABLE"}
           </span>
         </div>
       </div>
+
+      {isSyntheticCalendar && (
+        <div className="p-2 rounded bg-amber-950/30 border border-amber-800/50 text-amber-200 text-[10px] font-mono leading-relaxed">
+          {data?.disclaimer ||
+            "SYNTHETIC_DEMO_CALENDAR: Displayed macroeconomic timestamps are offline demo fixtures; no live calendar provider is connected."}
+        </div>
+      )}
 
       {/* Blackout Window & Spread Surge Cards */}
       <div className="grid grid-cols-2 gap-2">

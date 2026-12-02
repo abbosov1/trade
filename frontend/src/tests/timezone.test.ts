@@ -160,7 +160,7 @@ describe("Phase 9.5.2.4 Timezone Utility & Tashkent Local-Time Support", () => {
       // Unix epoch for 2026-11-17 13:30:00 UTC = 1794922200
       const epochSeconds = 1794922200;
       // tickMarkType 3 is Time
-      const tick = formatter(epochSeconds, 3, "en-US");
+      const tick = formatter(epochSeconds, 3);
       expect(tick).toBe("18:30");
     });
 

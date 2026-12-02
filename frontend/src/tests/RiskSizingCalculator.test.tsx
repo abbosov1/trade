@@ -3,10 +3,11 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { RiskSizingCalculator } from "@/components/terminal/RiskSizingCalculator";
 import * as api from "@/lib/api";
+import { RiskSizingPreviewResponse } from "@/lib/types";
 
 describe("RiskSizingCalculator", () => {
   it("renders preview inputs and calls backend sizing preview without making reservations", async () => {
-    const mockPreviewResponse: api.RiskSizingPreviewResponse = {
+    const mockPreviewResponse: RiskSizingPreviewResponse = {
       is_preview: true,
       symbol: "XAUUSD",
       account_equity: 100000.0,

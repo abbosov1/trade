@@ -79,7 +79,7 @@ export function RiskSizingCalculator({
           <strong className="text-gold">{symbol}</strong> · 100 oz/lot · Tick $0.01 ($1.00) · Lots 0.01–50.00
         </span>
         <span className="text-cyanAccent">
-          Max Risk Ceiling: 1.00%/trade · Includes spread, $5/lot comm &amp; $0.10/oz slippage
+          Max Risk Ceiling: 1.00%/trade · Paper sim assumes $5/lot comm &amp; $0.10/oz slippage (Exness Demo spec: $0/lot)
         </span>
       </div>
 

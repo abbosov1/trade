@@ -185,19 +185,45 @@ describe("ChartContainer Rendering & Lifecycle Hardening", () => {
     expect(screen.getByText(/Loading XAUUSD candlesticks/i)).toBeInTheDocument();
   });
 
+  const buildCandidate = (
+    overrides: Partial<TradeDecisionCandidate>
+  ): TradeDecisionCandidate => ({
+    decision_id: "dec_default",
+    symbol: "XAUUSD",
+    decision_timestamp: "2026-11-17T12:05:00Z",
+    decision_status: "APPROVED",
+    direction: "BUY",
+    rejection_reasons: [],
+    model_probabilities: { p_buy: 0.85, p_sell: 0.05, p_wait: 0.1 },
+    model_provenance: { model_version: "1.0.0" },
+    regime_info: { trend: "BULLISH", is_tradeable: true },
+    mtf_confirmation: { result: "BUY" },
+    news_restriction_status: { state: "OUTSIDE_BLACKOUT", is_trading_blocked: false },
+    spread_surge_status: { is_surge_active: false },
+    barrier_details: {
+      entry_reference_price: 3860.0,
+      take_profit_price: 3880.0,
+      stop_loss_price: 3840.0,
+    },
+    ev_calculation: { is_justified: true },
+    position_sizing: { is_accepted: true },
+    risk_engine_result: { is_halted: false },
+    instrument_fingerprint: "inst_fp_test",
+    configuration_fingerprint: "cfg_fp_test",
+    decision_fingerprint: "dec_fp_test",
+    is_approved: true,
+    ...overrides,
+  });
+
   it("suppresses distorted price barrier overlays (e.g. 2650 when market price is 3860)", () => {
-    const distortedCandidate: TradeDecisionCandidate = {
+    const distortedCandidate = buildCandidate({
       decision_id: "dec_test",
-      decision_timestamp: "2026-11-17T12:05:00Z",
-      symbol: "XAUUSD",
-      direction: "BUY",
-      confidence: 0.85,
       barrier_details: {
         entry_reference_price: 2650.0, // Over 30% difference from 3860!
         take_profit_price: 2670.0,
         stop_loss_price: 2640.0,
       },
-    };
+    });
 
     render(
       <TimezoneProvider>
@@ -216,18 +242,14 @@ describe("ChartContainer Rendering & Lifecycle Hardening", () => {
   });
 
   it("renders valid price barrier overlays when close to current price", () => {
-    const validCandidate: TradeDecisionCandidate = {
+    const validCandidate = buildCandidate({
       decision_id: "dec_valid",
-      decision_timestamp: "2026-11-17T12:05:00Z",
-      symbol: "XAUUSD",
-      direction: "BUY",
-      confidence: 0.85,
       barrier_details: {
         entry_reference_price: 3860.0,
         take_profit_price: 3880.0,
         stop_loss_price: 3840.0,
       },
-    };
+    });
 
     render(
       <TimezoneProvider>

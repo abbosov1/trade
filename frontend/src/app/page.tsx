@@ -1,18 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  fetchAllowlistedDatasets,
   fetchCandles,
+  fetchCurrentUser,
   fetchDecisionCandidate,
   fetchDrawings,
+  fetchExperiments,
   fetchNewsStatus,
   fetchQuote,
   fetchRegimeMTF,
   fetchForwardFeedHealth,
   saveDrawings,
 } from "@/lib/api";
-import { DrawingItem, DrawingToolMode, Timeframe } from "@/lib/types";
+import { AuthUserData, DrawingItem, DrawingToolMode, Timeframe } from "@/lib/types";
 import {
   createDrawingHistory,
   DrawingHistoryState,
@@ -32,6 +35,7 @@ import { ValidationWorkspace } from "@/components/terminal/ValidationWorkspace";
 import { MLResearchWorkspace } from "@/components/terminal/MLResearchWorkspace";
 import { PaperExecutionMonitor } from "@/components/terminal/PaperExecutionMonitor";
 import { RiskSizingCalculator } from "@/components/terminal/RiskSizingCalculator";
+import { AuthModal } from "@/components/terminal/AuthModal";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import {
   Database,
@@ -41,10 +45,44 @@ import {
 } from "lucide-react";
 
 export default function TerminalPage() {
+  const queryClient = useQueryClient();
   const [symbol, setSymbol] = useState<string>("XAUUSD");
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
   const [activeNav, setActiveNav] = useState<NavItemKey>("trading");
   const [isSavingDrawings, setIsSavingDrawings] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<AuthUserData | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+
+  // Hydrate authenticated user profile if auth_token exists in localStorage
+  useEffect(() => {
+    const token =
+      typeof window !== "undefined" ? window.localStorage.getItem("auth_token") || undefined : undefined;
+    if (!token) return;
+    fetchCurrentUser(token)
+      .then((user) => setAuthUser(user))
+      .catch(() => {
+        if (typeof window !== "undefined") {
+          window.localStorage.removeItem("auth_token");
+        }
+        setAuthUser(null);
+      });
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    (_token: string, user: AuthUserData) => {
+      setAuthUser(user);
+      queryClient.invalidateQueries();
+    },
+    [queryClient]
+  );
+
+  const handleSignOut = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("auth_token");
+    }
+    setAuthUser(null);
+    queryClient.invalidateQueries();
+  }, [queryClient]);
 
   // Phase 15.2 Interactive Drawing & Undo/Redo State (symbol-scoped across all timeframes)
   const [drawingHistory, setDrawingHistory] = useState<DrawingHistoryState>(() =>
@@ -120,6 +158,25 @@ export default function TerminalPage() {
     queryKey: ["forwardFeedHealth"],
     queryFn: () => fetchForwardFeedHealth(),
     refetchInterval: 5000,
+  });
+
+  // 8. Fetch Live Allowlisted Research Datasets & Registered Experiments (Phase 16.2.4.2)
+  const {
+    data: allowlistedDatasets = [],
+    isLoading: isLoadingDatasets,
+    isError: isDatasetsError,
+  } = useQuery({
+    queryKey: ["allowlistedDatasets"],
+    queryFn: () => fetchAllowlistedDatasets(),
+    enabled: activeNav === "research" || activeNav === "reports",
+    staleTime: 30000,
+  });
+
+  const { data: registeredExperiments = [], isLoading: isLoadingExperiments } = useQuery({
+    queryKey: ["registeredExperimentsSummary"],
+    queryFn: () => fetchExperiments(undefined, 100),
+    enabled: activeNav === "reports",
+    staleTime: 30000,
   });
 
   const drawings = drawingHistory.present;
@@ -274,6 +331,7 @@ export default function TerminalPage() {
       : forwardHealth?.provenance || (isLoadingQuote ? "UNAVAILABLE" : "UNAVAILABLE");
 
   return (
+    <>
     <AppShell
       symbol={symbol}
       onSymbolChange={setSymbol}
@@ -295,6 +353,9 @@ export default function TerminalPage() {
       lastWsEvent={lastEvent}
       activeNav={activeNav}
       onSelectNav={setActiveNav}
+      authUser={authUser}
+      onOpenAuthModal={() => setIsAuthModalOpen(true)}
+      onSignOut={handleSignOut}
     >
       {/* View Router based on Active Navigation Rail Tab */}
       {activeNav === "trading" && (
@@ -339,100 +400,83 @@ export default function TerminalPage() {
         </div>
       )}
 
-      {/* Research Datasets Workspace */}
+      {/* Research Datasets Workspace (Live Backend Catalog - Zero Hardcoded Stats) */}
       {activeNav === "research" && (
-        <div className="flex-1 p-4 max-w-5xl mx-auto w-full space-y-4 font-mono text-xs">
+        <div className="flex-1 p-4 max-w-5xl mx-auto w-full space-y-4 font-mono text-xs overflow-y-auto">
           <div className="flex items-center justify-between border-b border-surfaceBorder pb-3">
             <div className="flex items-center gap-2">
               <Database className="w-5 h-5 text-cyanAccent" />
               <h2 className="text-base font-bold text-slate-100 uppercase tracking-wide">
-                Institutional Research Datasets
+                Institutional Research Datasets Catalog
               </h2>
             </div>
             <span className="px-2 py-0.5 rounded bg-blue-950/40 text-blue-300 border border-blue-800/40 font-semibold text-[11px]">
-              DATASET REGISTRY: REVISION 3 ACTIVE
+              {isLoadingDatasets
+                ? "SYNCING CATALOG..."
+                : `ALLOWLISTED ENTRIES: ${allowlistedDatasets.length}`}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="p-3 rounded-lg bg-surface border border-surfaceBorder space-y-2">
-              <div className="flex items-center justify-between text-slate-300 font-bold">
-                <span>Revision 1</span>
-                <span className="text-[10px] text-emerald-400">PASSED</span>
-              </div>
-              <p className="text-[11px] text-slate-400 font-sans">
-                Baseline historical research dataset with verified OHLC and M5 resampled bars.
-              </p>
-              <div className="text-[10px] text-slate-500 pt-1 border-t border-surfaceBorder">
-                Status: Immutable Benchmark
-              </div>
+          {isDatasetsError ? (
+            <div className="p-4 rounded-lg bg-red-950/30 border border-red-800/50 text-red-200 text-xs">
+              UNAVAILABLE: Unable to load allowlisted dataset manifests from{" "}
+              <code>/api/v1/experiments/catalog/datasets</code>. Verify backend availability.
             </div>
-
-            <div className="p-3 rounded-lg bg-surface border border-surfaceBorder space-y-2">
-              <div className="flex items-center justify-between text-slate-300 font-bold">
-                <span>Revision 2</span>
-                <span className="text-[10px] text-emerald-400">PASSED</span>
-              </div>
-              <p className="text-[11px] text-slate-400 font-sans">
-                Point-in-time multi-timeframe regime annotations (M5, M15, H1, H4) without lookahead bias.
-              </p>
-              <div className="text-[10px] text-slate-500 pt-1 border-t border-surfaceBorder">
-                Status: Feature Pipeline Reference
-              </div>
+          ) : isLoadingDatasets ? (
+            <div className="p-4 rounded-lg bg-surface border border-surfaceBorder text-slate-400">
+              Loading verified dataset manifests from ResearchDatasetCatalog...
             </div>
-
-            <div className="p-3 rounded-lg bg-surface border border-cyanAccent/40 space-y-2">
-              <div className="flex items-center justify-between text-slate-200 font-bold">
-                <span>Revision 3</span>
-                <span className="text-[10px] text-cyanAccent font-bold">CANONICAL CURRENT</span>
-              </div>
-              <p className="text-[11px] text-slate-400 font-sans">
-                Exness forward tick integration, spread regime metadata, and causal bar resampler.
-              </p>
-              <div className="text-[10px] text-cyanAccent/80 pt-1 border-t border-surfaceBorder">
-                Checksum: Verified SHA-256
-              </div>
+          ) : allowlistedDatasets.length === 0 ? (
+            <div className="p-4 rounded-lg bg-surface border border-surfaceBorder text-slate-400">
+              No allowlisted research datasets returned by catalog service.
             </div>
-          </div>
-
-          <div className="p-4 rounded-lg bg-surface border border-surfaceBorder space-y-3">
-            <h3 className="font-bold text-slate-200 text-xs">Exness Forward Market Sessions Archive</h3>
-            <div className="overflow-x-auto">
+          ) : (
+            <div className="overflow-x-auto rounded-lg bg-surface border border-surfaceBorder p-3">
               <table className="w-full text-left text-[11px] divide-y divide-surfaceBorder">
                 <thead>
                   <tr className="text-slate-400">
-                    <th className="py-2">Session Identifier</th>
-                    <th>Date (UTC)</th>
-                    <th>Duration</th>
-                    <th>Quotes</th>
-                    <th>Quality Audit</th>
+                    <th className="py-2 pr-3">Dataset ID</th>
+                    <th className="pr-3">Rev</th>
+                    <th className="pr-3">Timeframe</th>
+                    <th className="pr-3">Eligible Bars</th>
+                    <th className="pr-3">Quality Status</th>
+                    <th className="pr-3">Eligibility</th>
+                    <th>SHA-256 Prefix</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surfaceBorder/50 text-slate-300">
-                  <tr>
-                    <td className="py-2 text-cyanAccent">fwd_exness_xauusd_20261130_105007_24fbb8</td>
-                    <td>2026-11-30</td>
-                    <td>1,800s (30m)</td>
-                    <td>2,367</td>
-                    <td><span className="text-emerald-400 font-bold">PASS (Phase 14.2.6)</span></td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 text-slate-400">fwd_exness_xauusd_20261126_090446_5e986e</td>
-                    <td>2026-11-26</td>
-                    <td>1,800s</td>
-                    <td>2,140</td>
-                    <td><span className="text-slate-400">Archived</span></td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 text-slate-400">fwd_exness_xauusd_20261124_110031_20804d</td>
-                    <td>2026-11-24</td>
-                    <td>1,800s</td>
-                    <td>2,280</td>
-                    <td><span className="text-slate-400">Archived</span></td>
-                  </tr>
+                  {allowlistedDatasets.map((ds) => (
+                    <tr key={`${ds.dataset_id}_v${ds.dataset_revision}`}>
+                      <td className="py-2 pr-3 text-cyanAccent font-semibold">{ds.dataset_id}</td>
+                      <td className="pr-3">v{ds.dataset_revision}</td>
+                      <td className="pr-3">{ds.timeframe}</td>
+                      <td className="pr-3 tabular-nums">{ds.eligible_bars_retained}</td>
+                      <td className="pr-3">{ds.data_quality_status}</td>
+                      <td className="pr-3">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            ds.confirmatory_evaluation_eligible
+                              ? "bg-emerald-950/40 text-emerald-300 border border-emerald-800/40"
+                              : "bg-amber-950/40 text-amber-300 border border-amber-800/40"
+                          }`}
+                        >
+                          {ds.eligibility_status}
+                        </span>
+                      </td>
+                      <td className="text-slate-400 font-mono">
+                        {ds.dataset_sha256.slice(0, 12)}...
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
+          )}
+
+          <div className="p-3 rounded-lg bg-surface border border-surfaceBorder text-[11px] text-slate-400 font-sans">
+            Statistical readiness note (Phase 16.2): Existing 15m–30m diagnostic datasets remain strictly{" "}
+            <strong className="text-amber-300">UNSUITABLE / RESEARCH_ONLY</strong> for full ML training or
+            confirmatory evaluation; the Phase 16.2.2 four-hour collection campaign awaits explicit authorization.
           </div>
         </div>
       )}
@@ -472,49 +516,77 @@ export default function TerminalPage() {
         </div>
       )}
 
-      {/* Reports & Audits Workspace */}
+      {/* Reports & Audits Workspace (Reconciled Governance Status) */}
       {activeNav === "reports" && (
-        <div className="flex-1 p-4 max-w-5xl mx-auto w-full space-y-4 font-mono text-xs">
+        <div className="flex-1 p-4 max-w-5xl mx-auto w-full space-y-4 font-mono text-xs overflow-y-auto">
           <div className="flex items-center justify-between border-b border-surfaceBorder pb-3">
             <div className="flex items-center gap-2">
               <FileCheck2 className="w-5 h-5 text-cyanAccent" />
               <h2 className="text-base font-bold text-slate-100 uppercase tracking-wide">
-                Institutional Audit Reports & Reliability Plans
+                Governance Audits &amp; Program Position
               </h2>
             </div>
             <span className="px-2 py-0.5 rounded bg-surfaceHover text-slate-300 border border-surfaceBorder font-semibold text-[11px]">
-              PHASE 14 & 15 VERIFICATION
+              PHASE 16.2.4.2 RECONCILED
             </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-3 rounded-lg bg-surface border border-surfaceBorder flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-200 block text-xs">Allowlisted Research Datasets</span>
+                <span className="text-[11px] text-slate-400">Live count from ResearchDatasetCatalog</span>
+              </div>
+              <span className="text-sm font-bold text-cyanAccent tabular-nums">
+                {isLoadingDatasets ? "..." : allowlistedDatasets.length}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-lg bg-surface border border-surfaceBorder flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-200 block text-xs">Registered Research Experiments</span>
+                <span className="text-[11px] text-slate-400">Live count from Experiment Management API</span>
+              </div>
+              <span className="text-sm font-bold text-gold tabular-nums">
+                {isLoadingExperiments ? "..." : registeredExperiments.length}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-2">
             <div className="p-3 rounded-lg bg-surface border border-surfaceBorder flex items-center justify-between">
               <div>
-                <span className="font-bold text-slate-200 block text-xs">Phase 14.2.7.2 — Final Sampling Protocol</span>
-                <span className="text-[11px] text-slate-400">8-session winter schedule matrix, UTC+0 alignment, and spread regime testing</span>
+                <span className="font-bold text-slate-200 block text-xs">Phase 14.2.8 — Legacy Collection Schedule</span>
+                <span className="text-[11px] text-slate-400">
+                  Superseded by Phase 16.2.2 four-hour collection plan (0/8 legacy windows executed)
+                </span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/40 font-bold">
-                RATIFIED
+              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950/40 text-amber-300 border border-amber-800/40 font-bold">
+                SUPERSEDED
               </span>
             </div>
 
             <div className="p-3 rounded-lg bg-surface border border-surfaceBorder flex items-center justify-between">
               <div>
-                <span className="font-bold text-slate-200 block text-xs">Phase 14.2.6 — Independent Quality Audit</span>
-                <span className="text-[11px] text-slate-400">Verification of session 24fbb8 (2,367 quotes, 0 inversions, 359 M5 bars)</span>
+                <span className="font-bold text-slate-200 block text-xs">Phase 15 &amp; 16.0–16.2.4.1 — Research Infrastructure &amp; Collector Hardening</span>
+                <span className="text-[11px] text-slate-400">
+                  Experiment management, validation framework, ML scaffolding, collector reliability &amp; preflight verified
+                </span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-950/40 text-emerald-300 border border-emerald-800/40 font-bold">
-                AUDIT PASS
+                COMPLETE
               </span>
             </div>
 
             <div className="p-3 rounded-lg bg-surface border border-surfaceBorder flex items-center justify-between">
               <div>
-                <span className="font-bold text-slate-200 block text-xs">Phase 15.0 — Parallel Development Program</span>
-                <span className="text-[11px] text-slate-400">Independent track roadmap for Visual Redesign, Indicators, and Chart Engine</span>
+                <span className="font-bold text-slate-200 block text-xs">Phase 16.2.2 Batch A — 4-Hour Forward Collection</span>
+                <span className="text-[11px] text-slate-400">
+                  Next gated milestone; awaits explicit authorization after Phase 16.2.4.2 stabilization
+                </span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded bg-cyanAccent/15 text-cyanAccent border border-cyanAccent/40 font-bold">
-                IN PROGRESS (15.1)
+                AWAITING AUTH
               </span>
             </div>
           </div>
@@ -541,5 +613,11 @@ export default function TerminalPage() {
         </div>
       )}
     </AppShell>
+    <AuthModal
+      isOpen={isAuthModalOpen}
+      onClose={() => setIsAuthModalOpen(false)}
+      onAuthenticated={handleAuthenticated}
+    />
+    </>
   );
 }

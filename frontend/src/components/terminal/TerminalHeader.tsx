@@ -9,6 +9,7 @@ import {
   ForwardFeedHealth,
   DataProvenance,
   WorkspaceLayoutPreset,
+  AuthUserData,
 } from "@/lib/types";
 import { formatPrice } from "@/lib/chart-utils";
 import { useTimezone } from "@/context/TimezoneContext";
@@ -20,6 +21,8 @@ import {
   Sliders,
   Zap,
   Globe,
+  LogIn,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -39,6 +42,9 @@ export interface TerminalHeaderProps {
   isAdminView?: boolean;
   feedHealth?: ForwardFeedHealth;
   provenance?: DataProvenance;
+  authUser?: AuthUserData | null;
+  onOpenAuthModal?: () => void;
+  onSignOut?: () => void;
   // UI Panel Controls
   isLeftNavOpen?: boolean;
   onToggleLeftNav?: () => void;
@@ -63,6 +69,9 @@ export function TerminalHeader({
   isAdminView = false,
   feedHealth,
   provenance,
+  authUser,
+  onOpenAuthModal,
+  onSignOut,
   isLeftNavOpen,
   onToggleLeftNav,
   isRightSidebarOpen,
@@ -356,6 +365,39 @@ export function TerminalHeader({
 
         {/* Single Unified Canonical Feed Status Badge */}
         {renderUnifiedStatusBadge()}
+
+        {/* Session Authentication Controls */}
+        {authUser ? (
+          <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-800/50 text-emerald-200 text-[10px] font-mono whitespace-nowrap">
+            <span className="max-w-[110px] truncate" title={authUser.email}>
+              {authUser.email}
+            </span>
+            <span className="text-emerald-400 font-bold uppercase">({authUser.role})</span>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="ml-1 text-slate-300 hover:text-white"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        ) : (
+          onOpenAuthModal && (
+            <button
+              type="button"
+              onClick={onOpenAuthModal}
+              className="flex items-center gap-1 px-2 py-0.5 rounded border border-gold/50 bg-gold/10 text-gold hover:bg-gold/20 text-[10px] font-semibold transition-colors whitespace-nowrap"
+              data-testid="btn-open-signin"
+            >
+              <LogIn className="w-3 h-3" />
+              <span>Sign In</span>
+            </button>
+          )
+        )}
 
         {/* Admin Plane Link */}
         <Link

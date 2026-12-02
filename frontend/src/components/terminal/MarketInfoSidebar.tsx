@@ -304,8 +304,12 @@ export function MarketInfoSidebar({
                 <span className="text-slate-200">0.01 Lots (1 Oz)</span>
               </div>
               <div className="flex justify-between">
-                <span>Commission:</span>
+                <span>Exness Demo Spec Comm:</span>
                 <span className="text-slate-200">$0.00 / lot</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Paper Sim Assumption:</span>
+                <span className="text-amber-300 font-semibold">$5.00 / lot</span>
               </div>
               <div className="flex justify-between">
                 <span>Execution Mode:</span>
