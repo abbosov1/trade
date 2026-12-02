@@ -38,6 +38,11 @@ class InstrumentSpecification:
     daily_break_utc: Optional[Tuple[int, int]] = (22, 23)  # Daily maintenance closure (22:00-23:00 UTC)
 
     @property
+    def tick_value_usd(self) -> float:
+        """Monetary value of a 1-tick price movement per 1.0 standard lot in quote currency."""
+        return round(self.tick_size * self.contract_size, 6)
+
+    @property
     def fingerprint(self) -> str:
         """Deterministic canonical fingerprint of instrument specification."""
         import hashlib
@@ -90,11 +95,19 @@ INSTRUMENT_REGISTRY: Dict[str, InstrumentSpecification] = {
 }
 
 
-def get_instrument_spec(symbol: str) -> InstrumentSpecification:
-    """Retrieve verified instrument specification or default to XAUUSD primary instrument."""
-    cleaned_symbol = symbol.upper().replace("/", "").replace("_", "")
+def get_instrument_spec(symbol: str, strict: bool = False) -> InstrumentSpecification:
+    """
+    Retrieve verified instrument specification.
+    When strict=True, fails closed on unknown/unconfigured symbols instead of guessing XAUUSD.
+    """
+    cleaned_symbol = (symbol or "").upper().replace("/", "").replace("_", "").strip()
     if cleaned_symbol in INSTRUMENT_REGISTRY:
         return INSTRUMENT_REGISTRY[cleaned_symbol]
-    
-    # Default fallback to primary instrument
+
+    if strict:
+        raise ValueError(
+            f"UNKNOWN_INSTRUMENT_SPECIFICATION: Symbol '{symbol}' is not registered in canonical instrument registry."
+        )
+
+    # Default fallback for legacy non-strict callers
     return INSTRUMENT_REGISTRY["XAUUSD"]

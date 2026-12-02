@@ -56,6 +56,46 @@ from backend.app.quant.ml.calibrator import (
     ChronologicalWalkForwardCalibrator,
     calculate_expected_calibration_error,
 )
+from backend.app.quant.ml.feature_registry import (
+    FeatureCategory,
+    MissingDataPolicy,
+    CausalityViolationError,
+    FeatureDefinition,
+    FeatureRegistry,
+    CausalFeatureComputer,
+)
+from backend.app.quant.ml.label_architectures import (
+    LabelType,
+    LabelGenerationError,
+    LabelConfiguration,
+    LabeledObservationInterval,
+    list_supported_label_architectures,
+    InstitutionalLabelEngine,
+)
+from backend.app.quant.ml.preprocessing import (
+    ImputerStrategy,
+    ScalerStrategy,
+    FeatureSelectionStrategy,
+    PreprocessingLeakageError,
+    PreprocessingConfig,
+    FoldAwarePreprocessorPipeline,
+)
+from backend.app.quant.ml.evaluation_architecture import (
+    EvaluationConfiguration,
+    ClassificationEvaluationReport,
+    RegressionEvaluationReport,
+    CalibrationSummaryReport,
+    FeatureImportanceEntry,
+    FoldStabilityReport,
+    InstitutionalEvaluationSuite,
+)
+from backend.app.quant.ml.research_registry import (
+    ModelArtifactStatus,
+    MLModelSpecError,
+    SUPPORTED_ALGORITHMS,
+    ModelSpecificationContract,
+    MLResearchRegistryService,
+)
 
 __all__ = [
     "FEATURE_ALLOWLIST",
@@ -99,4 +139,34 @@ __all__ = [
     "MulticlassTemperatureScaler",
     "ChronologicalWalkForwardCalibrator",
     "calculate_expected_calibration_error",
+    "FeatureCategory",
+    "MissingDataPolicy",
+    "CausalityViolationError",
+    "FeatureDefinition",
+    "FeatureRegistry",
+    "CausalFeatureComputer",
+    "LabelType",
+    "LabelGenerationError",
+    "LabelConfiguration",
+    "LabeledObservationInterval",
+    "list_supported_label_architectures",
+    "InstitutionalLabelEngine",
+    "ImputerStrategy",
+    "ScalerStrategy",
+    "FeatureSelectionStrategy",
+    "PreprocessingLeakageError",
+    "PreprocessingConfig",
+    "FoldAwarePreprocessorPipeline",
+    "EvaluationConfiguration",
+    "ClassificationEvaluationReport",
+    "RegressionEvaluationReport",
+    "CalibrationSummaryReport",
+    "FeatureImportanceEntry",
+    "FoldStabilityReport",
+    "InstitutionalEvaluationSuite",
+    "ModelArtifactStatus",
+    "MLModelSpecError",
+    "SUPPORTED_ALGORITHMS",
+    "ModelSpecificationContract",
+    "MLResearchRegistryService",
 ]

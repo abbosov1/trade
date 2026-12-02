@@ -10,6 +10,9 @@ from backend.app.api.v1.drawings import router as drawings_router
 from backend.app.api.v1.lifecycle import router as lifecycle_router
 from backend.app.api.v1.websocket import router as websocket_router
 from backend.app.api.v1.execution import router as execution_router
+from backend.app.api.v1.experiments import router as experiments_router
+from backend.app.api.v1.validation import router as validation_router
+from backend.app.api.v1.ml_research import router as ml_research_router
 
 api_router = APIRouter()
 
@@ -24,3 +27,6 @@ api_router.include_router(drawings_router)
 api_router.include_router(lifecycle_router)
 api_router.include_router(websocket_router)
 api_router.include_router(execution_router)
+api_router.include_router(experiments_router)
+api_router.include_router(validation_router)
+api_router.include_router(ml_research_router)

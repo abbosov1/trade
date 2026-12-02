@@ -47,6 +47,17 @@ from backend.app.models.forward_market import (
     ForwardMarketBar,
     FeedHealthLog,
 )
+from backend.app.models.experiment import (
+    ResearchExperiment,
+    ResearchExperimentRevision,
+    ResearchExperimentResult,
+)
+from backend.app.models.validation import (
+    ExperimentValidationPlan,
+)
+from backend.app.models.ml_spec import (
+    MLModelSpecification,
+)
 
 __all__ = [
     "Base",
@@ -85,4 +96,9 @@ __all__ = [
     "ForwardMarketQuote",
     "ForwardMarketBar",
     "FeedHealthLog",
+    "ResearchExperiment",
+    "ResearchExperimentRevision",
+    "ResearchExperimentResult",
+    "ExperimentValidationPlan",
+    "MLModelSpecification",
 ]

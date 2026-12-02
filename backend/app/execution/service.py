@@ -566,3 +566,262 @@ class PaperExecutionService:
             "risk_adjusted_performance": sharpe_metric,
             "execution_mode": "LOCAL_SIMULATION_ONLY",
         }
+
+    @classmethod
+    async def modify_position_simulated(
+        cls,
+        session: AsyncSession,
+        account_id: str,
+        portfolio_id: str,
+        position_id: str,
+        stop_loss_price: Optional[float],
+        take_profit_price: Optional[float],
+        spec: BrokerInstrumentSpecification,
+        min_stop_distance_usd: float = 1.50,
+    ) -> Position:
+        """
+        Phase 15.3: Modifies protective stop-loss and/or take-profit barriers on an open simulated position.
+        Validates direction geometry, minimum stop distance, recalculates committed risk, and logs an audit event.
+        """
+        LocalPaperBroker.verify_safety_invariants()
+
+        stmt = select(Position).where(
+            Position.id == position_id,
+            Position.account_id == account_id,
+            Position.portfolio_id == portfolio_id,
+        ).with_for_update()
+        position = (await session.execute(stmt)).scalar_one_or_none()
+        if not position:
+            raise ValueError(f"Position '{position_id}' not found.")
+        if position.status not in ("OPEN", "PARTIALLY_CLOSED"):
+            raise ValueError(f"Position '{position_id}' is '{position.status}' and cannot be modified.")
+
+        entry_px = float(position.volume_weighted_entry_price)
+        side = position.side.upper()
+        new_sl = float(stop_loss_price) if stop_loss_price is not None else float(position.current_stop_loss)
+        new_tp = float(take_profit_price) if take_profit_price is not None else (
+            float(position.current_take_profit) if position.current_take_profit is not None else None
+        )
+
+        if not math.isfinite(new_sl) or new_sl <= 0:
+            raise ValueError("Stop-loss price must be a finite positive number.")
+        if new_tp is not None and (not math.isfinite(new_tp) or new_tp <= 0):
+            raise ValueError("Take-profit price must be a finite positive number.")
+
+        if side == "BUY":
+            if new_sl >= entry_px:
+                raise ValueError("BUY position stop-loss must be below entry price.")
+            if new_tp is not None and new_tp <= entry_px:
+                raise ValueError("BUY position take-profit must be above entry price.")
+        else:
+            if new_sl <= entry_px:
+                raise ValueError("SELL position stop-loss must be above entry price.")
+            if new_tp is not None and new_tp >= entry_px:
+                raise ValueError("SELL position take-profit must be below entry price.")
+
+        if abs(entry_px - new_sl) < min_stop_distance_usd:
+            raise ValueError(
+                f"Stop-loss distance ${abs(entry_px - new_sl):.3f} is below minimum ${min_stop_distance_usd:.2f}."
+            )
+
+        old_sl = float(position.current_stop_loss)
+        old_tp = float(position.current_take_profit) if position.current_take_profit is not None else None
+
+        position.current_stop_loss = round(new_sl, 5)
+        position.current_take_profit = round(new_tp, 5) if new_tp is not None else None
+
+        # Recalculate committed risk for remaining volume
+        rem_oz = float(position.remaining_volume) * float(spec.contract_size)
+        position.total_committed_risk = round(abs(entry_px - new_sl) * rem_oz, 4)
+
+        await OutboxService.record_event(
+            session=session,
+            event_type="position.modified",
+            stream_id=f"execution:{position.symbol}",
+            payload={
+                "position_id": position.id,
+                "symbol": position.symbol,
+                "side": position.side,
+                "old_stop_loss": old_sl,
+                "new_stop_loss": float(position.current_stop_loss),
+                "old_take_profit": old_tp,
+                "new_take_profit": float(position.current_take_profit) if position.current_take_profit is not None else None,
+                "recalculated_committed_risk": float(position.total_committed_risk),
+                "execution_mode": "LOCAL_SIMULATION_ONLY",
+            },
+            correlation_id=f"mod_{position.id}",
+            source="LOCAL_SIMULATION",
+            source_type="EXECUTION_ENGINE",
+        )
+
+        await session.flush()
+        return position
+
+    @classmethod
+    async def emergency_flatten_all_paper(
+        cls,
+        session: AsyncSession,
+        account_id: str,
+        portfolio_id: str,
+        requested_by_user_id: str,
+        idempotency_key: str,
+        reason: str,
+        bid: float,
+        ask: float,
+        quote_source: str,
+        spec: BrokerInstrumentSpecification,
+        risk_policy: RiskPolicyConfig,
+        exec_policy: PaperExecutionPolicy,
+    ) -> Tuple[Any, bool]:
+        """
+        Phase 15.3: Atomic, idempotent paper-only emergency flatten-all operation.
+        Closes every open/partially-closed simulated position, cancels all pending orders,
+        applies configured simulation costs, prevents duplicate processing, and produces an audit record.
+        NEVER reaches any external broker or live trading API.
+        Returns (PaperFlattenAudit, is_duplicate).
+        """
+        from backend.app.models.risk_state import PaperFlattenAudit
+
+        LocalPaperBroker.verify_safety_invariants()
+
+        # 1. Idempotency check (strictly prevents duplicate flatten processing)
+        existing_stmt = select(PaperFlattenAudit).where(
+            PaperFlattenAudit.idempotency_key == idempotency_key
+        )
+        existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+        if existing:
+            return existing, True
+
+        # 2. Fail closed on invalid/missing market quotes
+        if not (
+            isinstance(bid, (int, float))
+            and isinstance(ask, (int, float))
+            and math.isfinite(bid)
+            and math.isfinite(ask)
+            and bid > 0
+            and ask > 0
+            and ask >= bid
+        ):
+            raise ValueError("FAIL_CLOSED_INVALID_QUOTE: Valid finite positive Bid/Ask (Ask >= Bid) required for flatten.")
+
+        now_utc = datetime.now(timezone.utc)
+
+        # 3. Lock and close all OPEN / PARTIALLY_CLOSED simulated positions atomically
+        pos_stmt = (
+            select(Position)
+            .where(
+                Position.account_id == account_id,
+                Position.portfolio_id == portfolio_id,
+                Position.status.in_(["OPEN", "PARTIALLY_CLOSED"]),
+            )
+            .with_for_update()
+        )
+        open_positions = list((await session.execute(pos_stmt)).scalars().all())
+
+        closed_details: List[Dict[str, Any]] = []
+        total_closed_vol = 0.0
+        total_gross_pnl = 0.0
+        total_commission = 0.0
+        total_slippage = 0.0
+        total_net_pnl = 0.0
+
+        for pos in open_positions:
+            rem_vol = float(pos.remaining_volume)
+            if rem_vol <= 0:
+                continue
+
+            settlement = await cls.close_position_simulated(
+                session=session,
+                position_id=pos.id,
+                bid=bid,
+                ask=ask,
+                spec=spec,
+                risk_policy=risk_policy,
+                exec_policy=exec_policy,
+                volume_to_close=rem_vol,
+            )
+
+            base_exit = bid if pos.side.upper() == "BUY" else ask
+            slip_per_oz = abs(float(settlement.closing_price) - base_exit)
+            slip_usd = round(slip_per_oz * rem_vol * float(spec.contract_size), 4)
+
+            total_closed_vol += float(settlement.closed_volume)
+            total_gross_pnl += float(settlement.gross_realized_pnl)
+            total_commission += float(settlement.total_commission)
+            total_slippage += slip_usd
+            total_net_pnl += float(settlement.net_realized_pnl)
+
+            closed_details.append({
+                "position_id": pos.id,
+                "symbol": pos.symbol,
+                "side": pos.side,
+                "closed_volume": float(settlement.closed_volume),
+                "closing_price": float(settlement.closing_price),
+                "gross_realized_pnl": float(settlement.gross_realized_pnl),
+                "commission_paid": float(settlement.total_commission),
+                "slippage_usd": slip_usd,
+                "net_realized_pnl": float(settlement.net_realized_pnl),
+                "settlement_id": settlement.id,
+                "settled_at_utc": settlement.settled_at.isoformat(),
+            })
+
+        # 4. Cancel all open/pending simulated orders
+        ord_stmt = (
+            select(Order)
+            .where(
+                Order.account_id == account_id,
+                Order.portfolio_id == portfolio_id,
+                Order.status.in_(["PENDING_RESERVATION", "OPEN", "PARTIALLY_FILLED"]),
+            )
+            .with_for_update()
+        )
+        open_orders = list((await session.execute(ord_stmt)).scalars().all())
+        cancelled_count = 0
+        for o in open_orders:
+            await cls.cancel_order(session=session, order_id=o.id, reason="EMERGENCY_FLATTEN_ALL")
+            cancelled_count += 1
+
+        # 5. Persist audit record
+        audit = PaperFlattenAudit(
+            idempotency_key=idempotency_key,
+            account_id=account_id,
+            portfolio_id=portfolio_id,
+            requested_by_user_id=requested_by_user_id,
+            reason=reason,
+            execution_mode="LOCAL_SIMULATION_ONLY",
+            positions_closed_count=len(closed_details),
+            orders_cancelled_count=cancelled_count,
+            total_closed_volume_lots=round(total_closed_vol, 4),
+            total_gross_pnl_usd=round(total_gross_pnl, 4),
+            total_commission_usd=round(total_commission, 4),
+            total_slippage_usd=round(total_slippage, 4),
+            total_net_pnl_usd=round(total_net_pnl, 4),
+            bid_quote=bid,
+            ask_quote=ask,
+            quote_source=quote_source,
+            closed_positions_detail=closed_details,
+            executed_at_utc=now_utc,
+        )
+        session.add(audit)
+
+        await OutboxService.record_event(
+            session=session,
+            event_type="execution.emergency_flatten",
+            stream_id=f"execution:{account_id}",
+            payload={
+                "audit_id": audit.id,
+                "idempotency_key": idempotency_key,
+                "positions_closed_count": len(closed_details),
+                "orders_cancelled_count": cancelled_count,
+                "total_net_pnl_usd": round(total_net_pnl, 2),
+                "quote_source": quote_source,
+                "execution_mode": "LOCAL_SIMULATION_ONLY",
+                "executed_at_utc": now_utc.isoformat(),
+            },
+            correlation_id=f"flatten_{idempotency_key[:32]}",
+            source="LOCAL_SIMULATION",
+            source_type="EXECUTION_ENGINE",
+        )
+
+        await session.flush()
+        return audit, False

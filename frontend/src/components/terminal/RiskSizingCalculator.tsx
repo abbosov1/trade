@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { RiskSizingPreviewResponse } from "@/lib/types";
 import { previewRiskSizing } from "@/lib/api";
 import { formatPrice, formatUSD } from "@/lib/chart-utils";
@@ -8,7 +8,6 @@ import {
   Calculator,
   Shield,
   AlertCircle,
-  HelpCircle,
   CheckCircle2,
   Lock,
 } from "lucide-react";
@@ -23,13 +22,21 @@ export function RiskSizingCalculator({
   symbol = "XAUUSD",
 }: RiskSizingCalculatorProps) {
   const [entryPrice, setEntryPrice] = useState<number>(currentPrice);
-  const [slPrice, setSlPrice] = useState<number>(currentPrice - 10.0);
+  const [slPrice, setSlPrice] = useState<number>(Number((currentPrice - 10.0).toFixed(2)));
   const [equity, setEquity] = useState<number>(100000.0);
   const [riskPct, setRiskPct] = useState<number>(0.01);
+  const userEditedPriceRef = useRef<boolean>(false);
 
   const [previewResult, setPreviewResult] = useState<RiskSizingPreviewResponse | null>(null);
   const [isCalculating, setIsCalculating] = useState<boolean>(false);
   const [calcError, setCalcError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!userEditedPriceRef.current && currentPrice > 0) {
+      setEntryPrice(Number(currentPrice.toFixed(2)));
+      setSlPrice(Number((currentPrice - 10.0).toFixed(2)));
+    }
+  }, [currentPrice]);
 
   const handleCalculatePreview = async () => {
     setIsCalculating(true);
@@ -66,15 +73,28 @@ export function RiskSizingCalculator({
         </div>
       </div>
 
+      {/* Authoritative Contract Spec & Policy Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 bg-background/70 border border-surfaceBorder/70 rounded px-2.5 py-1.5">
+        <span>
+          <strong className="text-gold">{symbol}</strong> · 100 oz/lot · Tick $0.01 ($1.00) · Lots 0.01–50.00
+        </span>
+        <span className="text-cyanAccent">
+          Max Risk Ceiling: 1.00%/trade · Includes spread, $5/lot comm &amp; $0.10/oz slippage
+        </span>
+      </div>
+
       {/* Input Parameters Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div className="flex flex-col gap-1">
           <label className="text-[10px] text-slate-400">Entry Price ($)</label>
           <input
             type="number"
-            step="0.10"
+            step="0.01"
             value={entryPrice}
-            onChange={(e) => setEntryPrice(parseFloat(e.target.value) || 0)}
+            onChange={(e) => {
+              userEditedPriceRef.current = true;
+              setEntryPrice(parseFloat(e.target.value) || 0);
+            }}
             className="bg-background border border-surfaceBorder rounded px-2 py-1 text-slate-200 font-mono text-xs focus:outline-none focus:border-gold"
           />
         </div>
@@ -83,9 +103,12 @@ export function RiskSizingCalculator({
           <label className="text-[10px] text-slate-400">Stop Loss ($)</label>
           <input
             type="number"
-            step="0.10"
+            step="0.01"
             value={slPrice}
-            onChange={(e) => setSlPrice(parseFloat(e.target.value) || 0)}
+            onChange={(e) => {
+              userEditedPriceRef.current = true;
+              setSlPrice(parseFloat(e.target.value) || 0);
+            }}
             className="bg-background border border-surfaceBorder rounded px-2 py-1 text-slate-200 font-mono text-xs focus:outline-none focus:border-gold"
           />
         </div>
@@ -102,12 +125,12 @@ export function RiskSizingCalculator({
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] text-slate-400">Risk Budget (%)</label>
+          <label className="text-[10px] text-slate-400">Risk Fraction (max 0.01)</label>
           <input
             type="number"
-            step="0.005"
+            step="0.001"
             min="0.001"
-            max="0.05"
+            max="0.01"
             value={riskPct}
             onChange={(e) => setRiskPct(parseFloat(e.target.value) || 0)}
             className="bg-background border border-surfaceBorder rounded px-2 py-1 text-slate-200 font-mono text-xs focus:outline-none focus:border-gold"

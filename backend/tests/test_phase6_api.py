@@ -157,3 +157,30 @@ async def test_drawings_crud_and_user_isolation(client: AsyncClient, trader_auth
     post_del_res = await client.get("/api/v1/drawings?symbol=XAUUSD&timeframe=M5", headers=trader_auth_headers)
     assert post_del_res.status_code == 200
     assert post_del_res.json()["drawings"] == []
+
+
+@pytest.mark.asyncio
+async def test_phase15_2_extended_drawing_types_persistence(client: AsyncClient, trader_auth_headers: dict):
+    """Verify all Phase 15.2 drawing & measurement types persist with canonical UTC & 3-decimal precision."""
+    extended_drawings = [
+        {"id": "d-hl", "type": "horizontal_line", "coordinates": {"price": 3638.125}, "style": {"color": "#D4AF37", "lineWidth": 1.5, "lineStyle": "solid"}, "text": "Support"},
+        {"id": "d-vl", "type": "vertical_line", "coordinates": {"time": 1764500000}, "style": {"color": "#06B6D4", "lineStyle": "dashed"}},
+        {"id": "d-tl", "type": "trendline", "coordinates": {"time1": 1764500000, "price1": 3620.125, "time2": 1764503600, "price2": 3645.375}},
+        {"id": "d-ray", "type": "ray", "coordinates": {"time1": 1764500000, "price1": 3625.000, "time2": 1764501800, "price2": 3635.500}},
+        {"id": "d-rect", "type": "rectangle", "coordinates": {"time1": 1764500000, "price1": 3630.000, "time2": 1764503600, "price2": 3640.000}, "style": {"fillOpacity": 0.14}, "text": "Demand Zone"},
+        {"id": "d-fib", "type": "fibonacci", "coordinates": {"time1": 1764500000, "price1": 3610.000, "time2": 1764507200, "price2": 3660.000}},
+        {"id": "d-pr", "type": "price_range", "coordinates": {"time1": 1764500000, "price1": 3620.000, "time2": 1764501800, "price2": 3642.500}},
+        {"id": "d-tr", "type": "time_range", "coordinates": {"time1": 1764500000, "price1": 3630.000, "time2": 1764508100, "price2": 3635.000}},
+        {"id": "d-note", "type": "text_note", "coordinates": {"time": 1764500000, "price": 3638.000}, "text": "NY Open", "locked": True, "visible": True},
+    ]
+    res = await client.post(
+        "/api/v1/drawings",
+        json={"symbol": "XAUUSD", "timeframe": "M5", "drawings": extended_drawings},
+        headers=trader_auth_headers,
+    )
+    assert res.status_code == 200
+    saved = res.json()["drawings"]
+    assert len(saved) == 9
+    assert [d["type"] for d in saved] == [d["type"] for d in extended_drawings]
+    assert saved[0]["coordinates"]["price"] == 3638.125
+    assert saved[-1]["locked"] is True

@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import logging
 import math
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from backend.app.core.config import settings
@@ -32,7 +33,7 @@ class ChartDataService:
     unless demo mode is explicitly requested.
     """
 
-    DEFAULT_CACHE_TTL_SECONDS: float = 30.0
+    DEFAULT_CACHE_TTL_SECONDS: float = 60.0
 
     def __init__(self, cache_ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS):
         # Isolated in-memory cache for historical candles: (symbol, timeframe) -> List[CandleResponse]
@@ -40,11 +41,92 @@ class ChartDataService:
         # Timestamp when cache entry was last updated: (symbol, timeframe) -> unix_timestamp
         self._cache_timestamps: Dict[Tuple[str, str], float] = {}
         self.cache_ttl_seconds = cache_ttl_seconds
+        self._exness_client: Optional[Any] = None
+        self._exness_client_key: Optional[Tuple[str, str, str]] = None
 
     def clear_cache(self) -> None:
         """Clear isolated in-memory historical candle cache and timestamps."""
         self._historical_cache.clear()
         self._cache_timestamps.clear()
+        self._exness_client = None
+        self._exness_client_key = None
+
+    def _get_exness_client(self, api_key: str, private_key: str, account_id: str) -> Any:
+        """Reuse authenticated read-only client so access-point discovery is cached across fetches."""
+        from backend.app.market_data.forward.exness_rest_client import ExnessReadOnlyRestClient
+        discovery_url = getattr(settings, "EXN_DISCOVERY_BASE_URL", "https://api.exness-api.com")
+        client_key = (api_key, account_id, discovery_url)
+        if self._exness_client is None or self._exness_client_key != client_key:
+            self._exness_client = ExnessReadOnlyRestClient(
+                api_key=api_key,
+                private_key=private_key,
+                account_id=account_id,
+                discovery_base_url=discovery_url,
+            )
+            self._exness_client_key = client_key
+        return self._exness_client
+
+    @staticmethod
+    def _aggregate_candles(
+        source_candles: List[CandleResponse],
+        target_timeframe: str,
+        target_minutes: int,
+    ) -> List[CandleResponse]:
+        """
+        Causally aggregate finer-grained genuine candles (e.g. M15) into higher timeframes (e.g. M30).
+        Preserves exact OHLC geometry, volume sums, latest bid/ask/spread, and source provenance.
+        """
+        if not source_candles or target_minutes <= 0:
+            return []
+
+        bucket_seconds = target_minutes * 60
+        buckets: Dict[int, List[CandleResponse]] = {}
+        for c in sorted(source_candles, key=lambda x: x.timestamp):
+            ts_sec = int(c.timestamp.timestamp())
+            bucket_start = (ts_sec // bucket_seconds) * bucket_seconds
+            buckets.setdefault(bucket_start, []).append(c)
+
+        aggregated: List[CandleResponse] = []
+        for idx, bucket_start in enumerate(sorted(buckets.keys())):
+            group = buckets[bucket_start]
+            first = group[0]
+            last = group[-1]
+            o = first.open
+            h = max(c.high for c in group)
+            l = min(c.low for c in group)
+            cl = last.close
+            vol = sum(c.volume for c in group)
+            bid = last.bid
+            ask = last.ask
+            spread = last.spread if last.spread is not None else (
+                round(ask - bid, 5) if (bid is not None and ask is not None and ask >= bid) else None
+            )
+            # Provenance: LIVE_SOURCE only if all constituent bars are LIVE_SOURCE; else HISTORICAL_GENUINE
+            prov = (
+                DataProvenance.LIVE_SOURCE.value
+                if all(c.provenance == DataProvenance.LIVE_SOURCE.value for c in group)
+                else "HISTORICAL_GENUINE"
+            )
+            aggregated.append(
+                CandleResponse(
+                    id=200000 + idx,
+                    symbol=first.symbol,
+                    timeframe=target_timeframe.upper(),
+                    timestamp=datetime.fromtimestamp(bucket_start, tz=timezone.utc),
+                    open=round(o, 5),
+                    high=round(h, 5),
+                    low=round(l, 5),
+                    close=round(cl, 5),
+                    volume=vol,
+                    bid=bid,
+                    ask=ask,
+                    spread=spread,
+                    data_source=first.data_source,
+                    provenance=prov,
+                    execution_eligible=False,
+                )
+            )
+        return aggregated
 
     def store_historical_candles(
         self,
@@ -233,6 +315,26 @@ class ChartDataService:
         symbol_upper = symbol.upper()
         timeframe_upper = timeframe.upper()
 
+        # Causal aggregation for derived timeframes not natively exposed by Exness REST (e.g., M30 from M15)
+        if timeframe_upper == "M30":
+            m15_key = (symbol_upper, "M15")
+            if self.is_cache_valid(symbol_upper, "M15") and start_time is None and end_time is None:
+                m15_candles = self._historical_cache[m15_key]
+            else:
+                m15_candles = self.fetch_exness_historical_candles(
+                    symbol=symbol_upper,
+                    timeframe="M15",
+                    start_time=start_time,
+                    end_time=end_time,
+                    limit=max((limit or 150) * 2 + 4, 200),
+                )
+            if not m15_candles:
+                return []
+            aggregated = self._aggregate_candles(m15_candles, "M30", 30)
+            if aggregated:
+                self.store_historical_candles(symbol_upper, "M30", aggregated)
+            return aggregated[-limit:] if limit else aggregated
+
         if timeframe_upper not in SUPPORTED_EXNESS_TIMEFRAMES:
             logger.warning(
                 f"Timeframe '{timeframe}' is not natively supported by Exness REST API. "
@@ -255,7 +357,7 @@ class ChartDataService:
             effective_end = effective_end.replace(tzinfo=timezone.utc)
 
         if start_time is None:
-            tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe_upper, 5)
+            tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe_upper, 5)
             # Fetch a sufficient window (with 2x safety margin for market pauses/weekends)
             fetch_limit = max(limit, 100)
             window_minutes = max(fetch_limit * tf_minutes * 2, tf_minutes * 10)
@@ -265,24 +367,29 @@ class ChartDataService:
             if effective_start.tzinfo is None:
                 effective_start = effective_start.replace(tzinfo=timezone.utc)
 
-        try:
-            from backend.app.market_data.forward.exness_rest_client import ExnessReadOnlyRestClient
-            client = ExnessReadOnlyRestClient(
-                api_key=api_key,
-                private_key=private_key,
-                account_id=account_id,
-                discovery_base_url=getattr(settings, "EXN_DISCOVERY_BASE_URL", "https://api.exness-api.com"),
-            )
-            raw_candles = client.get_candles(
-                symbol=symbol_upper,
-                timeframe=timeframe_upper,
-                from_time=effective_start,
-                to_time=effective_end,
-                price_type="both",
-            )
-        except Exception as e:
-            logger.warning(f"Failed to fetch Exness historical candles: {type(e).__name__}: {e}")
-            return []
+        raw_candles: List[Dict[str, Any]] = []
+        client = self._get_exness_client(api_key=api_key, private_key=private_key, account_id=account_id)
+        for attempt in range(3):
+            try:
+                raw_candles = client.get_candles(
+                    symbol=symbol_upper,
+                    timeframe=timeframe_upper,
+                    from_time=effective_start,
+                    to_time=effective_end,
+                    price_type="both",
+                )
+                break
+            except RuntimeError as e:
+                if "429" in str(e) and attempt < 2:
+                    delay = 1.2 * (attempt + 1)
+                    logger.warning(f"Exness 429 rate-limit for {symbol_upper} {timeframe_upper}; retrying in {delay:.1f}s")
+                    time.sleep(delay)
+                    continue
+                logger.warning(f"Failed to fetch Exness historical candles: {type(e).__name__}: {e}")
+                return []
+            except Exception as e:
+                logger.warning(f"Failed to fetch Exness historical candles: {type(e).__name__}: {e}")
+                return []
 
         validated: List[CandleResponse] = []
         for idx, item in enumerate(raw_candles):
@@ -377,7 +484,7 @@ class ChartDataService:
             from backend.app.quant.adapters.mt5_mock import MT5MockAdapter
             adapter = MT5MockAdapter()
             end = end_time or datetime.now(timezone.utc)
-            tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe, 5)
+            tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}.get(timeframe, 5)
             start = start_time or (end - timedelta(minutes=tf_minutes * limit))
             df = adapter.get_historical_candles(symbol, timeframe, start, end, limit=limit)
             if not df.empty:
