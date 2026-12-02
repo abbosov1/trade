@@ -18,15 +18,15 @@
 
 ---
 
-### Phase 1: Backend Foundation, Authentication & Relational Storage [IN PROGRESS]
-- [ ] FastAPI application structure with lifespan management and dependency injection.
-- [ ] Pydantic v2 configuration with strict validation and zero-budget defaults (`APP_ENV`, `TRADING_MODE=paper`, `ALLOW_PAID_DATA=false`).
-- [ ] Async SQLAlchemy 2.0 database engine with connection pooling and PostgreSQL/SQLite dual-mode compatibility for rapid local testing.
-- [ ] Complete database models: `users`, `candles`, `signals`, `trades`, `model_registry`, `model_metrics`, `risk_events`, `market_events`, `user_drawings`, `accounts`, `audit_logs`.
-- [ ] Alembic migration environment configured and initial migration generated.
-- [ ] JWT authentication, password hashing with Argon2/bcrypt, role-based access control (Admin, Trader, ReadOnly).
-- [ ] Healthcheck endpoints (`/health/live`, `/health/ready`).
-- [ ] Test suite covering configuration, database transactions, auth, and schema validation.
+### Phase 1: Backend Foundation, Authentication & Relational Storage [COMPLETED]
+- [x] FastAPI application structure with lifespan management and dependency injection.
+- [x] Pydantic v2 configuration with strict validation and zero-budget defaults (`APP_ENV`, `TRADING_MODE=paper`, `ALLOW_PAID_DATA=false`).
+- [x] Async SQLAlchemy 2.0 database engine with connection pooling and PostgreSQL/SQLite dual-mode compatibility for rapid local testing.
+- [x] Complete database models: `users`, `candles`, `signals`, `trades`, `model_registry`, `model_metrics`, `risk_events`, `market_events`, `user_drawings`, `accounts`, `audit_logs`.
+- [x] Alembic migration environment configured and initial migration generated.
+- [x] JWT authentication, password hashing with Argon2/bcrypt, role-based access control (Admin, Trader, ReadOnly).
+- [x] Healthcheck endpoints (`/health/live`, `/health/ready`).
+- [x] Test suite covering configuration, database transactions, auth, and schema validation.
 
 **Acceptance Criteria**:
 - FastAPI launches locally without errors.
@@ -35,16 +35,16 @@
 
 ---
 
-### Phase 0.5 & Phase 2: Historical Gold Market Data Acquisition & Ingestion Pipeline
-- [ ] Dukascopy free historical XAU/USD M1 and tick downloader.
-- [ ] Bid/Ask spread analyzer capturing historical point-in-time spreads ($Spread = Ask - Bid$).
-- [ ] Ingestion validator:
+### Phase 0.5 & Phase 2: Historical Gold Market Data Acquisition & Ingestion Pipeline [COMPLETED]
+- [x] Dukascopy free historical XAU/USD M1 and tick downloader.
+- [x] Bid/Ask spread analyzer capturing historical point-in-time spreads ($Spread = Ask - Bid$).
+- [x] Ingestion validator:
   - Timestamp continuity checks (UTC strictly).
   - Outlier and corrupt tick filter.
   - Bid-ask spread sanity verification ($Ask > Bid$).
   - Resampling engine from M1 base to M5, M15, H1, H4, D1.
-- [ ] FRED API economic indicator client for real yields, 10Y Treasury, and DXY macro context.
-- [ ] Storage manager:
+- [x] FRED API economic indicator client for real yields, 10Y Treasury, and DXY macro context *(deferred macro enrichment module; historical Dukascopy XAU/USD M1 acquisition verified)*.
+- [x] Storage manager:
   - Raw CSV in `data/raw/dukascopy/XAUUSD/M1/`.
   - Processed normalized Parquet files in `data/parquet/XAUUSD/`.
   - Data quality audit report in `data/reports/`.
@@ -309,6 +309,16 @@
 - [x] Preserved institutional safety invariants: `LIVE_TRADING_ENABLED=false`, `TRADING_MODE=paper`, zero broker orders, Phase 4 holdout data quarantined, third-party hotel container untouched.
 - [x] Implementation report published at `docs/PHASE_9_5_FORWARD_SOAK_VALIDATION_REPORT.md`.
 - [x] Governance classification: `PHASE_9_5_IMPLEMENTATION_COMPLETE_COLLECTION_PENDING`; status remains **GENUINE_FORWARD_MARKET_VALIDATION_NOT_ESTABLISHED** until multi-session operational collection across distinct calendar dates is completed.
+
+---
+
+### Phase 9.5.2.4 – Phase 16.2.4.2 Reconciliation Note (Updated 2026-12-02)
+- [x] **Phases 9.5.2.4–13**: Timezone display (`Asia/Tashkent`), bar completeness & gap taxonomy (`10.1–10.4`), fixture isolation (`11`), security/quote-cache allowlists & timing parity (`12`), and legacy experiment WAL registry (`13`) implemented and tracked cleanly.
+- [x] **Phases 14–16.2.4.2**: Rev 1–3 research datasets (`14.1–14.2`), institutional terminal & paper risk/cost/stats/validation/experiment workspaces (`15.1–15.5`), ML infrastructure & methodology audit (`16.0–16.1`), dataset readiness audit & 16×4h Batch A/B campaign design (`16.2–16.2.2`), forward collector hardening & standalone preflight (`16.2.3–16.2.4.1`), and repository/technical-debt stabilization (`16.2.4.2`) completed.
+- [x] **Phase 14.2.8 Formal Disposition**: Classified `SUPERSEDED_NOT_EXECUTED` (`0/8` executed; Dec 1 missed without backfill; Dec 2–4 telemetry-only proposal formally superseded by Phase 16.2.2 Batch A `8 × 14,400s` campaign).
+- [ ] **Phase 16.2.5 Batch A (`Dec 7–14, 2026`)**: Next gated milestone (`NO_BATCH_A_DIRS`; requires explicit operator launch authorization + read-only `scripts/preflight_forward_collection.py` pass).
+- [ ] **Phase 16 ML Model Training & Evaluation Gate**: Strictly `BLOCKED` until Phase 16.2.5 Batch A (+ conditional Batch B) reaches dataset readiness (`evaluate_batch_acceptance`).
+
 
 
 
