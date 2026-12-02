@@ -3,37 +3,116 @@
 @tailwind utilities;
 
 :root {
-  --background: #080b11;
+  --font-sans: "Inter", "Lato", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Mono", Consolas, monospace;
+  --background: #090D14;
   --foreground: #e2e8f0;
+  --terminal-subtle: #101722;
+  --terminal-surface: #141E2B;
+  --terminal-elevated: #1B2736;
+  --terminal-border: #1E2B3C;
+  --terminal-border-subtle: rgba(255, 255, 255, 0.07);
 }
 
+html,
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom terminal scrollbars */
+/* Custom Institutional Terminal Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #080b11;
+  background: #090D14;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e2638;
+  background: #1E2B3C;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #2d3748;
+  background: #334155;
 }
 
-/* Monospace numbers */
+/* Monospace Tabular Figures */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Glass Surface Elements */
+.glass-panel {
+  background: rgba(20, 30, 43, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-surface {
+  background: rgba(27, 39, 54, 0.65);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* Institutional Card Highlight */
+.card-highlight {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Price Flash Keyframes & Utility Classes */
+@keyframes priceFlashUp {
+  0% {
+    background-color: rgba(16, 185, 129, 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes priceFlashDown {
+  0% {
+    background-color: rgba(239, 68, 68, 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-price-up {
+  animation: priceFlashUp 0.7s ease-out;
+}
+
+.flash-price-down {
+  animation: priceFlashDown 0.7s ease-out;
+}
+
+/* Subtle Glow for Accents */
+.gold-glow {
+  box-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+}
+
+.cyan-glow {
+  box-shadow: 0 0 10px rgba(6, 182, 212, 0.3);
+}
+
+/* Respect user's motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

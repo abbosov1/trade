@@ -74,12 +74,31 @@ class SimulatedPositionResponse(BaseModel):
 class DispatchPaperOrderRequest(BaseModel):
     symbol: str = Field(default="XAUUSD", description="Trading pair symbol")
     side: str = Field(description="'BUY' or 'SELL'")
+    order_type: str = Field(default="MARKET", description="'MARKET' or 'LIMIT'")
     requested_volume: float = Field(gt=0.0, description="Order volume in lots")
     entry_price_target: float = Field(gt=0.0, description="Target entry quote")
     stop_loss_price: float = Field(gt=0.0, description="Protective stop loss barrier")
     take_profit_price: Optional[float] = Field(default=None, description="Optional take profit barrier")
     reserved_stop_risk: float = Field(default=100.0, gt=0.0, description="Approved monetary stop risk in USD")
     reserved_margin: float = Field(default=500.0, gt=0.0, description="Approved margin in USD")
+    auto_fill_market: bool = Field(default=False, description="If True and order_type='MARKET', immediately execute simulated fill against validated Bid/Ask")
+    bid: Optional[float] = Field(default=None, gt=0.0, description="Executable market Bid quote for immediate simulation")
+    ask: Optional[float] = Field(default=None, gt=0.0, description="Executable market Ask quote for immediate simulation")
+    quote_source: str = Field(default="LOCAL_SIMULATION", description="Explicit provenance tag of quote used for simulated fill")
+
+
+class ModifyPositionRequest(BaseModel):
+    stop_loss_price: Optional[float] = Field(default=None, gt=0.0, description="New protective stop loss barrier")
+    take_profit_price: Optional[float] = Field(default=None, gt=0.0, description="New take profit barrier")
+
+
+class EmergencyFlattenRequest(BaseModel):
+    idempotency_key: str = Field(..., min_length=6, max_length=100, description="Unique client key preventing duplicate flatten processing")
+    reason: str = Field(default="USER_EMERGENCY_FLATTEN", min_length=3, max_length=300)
+    confirm_flatten: bool = Field(..., description="Explicit confirmation flag required")
+    bid: Optional[float] = Field(default=None, gt=0.0, description="Executable Bid quote (or fetched from live Exness feed if omitted)")
+    ask: Optional[float] = Field(default=None, gt=0.0, description="Executable Ask quote (or fetched from live Exness feed if omitted)")
+    quote_source: Optional[str] = Field(default=None, description="Explicit quote source label")
 
 
 class ClosePositionRequest(BaseModel):

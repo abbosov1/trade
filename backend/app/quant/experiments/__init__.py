@@ -29,6 +29,27 @@ from backend.app.quant.experiments.registry import (
     ExperimentRegistryError,
     ExperimentImmutabilityViolationError,
 )
+from backend.app.quant.experiments.dataset_catalog import (
+    APPROVED_PHASE14_MANIFEST_PATHS,
+    DatasetCatalogEntry,
+    DatasetProvenanceValidationResult,
+    ResearchDatasetCatalog,
+    get_default_dataset_catalog,
+)
+from backend.app.quant.experiments.manager import (
+    CANONICAL_COST_SCENARIO_IDS,
+    ExperimentManagementService,
+    ExperimentStatus,
+    ExperimentValidationError,
+    build_canonical_experiment_payload,
+    compute_experiment_diff,
+    list_approved_cost_models,
+    resolve_cost_model_profile,
+)
+from backend.app.quant.experiments.workflow import (
+    ResearchWorkflowService,
+    statistical_report_to_result_payload,
+)
 
 __all__ = [
     "BASELINE_DECLARATION",
@@ -49,4 +70,19 @@ __all__ = [
     "get_approved_research_data_root",
     "validate_and_resolve_dataset_path",
     "load_verified_dataset_bytes",
+    "APPROVED_PHASE14_MANIFEST_PATHS",
+    "DatasetCatalogEntry",
+    "DatasetProvenanceValidationResult",
+    "ResearchDatasetCatalog",
+    "get_default_dataset_catalog",
+    "CANONICAL_COST_SCENARIO_IDS",
+    "ExperimentManagementService",
+    "ExperimentStatus",
+    "ExperimentValidationError",
+    "build_canonical_experiment_payload",
+    "compute_experiment_diff",
+    "list_approved_cost_models",
+    "resolve_cost_model_profile",
+    "ResearchWorkflowService",
+    "statistical_report_to_result_payload",
 ]

@@ -1,0 +1,111 @@
+{
+  "session_id": "fwd_exness_xauusd_20261130_105007_24fbb8",
+  "instrument": "XAUUSD",
+  "provider": "exness",
+  "account_environment": "demo",
+  "collector_version": "1.0.0",
+  "schema_version": "1.0.0",
+  "collection_start": "2026-11-30T10:50:07.859647+00:00",
+  "collection_end": "2026-11-30T11:20:08.245057+00:00",
+  "target_duration_seconds": 1800.0,
+  "actual_duration_seconds": 1800.385,
+  "shutdown_reason": "DURATION_REACHED",
+  "total_records": 2025,
+  "valid_records": 2023,
+  "rejected_records": 2,
+  "finalized_m1_bars": 31,
+  "finalized_m5_bars": 7,
+  "quality_classification_summary": {
+    "m1_bars": {
+      "COMPLETE": 28,
+      "INITIAL_PARTIAL": 1,
+      "TRAILING_PARTIAL": 1,
+      "INTERNAL_GAP": 1,
+      "DISCONNECTED": 0,
+      "INSUFFICIENT_COVERAGE": 0
+    },
+    "m5_bars": {
+      "COMPLETE": 5,
+      "INITIAL_PARTIAL": 0,
+      "TRAILING_PARTIAL": 1,
+      "INTERNAL_GAP": 1,
+      "DISCONNECTED": 0,
+      "INSUFFICIENT_COVERAGE": 0
+    },
+    "research_eligible_m1_bars": 28,
+    "research_eligible_m5_bars": 5
+  },
+  "gap_summary": {
+    "total_gaps_detected": 1,
+    "disconnect_gaps": 0,
+    "silence_gaps": 1,
+    "total_gap_duration_seconds": 44.5
+  },
+  "quarantine_resolution_summary": {
+    "file_name": "quarantine_resolutions.jsonl",
+    "record_count": 1,
+    "size_bytes": 628,
+    "sha256": "18206d6ee60be62a52ba65e90921073ad1396c60e6c3b46eb5db1b60a93bd598",
+    "schema_version": "1.0.0",
+    "counts_by_type": {
+      "CONFIRMED_REGIME_SHIFT": 0,
+      "REVERTED_EXCURSION": 1,
+      "EXPIRED": 0,
+      "CAPACITY_EVICTED": 0,
+      "UNRESOLVED_AT_SHUTDOWN": 0
+    }
+  },
+  "data_files": [
+    {
+      "filename": "quotes.jsonl",
+      "description": "Raw normalized forward quotes",
+      "record_count": 2025,
+      "size_bytes": 874693,
+      "sha256": "2b60b66235132ab243490483f1c11ed3a815c19cbbbecc03c0121313b20f6b76"
+    },
+    {
+      "filename": "bars_m1.jsonl",
+      "description": "Finalized causal M1 bars",
+      "record_count": 31,
+      "size_bytes": 31088,
+      "sha256": "e622f1b98dcdfcf152799d145ecf5837071b4d7bde3123f0880b2f54d47989cb"
+    },
+    {
+      "filename": "bars_m5.jsonl",
+      "description": "Finalized causal M5 bars",
+      "record_count": 7,
+      "size_bytes": 7054,
+      "sha256": "a98be56421a564cff6e5e0b8e44d75fbc5528fcd25448d4989a3d51c52a0bfe4"
+    },
+    {
+      "filename": "quarantine_resolutions.jsonl",
+      "description": "Auditable quarantine resolution records",
+      "record_count": 1,
+      "size_bytes": 628,
+      "sha256": "18206d6ee60be62a52ba65e90921073ad1396c60e6c3b46eb5db1b60a93bd598"
+    }
+  ],
+  "connection_stats": {
+    "uptime_seconds": 1800.38541,
+    "disconnect_count": 0,
+    "reconnect_count": 0,
+    "longest_disconnect_seconds": 0.0,
+    "total_disconnected_seconds": 0,
+    "stale_duration_seconds": 0
+  },
+  "validation_stats": {
+    "total_ticks": 2025,
+    "valid_ticks": 2023,
+    "rejected_ticks": 2,
+    "invalid_quotes": 0,
+    "crossed_quotes": 0,
+    "duplicate_quotes": 0,
+    "stale_quotes": 0
+  },
+  "data_quality_summary": {
+    "spread_median": 0.199,
+    "spread_mean": 0.199,
+    "median_inter_tick_interval_seconds": 0.9671,
+    "median_latency_seconds": -0.3802
+  }
+}

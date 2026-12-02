@@ -1,0 +1,53 @@
+{
+  "session_id": "fwd_exness_xauusd_20261120_172639_f8a030",
+  "instrument": "XAUUSD",
+  "provider": "exness",
+  "collection_start": "2026-11-20T17:26:39.169819+00:00",
+  "collection_end": "2026-11-20T18:26:39.576910+00:00",
+  "duration_seconds": 3600.407,
+  "reliability": {
+    "uptime_seconds": 3600.407091,
+    "disconnect_count": 0,
+    "reconnect_count": 0,
+    "longest_disconnect_seconds": 0.0,
+    "total_disconnected_seconds": 0,
+    "stale_duration_seconds": 0
+  },
+  "tick_arrival": {
+    "total_ticks": 6562,
+    "valid_ticks": 6542,
+    "rejected_ticks": 20,
+    "avg_interval_seconds": 0.5467,
+    "median_interval_seconds": 0.5072,
+    "p95_interval_seconds": 1.0446,
+    "p99_interval_seconds": 1.7443,
+    "max_interval_seconds": 17.6213,
+    "min_interval_seconds": 0.0003
+  },
+  "timestamp_quality": {
+    "provider_timestamp_valid_count": 6562,
+    "receive_timestamp_valid_count": 6562,
+    "out_of_order_count": 0,
+    "duplicate_timestamp_count": 0,
+    "future_timestamp_count": 0,
+    "clock_skew_warning_count": 206,
+    "min_latency_seconds": 0.1249,
+    "median_latency_seconds": 0.3522,
+    "mean_latency_seconds": 0.5991,
+    "p95_latency_seconds": 1.3669,
+    "p99_latency_seconds": 6.7712,
+    "max_latency_seconds": 22.6258
+  },
+  "quote_quality": {
+    "invalid_bid_ask_count": 0,
+    "crossed_quote_count": 0,
+    "duplicate_quote_count": 0,
+    "stale_quote_count": 91,
+    "spread_min": 0.24,
+    "spread_median": 0.24,
+    "spread_mean": 0.24,
+    "spread_p95": 0.24,
+    "spread_p99": 0.24,
+    "spread_max": 0.24
+  }
+}

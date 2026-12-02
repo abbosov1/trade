@@ -1,0 +1,64 @@
+{
+  "session_id": "fwd_exness_xauusd_20261119_142618_444979",
+  "instrument": "XAUUSD",
+  "provider": "exness",
+  "account_environment": "demo",
+  "collector_version": "1.0.0",
+  "schema_version": "1.0.0",
+  "collection_start": "2026-11-19T14:26:18.949959+00:00",
+  "collection_end": "2026-11-19T14:26:20.955338+00:00",
+  "target_duration_seconds": 2.0,
+  "actual_duration_seconds": 2.005,
+  "shutdown_reason": "DURATION_REACHED",
+  "total_records": 1,
+  "valid_records": 1,
+  "rejected_records": 0,
+  "finalized_m1_bars": 0,
+  "finalized_m5_bars": 0,
+  "quarantine_resolution_summary": {
+    "file_name": "quarantine_resolutions.jsonl",
+    "record_count": 0,
+    "size_bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "schema_version": "1.0.0",
+    "counts_by_type": {
+      "CONFIRMED_REGIME_SHIFT": 0,
+      "REVERTED_EXCURSION": 0,
+      "EXPIRED": 0,
+      "CAPACITY_EVICTED": 0,
+      "UNRESOLVED_AT_SHUTDOWN": 0
+    }
+  },
+  "data_files": [
+    {
+      "filename": "quotes.jsonl",
+      "description": "Raw normalized forward quotes",
+      "record_count": 1,
+      "size_bytes": 432,
+      "sha256": "eb7c097bc41e2144ab84a75ae26f69b18e6a9b96591dcb322539a79086bf0009"
+    }
+  ],
+  "connection_stats": {
+    "uptime_seconds": 2.005379,
+    "disconnect_count": 0,
+    "reconnect_count": 0,
+    "longest_disconnect_seconds": 0.0,
+    "total_disconnected_seconds": 0,
+    "stale_duration_seconds": 0
+  },
+  "validation_stats": {
+    "total_ticks": 1,
+    "valid_ticks": 1,
+    "rejected_ticks": 0,
+    "invalid_quotes": 0,
+    "crossed_quotes": 0,
+    "duplicate_quotes": 0,
+    "stale_quotes": 0
+  },
+  "data_quality_summary": {
+    "spread_median": 0.24,
+    "spread_mean": 0.24,
+    "median_inter_tick_interval_seconds": 0.0,
+    "median_latency_seconds": 0.4749
+  }
+}

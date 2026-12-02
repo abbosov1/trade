@@ -71,6 +71,20 @@ async def prepare_database():
                     SELECT RAISE(FAIL, 'CRITICAL INTEGRITY VIOLATION: admin_audit_logs is append-only. DELETE is prohibited.');
                 END;
             """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_exp_revisions_no_update
+                BEFORE UPDATE ON research_experiment_revisions
+                BEGIN
+                    SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: research_experiment_revisions is strictly append-only.');
+                END;
+            """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_exp_revisions_no_delete
+                BEFORE DELETE ON research_experiment_revisions
+                BEGIN
+                    SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: research_experiment_revisions is strictly append-only.');
+                END;
+            """))
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

@@ -1,0 +1,85 @@
+{
+  "session_id": "fwd_exness_xauusd_20261119_142733_7d88fb",
+  "instrument": "XAUUSD",
+  "provider": "exness",
+  "account_environment": "demo",
+  "collector_version": "1.0.0",
+  "schema_version": "1.0.0",
+  "collection_start": "2026-11-19T14:27:33.251290+00:00",
+  "collection_end": "2026-11-19T14:37:33.464098+00:00",
+  "target_duration_seconds": 600.0,
+  "actual_duration_seconds": 600.213,
+  "shutdown_reason": "DURATION_REACHED",
+  "total_records": 1099,
+  "valid_records": 1097,
+  "rejected_records": 2,
+  "finalized_m1_bars": 10,
+  "finalized_m5_bars": 2,
+  "quarantine_resolution_summary": {
+    "file_name": "quarantine_resolutions.jsonl",
+    "record_count": 1,
+    "size_bytes": 628,
+    "sha256": "86f939bc3c23775472a44eeb759fe6b5eb84de12a51f1c2e0208bd349901be4d",
+    "schema_version": "1.0.0",
+    "counts_by_type": {
+      "CONFIRMED_REGIME_SHIFT": 0,
+      "REVERTED_EXCURSION": 1,
+      "EXPIRED": 0,
+      "CAPACITY_EVICTED": 0,
+      "UNRESOLVED_AT_SHUTDOWN": 0
+    }
+  },
+  "data_files": [
+    {
+      "filename": "quotes.jsonl",
+      "description": "Raw normalized forward quotes",
+      "record_count": 1099,
+      "size_bytes": 473097,
+      "sha256": "6f8c3d7851b27047a20a58fff315ba82f808c93d5a0c5dd3d5713c8f7f0a0f38"
+    },
+    {
+      "filename": "bars_m1.jsonl",
+      "description": "Finalized causal M1 bars",
+      "record_count": 10,
+      "size_bytes": 7701,
+      "sha256": "3e5b56ac186559bd9e20c60890db1e0d7fe30a955ec9f18e79815718b3828ee9"
+    },
+    {
+      "filename": "bars_m5.jsonl",
+      "description": "Finalized causal M5 bars",
+      "record_count": 2,
+      "size_bytes": 1562,
+      "sha256": "c4c7982a8e839f205ead3b4e10585339b06bffdba37a993ee577fa4508aa27bd"
+    },
+    {
+      "filename": "quarantine_resolutions.jsonl",
+      "description": "Auditable quarantine resolution records",
+      "record_count": 1,
+      "size_bytes": 628,
+      "sha256": "86f939bc3c23775472a44eeb759fe6b5eb84de12a51f1c2e0208bd349901be4d"
+    }
+  ],
+  "connection_stats": {
+    "uptime_seconds": 600.212808,
+    "disconnect_count": 0,
+    "reconnect_count": 0,
+    "longest_disconnect_seconds": 0.0,
+    "total_disconnected_seconds": 0,
+    "stale_duration_seconds": 0
+  },
+  "validation_stats": {
+    "total_ticks": 1099,
+    "valid_ticks": 1097,
+    "rejected_ticks": 2,
+    "invalid_quotes": 0,
+    "crossed_quotes": 0,
+    "duplicate_quotes": 0,
+    "stale_quotes": 0
+  },
+  "data_quality_summary": {
+    "spread_median": 0.24,
+    "spread_mean": 0.24,
+    "median_inter_tick_interval_seconds": 0.5073,
+    "median_latency_seconds": 0.2926
+  }
+}

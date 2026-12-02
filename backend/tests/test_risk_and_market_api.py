@@ -4,11 +4,26 @@ from httpx import AsyncClient
 
 @pytest.mark.asyncio
 async def test_market_quote_endpoint(client: AsyncClient):
-    """Verify XAUUSD gold quote and session classification."""
-    res = await client.get("/api/v1/market/quote?symbol=XAUUSD")
-    assert res.status_code == 200
-    data = res.json()
+    """Verify XAUUSD gold quote genuine-offline fail-closed behavior and explicit demo mode contract."""
+    # 1. Default genuine mode when feed is disconnected must NOT fabricate synthetic prices
+    res_genuine = await client.get("/api/v1/market/quote?symbol=XAUUSD")
+    assert res_genuine.status_code == 200
+    genuine_data = res_genuine.json()
+    assert genuine_data["symbol"] == "XAUUSD"
+    assert "session" in genuine_data
+    assert genuine_data["provenance"] == "UNAVAILABLE"
+    assert genuine_data["feed_state"] == "DISCONNECTED"
+    assert genuine_data["is_available"] is False
+    assert genuine_data["last_price"] == 0.0
+    assert genuine_data["spread"] == 0.0
+
+    # 2. Explicit demo mode returns DISPLAY_ONLY quote with valid gold scale and positive spread
+    res_demo = await client.get("/api/v1/market/quote?symbol=XAUUSD&include_demo=true")
+    assert res_demo.status_code == 200
+    data = res_demo.json()
     assert data["symbol"] == "XAUUSD"
+    assert data["provenance"] == "DISPLAY_ONLY"
+    assert data["execution_eligible"] is False
     assert data["spread"] > 0
     assert "session" in data
     assert data["last_price"] > 1000.0  # Gold price scale

@@ -34,8 +34,10 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Override URL with application configuration
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Override URL with application configuration or CLI -x url=...
+x_args = context.get_x_argument(as_dictionary=True)
+custom_url = x_args.get("url")
+config.set_main_option("sqlalchemy.url", custom_url or settings.DATABASE_URL)
 
 
 def run_migrations_offline() -> None:

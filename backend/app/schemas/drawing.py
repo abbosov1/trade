@@ -4,15 +4,27 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class DrawingItem(BaseModel):
-    """Individual chart annotation item (horizontal line, trendline, text note)."""
+    """Individual chart annotation item persisted with canonical UTC timestamps and XAUUSD price precision."""
     id: str = Field(..., description="Unique client-generated or server-assigned drawing ID")
-    type: Literal["horizontal_line", "trendline", "text_note"] = Field(..., description="Type of annotation")
+    type: Literal[
+        "horizontal_line",
+        "vertical_line",
+        "trendline",
+        "ray",
+        "rectangle",
+        "fibonacci",
+        "price_range",
+        "time_range",
+        "text_note",
+    ] = Field(..., description="Type of annotation or measurement tool")
     coordinates: Dict[str, Any] = Field(
         ...,
-        description="Coordinates dictionary: e.g. {'price': float} or {'time1': str|int, 'price1': float, 'time2': str|int, 'price2': float} or {'time': str|int, 'price': float, 'text': str}"
+        description="Canonical UTC timestamp & price coordinates dictionary"
     )
-    style: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Visual styling (color, lineWidth, lineStyle)")
-    text: Optional[str] = Field(default=None, description="Optional text content for notes")
+    style: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Visual styling (color, lineWidth, lineStyle, fillOpacity)")
+    text: Optional[str] = Field(default=None, description="Optional text label or note")
+    locked: Optional[bool] = Field(default=False, description="Whether drawing editing/dragging is locked")
+    visible: Optional[bool] = Field(default=True, description="Whether drawing is visible on chart")
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

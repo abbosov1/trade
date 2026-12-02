@@ -1,0 +1,104 @@
+{
+  "session_id": "fwd_exness_xauusd_20261124_110031_20804d",
+  "instrument": "XAUUSD",
+  "provider": "exness",
+  "account_environment": "demo",
+  "collector_version": "1.0.0",
+  "schema_version": "1.0.0",
+  "collection_start": "2026-11-24T11:00:31.660162+00:00",
+  "collection_end": "2026-11-24T11:30:32.154261+00:00",
+  "target_duration_seconds": 1800.0,
+  "actual_duration_seconds": 1800.494,
+  "shutdown_reason": "DURATION_REACHED",
+  "total_records": 2484,
+  "valid_records": 2484,
+  "rejected_records": 0,
+  "finalized_m1_bars": 31,
+  "finalized_m5_bars": 7,
+  "quality_classification_summary": {
+    "m1_bars": {
+      "COMPLETE": 29,
+      "INITIAL_PARTIAL": 1,
+      "TRAILING_PARTIAL": 1,
+      "INTERNAL_GAP": 0,
+      "DISCONNECTED": 0,
+      "INSUFFICIENT_COVERAGE": 0
+    },
+    "m5_bars": {
+      "COMPLETE": 5,
+      "INITIAL_PARTIAL": 1,
+      "TRAILING_PARTIAL": 1,
+      "INTERNAL_GAP": 0,
+      "DISCONNECTED": 0,
+      "INSUFFICIENT_COVERAGE": 0
+    },
+    "research_eligible_m1_bars": 29,
+    "research_eligible_m5_bars": 5
+  },
+  "gap_summary": {
+    "total_gaps_detected": 0,
+    "disconnect_gaps": 0,
+    "silence_gaps": 0,
+    "total_gap_duration_seconds": 0
+  },
+  "quarantine_resolution_summary": {
+    "file_name": "quarantine_resolutions.jsonl",
+    "record_count": 0,
+    "size_bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "schema_version": "1.0.0",
+    "counts_by_type": {
+      "CONFIRMED_REGIME_SHIFT": 0,
+      "REVERTED_EXCURSION": 0,
+      "EXPIRED": 0,
+      "CAPACITY_EVICTED": 0,
+      "UNRESOLVED_AT_SHUTDOWN": 0
+    }
+  },
+  "data_files": [
+    {
+      "filename": "quotes.jsonl",
+      "description": "Raw normalized forward quotes",
+      "record_count": 2484,
+      "size_bytes": 1067985,
+      "sha256": "936dd687842b0a7426a327493d71889e35b3b43fc0d18d6e647c0d358a0ee9c1"
+    },
+    {
+      "filename": "bars_m1.jsonl",
+      "description": "Finalized causal M1 bars",
+      "record_count": 31,
+      "size_bytes": 31046,
+      "sha256": "724822eda3b436768e0ad19836000bde032d415978c4755ff2e387fadfb42c23"
+    },
+    {
+      "filename": "bars_m5.jsonl",
+      "description": "Finalized causal M5 bars",
+      "record_count": 7,
+      "size_bytes": 7029,
+      "sha256": "63444ff2df473d9b3331dea23c9c4e87a4bc3f603aaa6dc1b291d125b3a44ac8"
+    }
+  ],
+  "connection_stats": {
+    "uptime_seconds": 1800.494099,
+    "disconnect_count": 0,
+    "reconnect_count": 0,
+    "longest_disconnect_seconds": 0.0,
+    "total_disconnected_seconds": 0,
+    "stale_duration_seconds": 0
+  },
+  "validation_stats": {
+    "total_ticks": 2484,
+    "valid_ticks": 2484,
+    "rejected_ticks": 0,
+    "invalid_quotes": 0,
+    "crossed_quotes": 0,
+    "duplicate_quotes": 0,
+    "stale_quotes": 0
+  },
+  "data_quality_summary": {
+    "spread_median": 0.221,
+    "spread_mean": 0.221,
+    "median_inter_tick_interval_seconds": 0.5498,
+    "median_latency_seconds": 0.4185
+  }
+}
