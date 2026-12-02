@@ -65,6 +65,9 @@ class NewsStatusResponse(BaseModel):
     provider_name: str
     provider_status: str  # HEALTHY, STALE, UNAVAILABLE, ERROR
     calendar_freshness_seconds: Optional[float] = None
+    is_synthetic: bool = False
+    provenance: str = "SYNTHETIC_DEMO_CALENDAR"
+    disclaimer: Optional[str] = None
     blackout_state: str  # OUTSIDE_BLACKOUT, PRE_EVENT_RESTRICTION, IMMINENT_RELEASE_FREEZE, etc.
     is_trading_blocked: bool
     blackout_reason: Optional[str] = None

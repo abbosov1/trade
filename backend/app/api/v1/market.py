@@ -247,7 +247,7 @@ async def get_news_and_market_quality_status(
             currency="USD",
             scheduled_at_utc=now_utc + timedelta(hours=14, minutes=30),
             impact_severity="HIGH",
-            event_status="SCHEDULED",
+            event_status="SYNTHETIC_DEMO",
         ),
         UpcomingEconomicEventItem(
             event_id="USD_CPI_SCHEDULED",
@@ -256,7 +256,7 @@ async def get_news_and_market_quality_status(
             currency="USD",
             scheduled_at_utc=now_utc + timedelta(days=2, hours=13, minutes=30),
             impact_severity="HIGH",
-            event_status="SCHEDULED",
+            event_status="SYNTHETIC_DEMO",
         ),
         UpcomingEconomicEventItem(
             event_id="USD_FOMC_SCHEDULED",
@@ -265,14 +265,20 @@ async def get_news_and_market_quality_status(
             currency="USD",
             scheduled_at_utc=now_utc + timedelta(days=5, hours=19, minutes=0),
             impact_severity="HIGH",
-            event_status="SCHEDULED",
+            event_status="SYNTHETIC_DEMO",
         ),
     ]
 
     return NewsStatusResponse(
         provider_name="institutional_mock_calendar",
-        provider_status="HEALTHY",
-        calendar_freshness_seconds=12.0,
+        provider_status="UNAVAILABLE",
+        calendar_freshness_seconds=None,
+        is_synthetic=True,
+        provenance="SYNTHETIC_DEMO_CALENDAR",
+        disclaimer=(
+            "SYNTHETIC_DEMO_CALENDAR: Displayed timestamps are relative mock reference fixtures; "
+            "no live economic calendar provider is connected."
+        ),
         blackout_state="OUTSIDE_BLACKOUT",
         is_trading_blocked=False,
         blackout_reason=None,

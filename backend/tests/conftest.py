@@ -85,6 +85,21 @@ async def prepare_database():
                     SELECT RAISE(ABORT, 'IMMUTABILITY VIOLATION: research_experiment_revisions is strictly append-only.');
                 END;
             """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_research_experiments_locked_no_update
+                BEFORE UPDATE ON research_experiments
+                WHEN OLD.status IN ('COMPLETED', 'ARCHIVED') OR OLD.is_locked = 1
+                BEGIN
+                    SELECT RAISE(ABORT, 'IMMUTABILITY_VIOLATION: COMPLETED, ARCHIVED, or locked research_experiments records are immutable.');
+                END;
+            """))
+            await conn.execute(text("""
+                CREATE TRIGGER IF NOT EXISTS trg_research_experiments_no_delete
+                BEFORE DELETE ON research_experiments
+                BEGIN
+                    SELECT RAISE(ABORT, 'IMMUTABILITY_VIOLATION: DELETE on research_experiments is prohibited.');
+                END;
+            """))
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

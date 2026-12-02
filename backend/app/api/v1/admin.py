@@ -86,9 +86,11 @@ async def get_admin_system_diagnostics(db: AsyncSession = Depends(get_db)):
             "policy_fingerprint": ACTIVE_RISK_POLICY.policy_fingerprint,
         },
         "news_calendar": {
-            "status": "healthy",
+            "status": "synthetic_demo",
             "provider": "institutional_mock_calendar",
-            "blackout_monitoring_active": True,
+            "is_synthetic": True,
+            "blackout_monitoring_active": False,
+            "provenance": "SYNTHETIC_DEMO_CALENDAR",
         },
         "lifecycle_monitor": {
             "status": "active",

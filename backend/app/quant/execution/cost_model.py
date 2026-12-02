@@ -59,10 +59,12 @@ class CommissionSchedule:
     """
     Versioned commission schedule specification with complete provenance.
     """
-    commission_per_lot_round_turn: float = 5.00  # Round-turn commission in USD for 1.0 standard lot (100 oz)
+    commission_per_lot_round_turn: float = 5.00  # Conservative research round-turn assumption ($5.00 per 100 oz lot)
     commission_per_side_fraction: float = 0.5    # 0.5 = 50% charged at entry, 50% at exit
     currency: str = "USD"
-    source: str = "EXNESS_STANDARD_BENCHMARK"
+    # Phase 16.2.4.2: Label honestly as a conservative research benchmark rather than a broker schedule
+    # (Observed Exness Demo Standard #17000732096 broker condition is $0.00/lot commission).
+    source: str = "CONSERVATIVE_RESEARCH_BENCHMARK"
     effective_date: str = "2026-11-01"
     version: str = "1.0.0"
     applicable_account_tier: str = "STANDARD"
@@ -781,7 +783,7 @@ class ExecutionCostModel:
 
     # Metadata on cost origins
     spread_source: Literal["OBSERVED_QUOTE", "M1_BAR_CLOSE_PROXY", "ESTIMATED"] = "M1_BAR_CLOSE_PROXY"
-    commission_source: Literal["BROKER_SPECIFIED", "ESTIMATED"] = "BROKER_SPECIFIED"
+    commission_source: Literal["CONSERVATIVE_RESEARCH_BENCHMARK", "BROKER_SPECIFIED", "ESTIMATED"] = "CONSERVATIVE_RESEARCH_BENCHMARK"
     slippage_source: Literal["OBSERVED", "ESTIMATED"] = "ESTIMATED"
 
     @property

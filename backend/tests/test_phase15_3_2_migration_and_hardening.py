@@ -57,16 +57,18 @@ def get_table_info(db_path: str, table_name: str):
 
 
 def test_alembic_head_revision_is_phase15_3():
-    """Verify Alembic history includes Phase 15.3-16.0 revisions and single linear head e5f6a7b8c9d0."""
+    """Verify Alembic history includes Phase 15.3-16.2.4.2 revisions and single linear head f6a7b8c9d0e1."""
     res_hist = subprocess.run([sys.executable, "-m", "alembic", "history"], capture_output=True, text=True)
     assert res_hist.returncode == 0
     assert "b2c3d4e5f6a7" in res_hist.stdout
     assert "c3d4e5f6a7b8" in res_hist.stdout
     assert "d4e5f6a7b8c9" in res_hist.stdout
+    assert "e5f6a7b8c9d0" in res_hist.stdout
+    assert "f6a7b8c9d0e1" in res_hist.stdout
 
     res_heads = subprocess.run([sys.executable, "-m", "alembic", "heads"], capture_output=True, text=True)
     assert res_heads.returncode == 0
-    assert "e5f6a7b8c9d0" in res_heads.stdout
+    assert "f6a7b8c9d0e1" in res_heads.stdout
     assert len([ln for ln in res_heads.stdout.splitlines() if ln.strip()]) == 1
 
 
@@ -89,18 +91,31 @@ def test_fresh_database_migration_to_head(tmp_path):
     # Verify column count and structure
     daily_info = get_table_info(db_path, "daily_risk_sessions")
     flatten_info = get_table_info(db_path, "paper_flatten_audits")
+    ml_spec_info = get_table_info(db_path, "ml_model_specifications")
     assert len(daily_info["columns"]) == 19
     assert len(flatten_info["columns"]) == 19
+    assert any(c[1] == "is_trained" for c in ml_spec_info["columns"])
     assert len(daily_info["foreign_keys"]) > 0
     assert len(flatten_info["foreign_keys"]) > 0
 
-    # Verify current revision in DB
+    # Verify current revision and Phase 16.2.4.2 triggers in DB
     conn = sqlite3.connect(db_path)
     c = conn.cursor()
     c.execute("SELECT version_num FROM alembic_version;")
     ver = c.fetchone()[0]
+    c.execute("SELECT name FROM sqlite_master WHERE type='trigger';")
+    triggers = {row[0] for row in c.fetchall()}
     conn.close()
-    assert ver == "e5f6a7b8c9d0"
+    assert ver == "f6a7b8c9d0e1"
+    assert "trg_exp_revisions_no_update" in triggers
+    assert "trg_research_experiments_locked_no_update" in triggers
+    assert "trg_research_experiments_no_delete" in triggers
+
+    # Verify downgrade & clean re-upgrade on Phase 16.2.4.2 head
+    res_down = run_alembic(db_path, ["downgrade", "e5f6a7b8c9d0"])
+    assert res_down.returncode == 0, f"Alembic downgrade failed:\n{res_down.stderr}"
+    res_reup = run_alembic(db_path, ["upgrade", "head"])
+    assert res_reup.returncode == 0, f"Alembic re-upgrade failed:\n{res_reup.stderr}"
 
 
 @pytest.mark.asyncio
@@ -176,7 +191,7 @@ async def test_migration_upgrade_and_idempotency(tmp_path):
     ver_after = c.fetchone()[0]
     conn.close()
     assert u_after == 1 and a_after == 1 and p_after == 1
-    assert ver_after == "e5f6a7b8c9d0"
+    assert ver_after == "f6a7b8c9d0e1"
 
     # 4. Run upgrade a second time for idempotency
     res_idem = run_alembic(db_path, ["upgrade", "head"])
@@ -186,7 +201,7 @@ async def test_migration_upgrade_and_idempotency(tmp_path):
     c.execute("SELECT version_num FROM alembic_version;")
     ver_idem = c.fetchone()[0]
     conn.close()
-    assert ver_idem == "e5f6a7b8c9d0"
+    assert ver_idem == "f6a7b8c9d0e1"
 
 
 def test_safety_boundary_fails_closed_on_live_trading():

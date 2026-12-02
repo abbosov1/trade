@@ -455,6 +455,13 @@ async def get_daily_risk_monitor(
             "version": DEFAULT_COST_MODEL.version,
             "commission_per_ounce_usd": DEFAULT_COST_MODEL.commission_round_turn_usd,
             "commission_per_lot_usd": round(DEFAULT_COST_MODEL.commission_round_turn_usd * spec.contract_size, 2),
+            "commission_source": DEFAULT_COST_MODEL.commission_source,
+            "broker_verified_commission_per_lot_usd": 0.0,
+            "broker_verified_commission_account": "Exness Demo Standard #17000732096",
+            "commission_assumption_note": (
+                "Paper risk & research cost model applies a conservative $5.00/lot ($0.05/oz) round-turn "
+                "research benchmark; observed Exness Demo Standard (#17000732096) schedule is $0.00/lot."
+            ),
             "slippage_per_ounce_usd": DEFAULT_COST_MODEL.slippage_round_turn_usd,
             "typical_spread_usd": spec.typical_spread_usd,
             "overnight_financing_modeled": False,
