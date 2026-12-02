@@ -188,3 +188,48 @@ def admin_auth_headers(test_admin: User) -> dict:
     """Authorization headers for test admin."""
     token = create_access_token(subject=test_admin.id, role=test_admin.role)
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def synthetic_phase14_manifests_when_absent(tmp_path, monkeypatch):
+    """
+    Provides an isolated temporary synthetic manifest directory when externally provisioned
+    (.gitignore-excluded) data/research_datasets/*/manifest.json files are absent in a clean checkout.
+    Leaves locally provisioned manifests unpatched whenever present on disk.
+    """
+    import hashlib
+    import json
+    from backend.app.quant.experiments import dataset_catalog as dc
+
+    existing = dc.ResearchDatasetCatalog(load_phase14_manifests=True).list_entries()
+    if len(existing) >= 6:
+        return None
+
+    specs = [
+        ("data/research_datasets/XAUUSD/M5/manifest.json", "ds_xauusd_m5_syn_rev1", "1.0.0", "M5", 29),
+        ("data/research_datasets/XAUUSD/M5/revision_2/manifest.json", "ds_xauusd_m5_syn_rev2", "2.0.0", "M5", 29),
+        ("data/research_datasets/XAUUSD/M5/revision_3/manifest.json", "ds_xauusd_m5_6e4730a0eb7b99a2", "3.0.0", "M5", 34),
+        ("data/research_datasets/XAUUSD/M1/manifest.json", "ds_xauusd_m1_syn_rev1", "1.0.0", "M1", 180),
+        ("data/research_datasets/XAUUSD/M1/revision_2/manifest.json", "ds_xauusd_m1_syn_rev2", "2.0.0", "M1", 180),
+        ("data/research_datasets/XAUUSD/M1/revision_3/manifest.json", "ds_xauusd_m1_syn_rev3", "3.0.0", "M1", 209),
+    ]
+    for rel_path, ds_id, ds_ver, tf, bars in specs:
+        target = tmp_path / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "dataset_id": ds_id,
+            "dataset_version": ds_ver,
+            "dataset_sha256": hashlib.sha256(f"SYNTHETIC_MANIFEST_{ds_id}_{ds_ver}".encode()).hexdigest(),
+            "symbol": "XAUUSD",
+            "timeframe": tf,
+            "start_interval_start_utc": "2026-11-17T11:00:00+00:00",
+            "end_interval_end_utc": "2026-11-24T11:30:00+00:00",
+            "research_classification": "INSUFFICIENT_FOR_MODEL_TRAINING",
+            "confirmatory_evaluation_eligible": False,
+            "eligible_bars_retained": bars,
+            "build_source": "SYNTHETIC_TEST_FIXTURE",
+        }
+        target.write_text(json.dumps(payload), encoding="utf-8")
+
+    monkeypatch.setattr(dc, "find_repo_root", lambda: tmp_path)
+    return tmp_path

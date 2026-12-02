@@ -610,6 +610,7 @@ async def test_phase15_5_api_rbac_workflow_dossier_and_security_gates(
     client: AsyncClient,
     db_session: AsyncSession,
     trader_auth_headers: dict,
+    synthetic_phase14_manifests_when_absent,
 ):
     """
     Phase 15.5 Sections 6 & 8:

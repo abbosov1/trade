@@ -139,7 +139,9 @@ def test_canonical_configuration_fingerprints_deterministic_and_sensitive():
         assert h_mut != h1, f"Fingerprint did not change when '{field_name}' changed!"
 
 
-def test_dataset_allowlist_provenance_and_protected_data_rejection():
+def test_dataset_allowlist_provenance_and_protected_data_rejection(
+    synthetic_phase14_manifests_when_absent,
+):
     """Verify explicit allowlist enforcement, Phase 14 manifest metadata compatibility, and protected path rejection."""
     # 1. Default catalog loads Phase 14 metadata cleanly without Parquet access
     real_cat = get_default_dataset_catalog()
@@ -469,6 +471,7 @@ async def test_experiments_api_security_and_end_to_end_flows(
     client: AsyncClient,
     db_session: AsyncSession,
     trader_auth_headers: dict,
+    synthetic_phase14_manifests_when_absent,
 ):
     """Verify API authentication/RBAC (401 unauth, 403 readonly), allowlist catalog, protected rejection, and CRUD."""
     # Create readonly user

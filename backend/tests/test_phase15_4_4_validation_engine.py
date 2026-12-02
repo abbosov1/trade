@@ -404,6 +404,7 @@ def test_deterministic_folds_and_fingerprint_reproducibility():
 async def test_validation_api_experiment_integration_and_gates(
     client: AsyncClient,
     trader_auth_headers: dict,
+    synthetic_phase14_manifests_when_absent,
 ):
     """Requirement 7 & 10: Verify Phase 15.4.3 experiment binding, BLOCKED gating, COMPLETED evidence gate, and API security."""
     # 1. Fetch allowlisted Phase 14 manifest (Rev 3 M1 has 209 bars across ~7 days)

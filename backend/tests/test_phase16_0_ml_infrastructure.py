@@ -446,6 +446,7 @@ async def test_ml_research_api_endpoints_and_rbac(
     client: AsyncClient,
     db_session: AsyncSession,
     trader_auth_headers: dict,
+    synthetic_phase14_manifests_when_absent,
 ):
     """Verify /api/v1/ml-research feature/label/algo endpoints, synthetic causal audit, and RBAC on model specs."""
     ro_email = f"ro_ml_{uuid.uuid4().hex[:6]}@institutional-quant.com"
